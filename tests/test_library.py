@@ -1,0 +1,366 @@
+"""Offline regression tests. All media and cache paths belong to a temporary directory."""
+import json
+import logging
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import bridge
+import media
+import viewmodel as vm
+from config import load_settings, save_library_folders
+
+
+class LibraryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        app = self.app = bridge.ControlBridge(temp.name, temp.name, logger=logging.getLogger("test"))
+        self.addCleanup(app.shutdown)
+        app.tmdb._token = lambda: ""
+        app.tmdb.prefetch = lambda shows: False
+        self.series = self.root / "Series"
+        app.settings["library_roots"] = [str(self.series)]
+        self.history = Path(app.settings["resume_state_file"])
+        self.messages = []
+        app.toast.connect(lambda text, kind: self.messages.append(kind))
+
+    def add(self, show="Alpha", name="S01E01.mkv"):
+        path = self.series / show / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        return path
+
+    def progress(self, path, position=25, duration=100, **extra):
+        entry = dict(path=str(path), position=position, duration=duration, updated=5, **extra)
+        self.history.write_text(json.dumps({"entries": {"a": entry}}), encoding="utf-8")
+
+    @unittest.skipUnless(os.name == "nt", "Windows paths")
+    def test_drive_root_and_network_share_round_trip_without_scanning(self):
+        paths = ["X:\\", r"\\sample-server\shows\Подборка #2"]
+        rows = [self.app.selectedFolder(self.app.folderUrl(p)) for p in paths]
+        save_library_folders(self.app.settings, rows)
+        self.assertEqual(load_settings(self.root, self.root)["library_roots"], paths)
+
+    def test_folder_changes_survive_restart_and_preserve_config(self):
+        opts = self.root / "script-opts"
+        opts.mkdir()
+        conf = opts / "resume_last.conf"
+        before = "# library_roots=example\r\nmenu_key=F3\r\n"
+        after = "; keep me\r\nmax_entries=456"
+        conf.write_bytes((before + "library_roots=~~/Series;~~/offline\r\n" + after).encode("utf-8-sig"))
+        app = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
+        self.addCleanup(app.shutdown)
+        app.tmdb.prefetch = lambda shows: False
+        self.add()
+        app._reload_library(True, True)
+        rows = app.configuredFolders()
+        self.assertTrue(rows[1]["missing"])
+        rows[0]["kind"] = "anime"
+        other = self.root / "Коллекция #1" / "Anime"
+        (other / "Beta").mkdir(parents=True)
+        (other / "Beta" / "01.mp4").touch()
+        rows.append({"kind": "series", "path": str(other)})
+        self.assertEqual(app.saveLibraryFolders(rows), "")
+        self.assertEqual(app.counts["anime"], 1)
+        self.assertEqual(app.counts["series"], 1)
+        data = conf.read_bytes()
+        self.assertTrue(data.startswith((before + "library_roots=~~/Series,~~/offline,").encode("utf-8-sig")))
+        self.assertTrue(data.endswith(after.encode()))
+        loaded = load_settings(self.root, self.root)
+        self.assertEqual(loaded["library_roots"], [r["path"] for r in rows])
+        built = media.MediaLibrary(loaded).build()
+        self.assertEqual({s["folder"]: s["kind"] for s in built["shows"]}, {"Alpha": "anime", "Beta": "series"})
+
+    def test_invalid_folders_and_failed_write_never_replace_settings(self):
+        self.add()
+        app = self.app
+        rows = app.configuredFolders()
+        self.assertEqual(app.saveLibraryFolders(rows), "")
+        conf = self.root / "script-opts" / "resume_last.conf"
+        original = conf.read_bytes()
+        for path in ["relative", "a,b", "a;b", "a\nlibrary_roots=b", str(self.series / ".." / "Series")]:
+            self.assertTrue(app.saveLibraryFolders(rows + [{"path": path, "kind": "anime"}]))
+        with patch("config.os.replace", side_effect=PermissionError("denied")):
+            self.assertIn("denied", app.saveLibraryFolders([]))
+        self.assertEqual(conf.read_bytes(), original)
+        self.assertEqual(list(conf.parent.iterdir()), [conf])
+        self.assertEqual(app.configuredFolders(), rows)
+        conf.write_bytes(b"library_roots=~~/external\n")
+        self.assertTrue(app.saveLibraryFolders([]))
+        self.assertEqual(conf.read_bytes(), b"library_roots=~~/external\n")
+
+    def test_removing_last_folder_keeps_video_and_history(self):
+        video = self.add()
+        self.progress(video)
+        original = self.history.read_bytes()
+        self.app._reload_library(True, True)
+        self.assertEqual(self.app.saveLibraryFolders([]), "")
+        self.assertEqual(self.app.counts["all"], 0)
+        self.assertEqual(self.app.libraryRoots, [])
+        self.assertEqual(load_settings(self.root, self.root)["library_roots"], [])
+        self.assertTrue(video.is_file())
+        self.assertEqual(self.history.read_bytes(), original)
+
+    def test_ambiguous_move(self):
+        self.add("Alpha")
+        self.add("Beta")
+        self.progress(self.root / "missing" / "S01E01.mkv")
+        built = self.app.library.build()
+        self.assertEqual(built["progress"]["unresolved"], 1)
+        self.assertFalse(any(show["has_progress"] for show in built["shows"]))
+        self.progress(self.root / "old" / "Beta" / "S01E01.mkv")
+        show = self.app.library.continue_items()[0]
+        self.assertEqual(show["folder"], "Beta")
+
+    def test_resolution_is_not_an_episode(self):
+        info = media.parse_episode_info(r"X:\Folder\Season 3\Title - 07 [1920x1080].mkv")
+        self.assertEqual((info["season"], info["episode"]), (3, 7))
+        self.assertEqual(media.parse_episode_info("2x11.mkv")["episode"], 11)
+
+    def test_move_prefers_season_over_flat_duplicate(self):
+        self.add(name="01.mkv")
+        target = self.add(name="S02/01.mkv")
+        self.progress(self.root / "Old" / "Alpha" / "Season 2" / "01.mkv")
+        show = self.app.library.continue_items()[0]
+        self.assertEqual(show["progress"]["active_path"], str(target))
+
+    def test_exact_progress_wins_relocation_ties_in_either_order(self):
+        path = self.add()
+        direct = dict(path=str(path), updated=5, position=42)
+        moved = dict(path=str(self.root / "old" / path.name), updated=5, position=7)
+        for pair in ((direct, moved), (moved, direct)):
+            self.history.write_text(json.dumps({"entries": dict(enumerate(pair))}), encoding="utf-8")
+            self.assertEqual(self.app.library.resume_position_for(str(path)), 42)
+
+    def test_empty_lua_entries_and_null_snapshot(self):
+        self.progress(self.add())
+        self.app.library.build()
+        self.history.write_text("null", encoding="utf-8")
+        self.assertEqual(len(self.app.library.continue_items()), 1)
+        self.history.write_text('{"entries":[],"legacy_migrated":true}', encoding="utf-8")
+        self.assertEqual(media.load_progress_entries(self.app.settings)["source"], "watch_progress")
+        self.assertFalse(self.app.library.continue_items())
+
+    def test_legacy_changes_trigger_reload(self):
+        self.add()
+        self.app._reload_library(True, True)
+        legacy = Path(self.app.settings["resume_legacy_state_file"])
+        legacy.write_text(json.dumps({"path": str(self.add()), "position": 3}), encoding="utf-8")
+        with patch.object(self.app, "_schedule_library_reload") as schedule:
+            self.app._tick()
+            schedule.assert_called_once()
+
+    def test_nonfinite_config_and_bad_countdown(self):
+        opts = self.root / "script-opts"
+        opts.mkdir()
+        (opts / "resume_last.conf").write_text("max_entries=1e999\nend_threshold_seconds=nan")
+        settings = load_settings(self.root, self.root)
+        self.assertEqual(settings["max_entries"], 300)
+        self.assertEqual(settings["end_threshold_seconds"], 5)
+        self.app.settings["intro"].update(countdown_ms="invalid")
+        self.app._reload_library(True, True)
+        self.app.navigate("status")
+        self.assertIn("2 с", self.app.status["intro_skip"]["modeLabel"])
+
+    def test_invalid_intro_ranges_do_not_report_success(self):
+        path = Path(self.app.settings["intro_cache_file"])
+        path.write_text(json.dumps({"episodes": {"aniskip:1:e2": {"intervals": [
+            {"start": 60, "end": 10}, {"start": "NaN", "end": 10}, {"end": 15},
+            {"start": -1, "end": 1}, {"start": 1, "end": 1}]}}}))
+        item = vm.build_intro_entries(media.read_intro_skip_cache(str(path)))[0]
+        self.assertFalse(item["found"])
+
+    def test_category_headers_and_pause(self):
+        self.add()
+        anime = self.root / "Anime"
+        self.app.settings["library_roots"].append(str(anime))
+        (anime / "Beta").mkdir(parents=True)
+        for i in range(2):
+            (anime / "Beta" / f"E{i+1}.mkv").touch()
+        self.app._reload_library(True, True)
+        self.app.navigate("series")
+        self.assertIn("1 серия", self.app.headerSubtitle)
+        self.app.navigate("anime")
+        self.assertIn("2 серии", self.app.headerSubtitle)
+        raw = dict(self.app.player_manager.state(), running=True, idle=False, path="clip.mkv")
+        self.app.player_manager.state = lambda: dict(raw)
+        self.app._sync_player()
+        self.app.navigate("status")
+        raw.update(paused=True)
+        self.app._sync_player()
+        self.assertIn("пауз", self.app.status["player"]["label"])
+
+    def test_partial_percent_does_not_round_to_finished(self):
+        self.progress(self.add(), 3593, 3600)
+        self.app._reload_library(True, True)
+        self.assertEqual(self.app.latestCard["progress"]["percentBar"], 99)
+        self.app.openShow(self.app.latestCard["id"])
+        self.assertEqual(self.app.selectedEpisode(0, 0)["stateLabel"], "99%")
+
+    def test_long_episode_numbers_and_prefix(self):
+        for name, number in [("S02E1001.mkv", 1001), ("E07.mkv", 7), ("EP023.mkv", 23),
+                             ("2x1001.mkv", 1001), ("Example - 07 [720].mkv", 7),
+                             ("Example [720] - 1001 [hd].mkv", 1001), ("E" + "9"*40 + ".mkv", None)]:
+            with self.subTest(name=name):
+                self.assertEqual(media.parse_episode_info(name)["episode"], number)
+
+    def test_extra_markers_only_match_separate_words(self):
+        names = ["Advanced S01E01.mkv", "Previewing S01E02.mkv"]
+        for name in names + ["Example_NCED01.mkv", "[NCOP].mkv", "clean-opening.mp4", "PV2.mkv"]:
+            self.add(name=name)
+        episodes = self.app.library.build()["shows"][0]["episodes"]
+        self.assertEqual([ep["filename"] for ep in episodes], names)
+
+    def test_zero_completion_threshold(self):
+        self.app.settings["end_threshold_seconds"] = 0.0
+        path = self.add()
+        self.progress(path, 98)
+        self.app._reload_library(True, True)
+        self.assertEqual(self.app.latestCard["progress"]["resumeKind"], "continue")
+        self.assertEqual(self.app._resume_target(str(path))[0], 98)
+        self.progress(path, 100)
+        self.assertTrue(self.app.library.continue_items()[0]["progress"]["finished"])
+
+    def test_directory_refresh_detects_changes(self):
+        original = self.add()
+        lib = self.app.library
+        first = lib.build()["shows"][0]
+        lib._raw_time = 0
+        self.assertIs(lib.build()["shows"][0], first)
+        other = self.add(name="S01E02.mkv")
+        lib._raw_time = 0
+        self.assertEqual(lib.build()["episode_count"], 2)
+        original.unlink()
+        moved = other.rename(other.with_name("S02E03.mkv"))
+        lib._raw_time = 0
+        self.app._reload_library()
+        self.assertEqual(self.app.libraryCard(0)["episodeCount"], 1)
+        self.assertEqual(self.app._resume_target(str(other)), (0.0, None))
+        self.assertEqual(self.app._resume_target(str(moved))[1]["episode"]["season"], 2)
+        moved.unlink()
+        lib._raw_time = 0
+        self.app.openShow(first["id"])
+        self.app._reload_library()
+        self.assertEqual(self.app.librarySize, 0)
+        self.assertEqual(self.app.page, "continue")
+
+    def test_same_size_replacement_drops_old_index(self):
+        original = self.add()
+        self.add("Beta")
+        self.app._reload_library(True, True)
+        original.unlink()
+        self.add("Gamma")
+        self.app.library._raw_time = 0
+        self.app._reload_library()
+        self.assertEqual(self.app.librarySize, 2)
+        self.assertEqual(self.app._resume_target(str(original)), (0.0, None))
+
+    def test_unknown_duration(self):
+        self.progress(self.add(), 120, 0)
+        self.app._reload_library(True, True)
+        self.assertEqual(self.app.latestCard["progress"]["caption"], "2:00")
+        self.assertEqual(self.app.latestCard["progress"]["resumePosition"], 120)
+
+    def test_update_metadata_for_one_show(self):
+        self.add()
+        self.add("Beta")
+        self.app._reload_library(True, True)
+        self.app.enable_async_scans()
+        old = self.app._library_views[1]
+        self.app.tmdb._fetch_metadata = lambda *args: {"title": "Changed"}
+        self.app.tmdb.ensure_show({"folder": "Alpha"})
+        self.app._tick()
+        self.assertIs(self.app._library_views[0], old)
+        self.assertEqual(self.app.libraryCard(1)["displayTitle"], "Changed")
+        self.app.tmdb.clear_cache()
+        self.app._tick()
+        self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
+
+    def test_bad_progress(self):
+        self.progress(self.add(), "NaN", "Infinity")
+        self.app._reload_library(True, True)
+        self.assertFalse(self.app.libraryError)
+        self.assertEqual(self.app.latestCard["progress"]["duration"], 0)
+
+    def test_interrupted_write(self):
+        self.progress(self.add())
+        self.app._reload_library(True, True)
+        self.history.write_text('{"entries":', encoding="utf-8")
+        self.app._reload_library()
+        self.assertEqual(self.app.counts["continue"], 1)
+        self.history.write_text('{"entries":{}}', encoding="utf-8")
+        self.app._reload_library()
+        self.assertEqual(self.app.counts["continue"], 0)
+
+    def test_malformed_intro_cache(self):
+        path = Path(self.app.settings["intro_cache_file"])
+        path.write_text(json.dumps({"updated": "bad", "episodes": {
+            "aniskip:8:e1": {"intervals": [{"start": "NaN", "end": 45}]}
+        }}), encoding="utf-8")
+        items = vm.build_intro_entries(media.read_intro_skip_cache(str(path)))
+        self.assertEqual(len(items), 1)
+
+    def test_malformed_metadata(self):
+        self.add()
+        self.app.tmdb._meta["shows"]["alpha"] = {"year": "?", "genres": 123}
+        self.app._reload_library(True, True)
+        self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
+
+    def test_failed_cache_clear(self):
+        path = Path(self.app.settings["intro_cache_file"])
+        path.touch()
+        with self.assertLogs("test", level="ERROR"), patch("media.os.remove", side_effect=PermissionError()):
+            self.app.clearCache("intro_skip")
+        self.assertEqual(self.messages, ["error"])
+        self.assertFalse(self.app.cacheBusy)
+        self.app.clearCache("intro_skip")
+        self.assertEqual(self.messages[-1], "success")
+        self.assertFalse(path.exists())
+
+    def test_progress_refresh_is_incremental(self):
+        path = self.add()
+        self.add("Beta")
+        self.progress(path)
+        self.app._reload_library(True, True)
+        old = self.app._library_views[1]
+        self.progress(path, 45)
+        self.app._reload_library()
+        self.assertEqual(self.app.latestCard["progress"]["position"], 45)
+        self.assertIs(old, self.app._library_views[1])
+        self.add("Beta", "S02E01.mkv")
+        self.app._reload_library(True)
+        self.assertEqual(self.app.libraryCard(1)["episodeCount"], 2)
+
+    def test_navigation_selection_and_search(self):
+        self.add()
+        self.app._reload_library(True, True)
+        self.app.setSearch("alp")
+        self.app.openShow(self.app.libraryCard(0)["id"])
+        self.assertEqual(self.app.navSection, "library")
+        self.app.goBack()
+        self.assertEqual(self.app.search, "alp")
+        self.app.openShow(self.app.libraryCard(0)["id"])
+        self.app.navigate("status")
+        self.assertEqual(self.app.selectedShow, {})
+
+    def test_status_tracks_idle_transition(self):
+        self.add()
+        self.app._reload_library(True, True)
+        raw = self.app.player_manager.state()
+        raw.update(running=True, connected=True)
+        self.app.player_manager.state = lambda: dict(raw)
+        self.app._sync_player()
+        self.app.navigate("status")
+        raw.update(idle=False, path="file.mkv")
+        self.app._sync_player()
+        self.assertFalse(self.app.status["player"]["idle"])
+
+    def test_no_false_success_after_failed_rescan(self):
+        with self.assertLogs("test", level="ERROR"), patch.object(self.app.library, "build", side_effect=OSError("test")):
+            self.app.rescan()
+        self.assertEqual(self.messages, ["error"])
+        self.assertFalse(self.app.rescanBusy)
