@@ -15,6 +15,7 @@ from typing import Any
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, QUrl
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
+import links
 import viewmodel as vm
 from personal import PersonalBridge
 from config import APP_VERSION, load_settings, save_library_folders
@@ -1398,6 +1399,52 @@ class ControlBridge(PersonalBridge):
         if self._page in LIST_PAGES:
             self._recompute_library_views()
         self._update_header()
+
+    # ------------------------------------------------------------------
+    # Внешний поиск The Pirate Bay (открывается в системном браузере)
+    # ------------------------------------------------------------------
+
+    def _open_tracker_url(self, url: str) -> bool:
+        try:
+            opened = links.open_url(url)
+        except Exception:  # noqa: BLE001
+            self.logger.exception("cannot open tracker search in browser")
+            opened = False
+        if not opened:
+            self.toast.emit("Не удалось открыть браузер", "error")
+        return bool(opened)
+
+    @Slot(str, result=bool)
+    def openTrackerSearch(self, query: str) -> bool:
+        """Открыть поиск The Pirate Bay по произвольному запросу (пустой — форма поиска)."""
+        return self._open_tracker_url(links.tracker_search_url(query))
+
+    @Slot(str, result=bool)
+    def openTrackerForShow(self, show_id: str) -> bool:
+        """Открыть поиск The Pirate Bay по реальному названию фильма/сериала/аниме."""
+        view = self._by_id.get(str(show_id or ""))
+        query = ""
+        if isinstance(view, dict):
+            query = str(view.get("displayTitle") or view.get("originalTitle") or view.get("folder") or "")
+        if not links.clean_query(query):
+            return self.openTrackerSearch("")
+        return self.openTrackerSearch(query)
+
+    @Slot(result=bool)
+    def openTrackerForCurrent(self) -> bool:
+        """Открыть поиск The Pirate Bay по текущему Playing-элементу (или его названию)."""
+        current = self._player_view.get("current") or {}
+        show_id = current.get("showId") if isinstance(current, dict) else ""
+        if show_id and show_id in self._by_id:
+            return self.openTrackerForShow(show_id)
+        query = ""
+        if isinstance(current, dict) and current.get("inLibrary"):
+            query = str(current.get("showTitle") or current.get("episodeTitle") or "")
+        elif isinstance(current, dict) and "://" not in str(current.get("path") or ""):
+            query = str(current.get("episodeTitle") or current.get("showTitle") or "")
+        if "://" in query:
+            query = ""
+        return self.openTrackerSearch(query)
 
     # ------------------------------------------------------------------
     # Действия с библиотекой

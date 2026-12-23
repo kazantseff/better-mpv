@@ -7,6 +7,35 @@ Item {
     signal foldersRequested()
 
     implicitHeight: 96
+    readonly property string trackerQueryText: {
+        let query = app.search.trim()
+        if (query.length > 0) return query
+        if (app.page === 'show' && app.selectedOverview && app.selectedOverview.id)
+            return String(app.selectedOverview.displayTitle || app.selectedOverview.folder || '')
+        if (app.page === 'player' && app.playerPanel && app.playerPanel.current)
+            return String(app.playerPanel.current.showTitle || app.playerPanel.current.episodeTitle || '')
+        return ''
+    }
+    readonly property string trackerHintText: trackerQueryText.length > 0
+        ? 'Искать «' + trackerQueryText + '» на The Pirate Bay'
+        : 'Открыть поиск на The Pirate Bay'
+
+    function openTracker() {
+        if (app.search.trim().length > 0) {
+            app.openTrackerSearch(app.search)
+            return
+        }
+        if (app.page === 'show' && app.selectedOverview && app.selectedOverview.id) {
+            app.openTrackerForShow(app.selectedOverview.id)
+            return
+        }
+        if (app.page === 'player' && app.playerPanel && app.playerPanel.current) {
+            app.openTrackerForCurrent()
+            return
+        }
+        app.openTrackerSearch('')
+    }
+
     Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
@@ -20,7 +49,7 @@ Item {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -8
-        spacing: 12
+        spacing: root.width < 950 ? 7 : 12
 
         IconButton {
             visible: app.page === 'show'
@@ -73,7 +102,7 @@ Item {
         // Поиск по всей библиотеке
         Rectangle {
             id: searchBox
-            Layout.preferredWidth: Math.min(278, Math.max(170, root.width * 0.255))
+            Layout.preferredWidth: Math.min(278, Math.max(170, root.width * 0.23))
             Layout.preferredHeight: 42
             Layout.alignment: Qt.AlignVCenter
             radius: T.radius
@@ -135,6 +164,18 @@ Item {
             }
         }
 
+        UiButton {
+            objectName: 'tracker-search'
+            implicitWidth: text ? 162 : 42
+            implicitHeight: 42
+            text: root.width >= 1050 ? 'The Pirate Bay' : ''
+            Accessible.name: root.trackerHintText
+            ToolTip.visible: hovered
+            ToolTip.delay: 400
+            ToolTip.text: root.trackerHintText
+            glyph: 'open_in_new'
+            onClicked: root.openTracker()
+        }
         IconButton {
             spinning: app.refreshBusy
             glyph: app.refreshBusy ? 'autorenew' : 'refresh'

@@ -83,8 +83,11 @@ Column {
             iconName: 'search'
             title: 'Ничего не найдено'
             text: 'По запросу «' + app.search.trim() + '» ничего не найдено.'
-            actions: [{ label: 'Сбросить поиск', glyph: 'close', primary: true, action: 'clear' }]
-            onActionTriggered: function (action) { if (action === 'clear') app.clearSearch() }
+            actions: [
+                { label: 'Искать на The Pirate Bay', glyph: 'open_in_new', primary: true, action: 'tracker' },
+                { label: 'Сбросить поиск', glyph: 'close', action: 'clear' }
+            ]
+            onActionTriggered: function (action) { if (action === 'tracker') app.openTrackerSearch(app.search); else if (action === 'clear') app.clearSearch() }
         }
 
         EmptyState {
@@ -96,10 +99,12 @@ Column {
             text: 'Укажите папки с видео. Если вы уже добавили файлы в выбранные папки, пересканируйте библиотеку.'
             actions: [
                 { label: 'Выбрать папки', glyph: 'folder_open', primary: true, action: 'folders' },
-                { label: 'Пересканировать', glyph: 'refresh', action: 'rescan' }
+                { label: 'Пересканировать', glyph: 'refresh', action: 'rescan' },
+                { label: 'The Pirate Bay', glyph: 'open_in_new', action: 'tracker' }
             ]
             onActionTriggered: function (action) {
                 if (action === 'rescan') app.rescan()
+                else if (action === 'tracker') app.openTrackerSearch('')
                 else if (action === 'folders') libraryPage.foldersRequested()
             }
         }

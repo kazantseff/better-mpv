@@ -108,6 +108,10 @@ ListView {
                 text: 'Коллекции'; glyph: 'collections_bookmark'
                 onClicked: groups.open()
             }
+            UiButton {
+                text: 'The Pirate Bay'; glyph: 'open_in_new'
+                onClicked: app.openTrackerForShow(page.show.id)
+            }
             Collections { id: groups; showKey: page.show.id || '' }
             Item { Layout.fillWidth: true }
             MarkButton {

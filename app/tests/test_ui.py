@@ -730,3 +730,35 @@ class WindowTests(unittest.TestCase):
         app.navigate("player")
         QTest.qWait(60)
         self.find("text", "8.7")
+
+    def test_tracker_is_explicit_and_uses_current_context(self):
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlsplit
+
+        def query():
+            url = urlsplit(open_url.call_args.args[0])
+            self.assertEqual((url.scheme, url.netloc, url.path),
+                             ("https", "thepiratebay.org", "/search.php"))
+            return parse_qs(url.query)
+
+        with patch("links.open_url", return_value=True) as open_url:
+            app = self.app
+            app.navigate("library")
+            app.setSearch("Сигнал & #7")
+            QTest.qWait(50)
+            open_url.assert_not_called()
+            self.click(self.find("objectName", "tracker-search"))
+            self.assertEqual(query(), {"q": ["Сигнал & #7"]})
+            app.clearSearch()
+            app.openShow(app.latestCard["id"])
+            QTest.qWait(60)
+            self.click(self.find("objectName", "tracker-search"))
+            self.assertEqual(query(), {"q": [app.latestCard["displayTitle"]]})
+            app.navigate("player")
+            QTest.qWait(50)
+            self.click(self.find("objectName", "tracker-search"))
+            self.assertEqual(query(), {"q": [app.playerPanel["current"]["showTitle"]]})
+            app.navigate("settings")
+            self.click(self.find("objectName", "tracker-search"))
+            self.assertEqual(query(), {})
+            self.assertEqual(open_url.call_count, 4)
