@@ -542,7 +542,7 @@ class ControlBridge(PersonalBridge):
 
     @Property("QVariantMap", notify=playerChanged)
     def playerTime(self) -> dict[str, Any]:
-        return {key: self._player_view[key] for key in ("position", "positionText", "duration")}
+        return {key: self._player_view[key] for key in ("position", "positionText", "duration", "remainingText")}
 
     @Property("QVariantMap", notify=playerPanelChanged)
     def playerPanel(self) -> dict[str, Any]:
@@ -2014,7 +2014,7 @@ class ControlBridge(PersonalBridge):
 
     @Slot(str)
     def videoKey(self, key: str) -> None:
-        if self.embeddedVideo and key in {"F6", "F7", "F8", "ENTER", "ESC", "UP", "DOWN",
+        if self.embeddedVideo and key in {"F6", "F7", "F8", "ENTER", "ESC",
                                           "LEFT", "RIGHT", "m", "j", "v", "a", "s", "[", "]"}:
             self._command("keypress", {"key": key})
 
@@ -2033,6 +2033,10 @@ class ControlBridge(PersonalBridge):
     @Slot(float)
     def setVolume(self, value: float) -> None:
         self._command("volume", {"value": float(value)})
+
+    @Slot(float)
+    def adjustVolume(self, delta: float) -> None:
+        self._command("volume_by", {"delta": delta})
 
     @Slot()
     def toggleMute(self) -> None:

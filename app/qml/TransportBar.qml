@@ -105,9 +105,15 @@ RowLayout {
         onClicked: app.nextEpisode()
     }
 
+    // Reserve room for hours even when the countdown drops below an hour.
+    TextMetrics {
+        id: timeWidth
+        font: remaining.font
+        text: '−' + bar.panel.durationText
+    }
     Readout {
         Layout.leftMargin: 8
-        Layout.preferredWidth: Math.max(42, implicitWidth, total.implicitWidth)
+        Layout.preferredWidth: Math.max(42, timeWidth.advanceWidth)
         color: T.ink
         text: seekSlider.dragging ? T.time(seekSlider.value) : (bar.clock.positionText || '0:00')
     }
@@ -136,10 +142,13 @@ RowLayout {
         }
     }
     Readout {
-        id: total
-        Layout.preferredWidth: Math.max(42, implicitWidth)
+        id: remaining
+        objectName: 'time-remaining'
+        Layout.preferredWidth: Math.max(42, timeWidth.advanceWidth)
         Layout.rightMargin: 8
-        text: bar.panel.duration > 0 ? bar.panel.durationText : '—'
+        text: bar.clock.duration <= 0 ? '—' : seekSlider.dragging
+              ? '−' + T.time(Math.max(0, bar.clock.duration - seekSlider.value))
+              : bar.clock.remainingText
     }
 
     TransportButton {

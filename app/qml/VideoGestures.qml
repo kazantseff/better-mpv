@@ -18,7 +18,6 @@ MouseArea {
     }
     Keys.onPressed: function(event) {
         const key = { [Qt.Key_Left]: 'LEFT', [Qt.Key_Right]: 'RIGHT',
-                      [Qt.Key_Up]: 'UP', [Qt.Key_Down]: 'DOWN',
                       [Qt.Key_F6]: 'F6', [Qt.Key_F7]: 'F7', [Qt.Key_F8]: 'F8',
                       [Qt.Key_Return]: 'ENTER', [Qt.Key_Escape]: 'ESC' }[event.key] || event.text
         if (key) app.videoKey(key)

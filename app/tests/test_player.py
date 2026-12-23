@@ -145,6 +145,13 @@ class PlayerTests(unittest.TestCase):
         self.player.command("volume", {"value": 55})
         self.ipc.command.assert_called_once_with(["set_property", "volume", 55])
 
+    def test_volume_steps_are_relative_to_live_mpv_volume(self):
+        ipc = Mock()
+        for delta in (5, 5, -5):
+            self.player._dispatch(ipc, "volume_by", {"delta": delta})
+            ipc.command.assert_called_with(["add", "volume", delta])
+        self.assertEqual(ipc.command.call_count, 3)
+
     def test_initial_query_timeout_must_not_spawn_second_player(self):
         self.player._write_player_json("isolated", 12)
         with patch("player.MpvIpc", return_value=self.ipc), patch.object(self.ipc, "connect"), \
