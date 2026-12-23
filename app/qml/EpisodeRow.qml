@@ -7,7 +7,7 @@ Rectangle {
     property var ep: ({})
     property string showId: ''
     property string currentPath: ''
-    property bool missing: false
+    readonly property bool missing: !!ep.missing
     property bool paused: false
 
     function pathKey(value) { return String(value || '').replace(/\\/g, '/').toLowerCase() }
@@ -19,7 +19,7 @@ Rectangle {
         let label = source === 'IMDb' ? T.t('Рейтинг IMDb (OMDb)') : T.t('Рейтинг ') + source
         return label + ' · ' + String(root.ep.ratingText || '') + suffix
     }
-    readonly property bool isCurrent: currentPath.length > 0 && pathKey(ep.path) === pathKey(currentPath)
+    readonly property bool isCurrent: !missing && currentPath.length > 0 && pathKey(ep.path) === pathKey(currentPath)
     readonly property bool partial: !!ep.partial && !isCurrent
     readonly property bool finished: !!ep.finished && !isCurrent
 
@@ -65,7 +65,7 @@ Rectangle {
             UiIcon {
                 visible: still.status !== Image.Ready
                 anchors.centerIn: parent
-                glyph: 'play_circle'
+                glyph: root.missing ? 'movie' : 'play_circle'
                 size: 24
                 color: T.faint
             }
@@ -154,6 +154,11 @@ Rectangle {
             Layout.alignment: Qt.AlignVCenter
             text: root.stateText
             ink: root.stateInk
+        }
+        Tag {
+            visible: root.missing
+            Layout.alignment: Qt.AlignVCenter
+            text: T.t('Нет на диске')
         }
 
         UiButton {

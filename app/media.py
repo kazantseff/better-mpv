@@ -296,6 +296,10 @@ def scan_show(show_dir: str, previous: list[dict[str, Any]] | None = None, *,
     return _episodes_from_paths(paths, info_by_path)
 
 
+def _episode_order(ep):
+    return ep["season"], ep["episode"] or 10**6, natural_key(ep["path"])
+
+
 def _episodes_from_paths(paths, info_by_path):
     episodes: list[dict[str, Any]] = []
     seen_paths: set[str] = set()
@@ -315,16 +319,9 @@ def _episodes_from_paths(paths, info_by_path):
             "season": int(season) if season else 0,
             "episode": int(episode) if episode else 0,
             "label": episode_label(info, path),
-            "_sort": (
-                int(season) if season else 0,
-                int(episode) if episode else 10**6,
-                natural_key(path),
-            ),
         })
 
-    episodes.sort(key=lambda item: item["_sort"])
-    for item in episodes:
-        item.pop("_sort", None)
+    episodes.sort(key=_episode_order)
     return episodes
 
 
@@ -600,7 +597,7 @@ def _path_index(raw_shows: list[dict[str, Any]]) -> tuple[dict, dict]:
             item = {"path": ep["path"], "show_id": show["id"]}
             by_norm[normalize_key(ep["path"])] = item
             # Retained cards accept exact progress only, never a relocated file's progress.
-            if show.get("missing"):
+            if ep.get("missing") or show.get("missing"):
                 item["missing"] = True
                 continue
             by_basename.setdefault(ep["filename"].lower(), []).append(item)
@@ -703,27 +700,25 @@ def _apply_progress_to_shows(
                 ep_copy["progress"] = None
             episodes.append(ep_copy)
 
-        # Последняя активная запись: самая свежая незавершённая, иначе самая свежая.
+        # Keep all watch marks, but only offer playback for files still on disk.
+        playable = [ep for ep in episodes if not ep.get("missing")]
         with_progress = [ep for ep in episodes if ep["progress"] is not None]
         with_progress.sort(key=lambda e: (e["progress"]["updated"], e["path"]), reverse=True)
-        active = None
-        for ep in with_progress:
-            if not ep["progress"]["finished"]:
-                active = ep
-                break
-        if active is None and with_progress:
-            active = with_progress[0]
+        candidates = [ep for ep in with_progress if not ep.get("missing")] or with_progress
+        active = next((ep for ep in candidates if not ep["progress"]["finished"]),
+                      candidates[0] if candidates else None)
 
         progress_summary = None
         updated = 0.0
         if active is not None:
             active_index = episodes.index(active)
-            next_ep = episodes[active_index + 1] if active_index + 1 < len(episodes) else None
+            later = episodes[active_index + 1:]
+            next_ep = next((ep for ep in later if not ep.get("missing")), None)
             active_progress = active["progress"]
-            if active_progress["finished"]:
+            if active_progress["finished"] or active.get("missing"):
                 # Bulk marks can leave holes before or after the last finished item.
-                next_ep = next((e for e in episodes[active_index+1:] + episodes[:active_index]
-                                if not (e["progress"] or {}).get("finished")), None)
+                next_ep = next((e for e in later + episodes[:active_index]
+                                if not e.get("missing") and not (e["progress"] or {}).get("finished")), None)
             updated = max(ep["progress"]["updated"] for ep in with_progress)
 
             def target_for(episode: dict[str, Any] | None) -> float:
@@ -736,7 +731,11 @@ def _apply_progress_to_shows(
                     return 0.0
                 return max(0.0, ep_progress["position"])
 
-            if not active_progress["finished"]:
+            if active.get("missing") and playable and not active_progress["finished"]:
+                resume_path = next_ep["path"]
+                resume_position = 0.0
+                resume_kind = "start"
+            elif not active_progress["finished"]:
                 resume_path = active["path"]
                 resume_position = max(0.0, active_progress["position"])
                 resume_kind = "continue" if resume_position > 0 else "start"
@@ -755,6 +754,7 @@ def _apply_progress_to_shows(
 
             progress_summary = {
                 "active_path": active["path"],
+                "active_missing": active.get("missing", False),
                 "active_episode_id": active["id"],
                 "active_label": active["label"],
                 "active_season": active["season"],
@@ -781,6 +781,8 @@ def _apply_progress_to_shows(
             "kind": raw["kind"],
             "missing": raw.get("missing", False),
             "episode_count": raw["episode_count"],
+            "available_count": len(playable),
+            "can_continue": bool(with_progress and any(not (e["progress"] or {}).get("finished") for e in playable)),
             "seasons": [seasons[k] for k in sorted(seasons)],
             "episodes": episodes,
             "watched_count": watched_count,
@@ -870,23 +872,37 @@ class MediaLibrary:
         roots = {normalize_key(r["path"]): r["kind"] for r in raw["roots"]}
         if not roots or not getattr(self, "journal", None):
             return raw["shows"]
-        shows = list(raw["shows"])
-        present = {s["id"] for s in shows}
-        for path, root, added, kind, saved in self.journal.retained_titles():
-            if roots.get(normalize_key(root)) != kind or show_id_for(path) in present:
+        shows = {s["id"]: s for s in raw["shows"]}
+        configured = {normalize_key(norm_path(r)) for r in self.settings["library_roots"]}
+        for path, root, added, kind, saved in self.journal.sync_titles(raw["shows"]):
+            current = shows.get(show_id_for(path))
+            if roots.get(normalize_key(root)) != kind or (current and current["kind"] != kind):
                 continue
+            # A nested library takes ownership of its files. Mirror the scan's
+            # exclusions so a missing card cannot claim a live file's progress.
             if kind == "movie":
+                parent = normalize_key(os.path.dirname(path))
+                if parent != normalize_key(root) and parent in configured:
+                    continue
                 title = _movie(path, root, (None, None), None)
-                title["episodes"][0]["added"] = added
+                title["episodes"][0].update(added=added, missing=True)
             else:
-                paths = json.loads(saved)
+                if normalize_key(path) in configured:
+                    continue
+                paths = {p: stamp for p, stamp in saved.items()
+                         if normalize_key(os.path.dirname(p)) not in configured}
+                if not paths:
+                    continue
                 episodes = _episodes_from_paths(paths, dict.fromkeys(paths, (None, None)))
                 for ep in episodes:
-                    ep["added"] = paths[ep["path"]]
+                    ep.update(added=paths[ep["path"]], missing=True)
+                if current:
+                    episodes.extend(current["episodes"])
+                    episodes.sort(key=_episode_order)
                 title = _series(path, root, kind, episodes)
-            title.update(missing=True, added=added)
-            shows.append(title)
-        return shows
+            title.update(missing=current is None, added=added)
+            shows[title["id"]] = title
+        return list(shows.values())
 
     def _build_snapshot(self, force_scan: bool) -> dict[str, Any]:
         # Снимки доступны только для чтения. После нового обхода каталогов
@@ -955,7 +971,7 @@ class MediaLibrary:
             if show.get("missing"):
                 continue
             for ep in show["episodes"]:
-                if normalize_key(ep["path"]) == key:
+                if not ep.get("missing") and normalize_key(ep["path"]) == key:
                     return {"show": show, "episode": ep}
         return None
 

@@ -135,48 +135,62 @@ class Journal:
             db.execute("INSERT OR REPLACE INTO options VALUES (?,?)", (name, json.dumps(value)))
         self.options[name] = value
 
-    @contextmanager
-    def retain_title(self, show):
-        """Save the card and per-episode resume data before removing any files."""
-        key = show["id"]
-        movie = show["kind"] == "movie"
-        table = "retained_movies" if movie else "retained_series"
+    @staticmethod
+    def _save_card(db, show, prior):
+        added = show.get("added", prior[3] if prior else 0)
+        row = (show["id"], show["show_dir"], show["root"], added)
+        if show["kind"] == "movie":
+            if row != prior:
+                db.execute("INSERT OR REPLACE INTO retained_movies VALUES (?,?,?,?)", row)
+            return
+        # A series can disappear or return one season at a time.
+        saved = json.loads(prior[5]) if prior and prior[4] == show["kind"] else {}
+        absent = {normalize_key(path): (path, stamp) for path, stamp in saved.items()}
+        paths = {}
+        for ep in show["episodes"]:
+            path = ep["path"]
+            _, stamp = absent.pop(normalize_key(path), (path, 0))
+            paths[path] = ep.get("added", stamp)
+        paths.update(absent.values())
+        row += (show["kind"], json.dumps(paths))
+        if row != prior:
+            db.execute("INSERT OR REPLACE INTO retained_series VALUES (?,?,?,?,?,?)", row)
+        return dict(absent.values())
+
+    def sync_titles(self, shows):
+        """Remember files on disk and return missing movies and episodes."""
+        missing = []
         with self.db() as db:
-            prior = db.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
-            row = (key, show["show_dir"], show["root"], show["added"])
-            if not movie:
-                # A partially restored season may be deleted again.
-                paths = json.loads(prior[5]) if prior and prior[4] == show["kind"] else {}
-                paths.update({ep["path"]: ep.get("added", 0) for ep in show["episodes"]})
-                row += (show["kind"], json.dumps(paths))
-            insert = f"INSERT OR REPLACE INTO {table} VALUES ({','.join('?' for _ in row)})"
-            db.execute(insert, row)
+            movies = {row[0]: row for row in db.execute("SELECT * FROM retained_movies")}
+            series = {row[0]: row for row in db.execute("SELECT * FROM retained_series")}
+            for show in shows:
+                saved = movies if show["kind"] == "movie" else series
+                absent = self._save_card(db, show, saved.pop(show["id"], None))
+                if absent:
+                    missing.append((show["show_dir"], show["root"], show.get("added", 0), show["kind"], absent))
+        missing.extend((*row[1:], "movie", None) for row in movies.values())
+        missing.extend((*row[1:5], json.loads(row[5])) for row in series.values())
+        return missing
+
+    def retain_title(self, show):
+        """Ensure the card and per-episode resume data are durable before Storage deletes files."""
+        table = "retained_movies" if show["kind"] == "movie" else "retained_series"
+        with self.db() as db:
+            prior = db.execute(f"SELECT * FROM {table} WHERE id=?", (show["id"],)).fetchone()
+            self._save_card(db, show, prior)
             for episode in show["episodes"]:
                 p = episode.get("progress")
                 if p:
-                    db.execute("""
-                        INSERT INTO progress VALUES (?,?,?,?,?)
-                        ON CONFLICT(path) DO UPDATE SET updated=excluded.updated,
-                            position=excluded.position, duration=excluded.duration, finished=excluded.finished
-                        WHERE progress.updated < excluded.updated
-                    """, (normalize_key(episode["path"]), p["updated"], p["position"], p["duration"], p["finished"]))
-        try:
-            yield
-        except (OSError, ValueError, RuntimeError):
-            with self.db() as db:
-                if prior:
-                    db.execute(insert, prior)
-                else:
-                    db.execute(f"DELETE FROM {table} WHERE id=?", (key,))
-            raise
+                    self._save_progress(db, normalize_key(episode["path"]), p)
 
-    def retained_titles(self):
-        with self.db() as db:
-            return db.execute("""
-                SELECT path, root, added, 'movie', NULL FROM retained_movies
-                UNION ALL
-                SELECT path, root, added, kind, episodes FROM retained_series
-            """).fetchall()
+    @staticmethod
+    def _save_progress(db, path, p):
+        db.execute("""
+            INSERT INTO progress VALUES (?,?,?,?,?)
+            ON CONFLICT(path) DO UPDATE SET updated=excluded.updated,
+                position=excluded.position, duration=excluded.duration, finished=excluded.finished
+            WHERE progress.updated < excluded.updated
+        """, (path, p["updated"], p["position"], p["duration"], p["finished"]))
 
     def remove_titles(self, keys, erase):
         groups = self.options.get("collections", {})
@@ -234,14 +248,20 @@ class Journal:
                             for i, e in enumerate(episodes)])
 
     def merge(self, entries, index):
+        # An external deletion has no Storage confirmation to save mpv's
+        # resume entry before it eventually drops out of the recent files.
+        missing = {path: p for path, p in entries.items() if index[path].get("missing")}
         with self.db() as db:
             for path, stamp, pos, dur, done in db.execute("SELECT * FROM progress"):
                 if path not in index or entries.get(path, {}).get("updated", 0) > stamp:
                     continue
+                missing.pop(path, None)
                 if not done and not pos:
                     entries.pop(path, None)
                 else:
                     entries[path] = dict(position=pos, duration=dur, finished=bool(done), updated=stamp)
+            for path, p in missing.items():
+                self._save_progress(db, path, p)
 
     def sample(self, raw, hit, title, now=None):
         """Credit wall time only for consecutive moving, unpaused samples."""

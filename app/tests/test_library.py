@@ -106,6 +106,157 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(video.is_file())
         self.assertEqual(self.history.read_bytes(), original)
 
+    def test_external_movie_deletion_between_launches(self):
+        app = self.app
+        video = self.add("Film", "Example.mkv").resolve()
+        self.progress(video)
+        folders = [dict(path=str(video.parent), kind="movie")]
+        self.assertEqual(app.saveLibraryFolders(folders), "")
+        key = media.show_id_for(video)
+        added = app._by_id[key]["added"]
+        video.unlink()
+
+        # A fresh instance has no in-memory scan to compare against.
+        other = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
+        self.addCleanup(other.shutdown)
+        other.tmdb.prefetch = lambda shows: False
+        other._reload_library(True, True)
+        other.navigate("movie")
+        self.assertEqual([row["id"] for row in other.missingTitles()], [key])
+        self.assertEqual(other._by_id[key]["added"], added)
+        self.assertEqual(other._by_id[key]["progress"]["position"], 25)
+        self.assertFalse(other.latestCard)
+        self.assertEqual(other.storage["rows"], [])
+        self.assertEqual(other._built["episode_count"], 0)
+        self.assertEqual(other.saveLibraryFolders([]), "")
+        self.assertEqual(other.librarySize, 0)
+        self.assertEqual(other.saveLibraryFolders(folders), "")
+        self.assertEqual(other.librarySize, 1)
+        video.touch()
+        other.rescan()
+        self.assertEqual(other.librarySize, 1)
+        self.assertFalse(other._by_id[key]["missing"])
+        self.assertEqual(other._resume_target(str(video))[0], 25)
+        video.unlink()
+        other.rescan()
+        other.removeMissingTitles([key], False)
+        other.rescan()
+        self.assertEqual(other.librarySize, 0)
+
+    def test_external_episode_deletions_with_recent_and_storage_disabled(self):
+        app = self.app
+        app.setFeature("recent", False)
+        app.setFeature("storage", False)
+        folders = []
+        for kind in ("series", "anime"):
+            folder = self.root.resolve() / kind / "Sample"
+            folder.mkdir(parents=True)
+            for season in (1, 2):
+                (folder / f"S{season:02}E01.mkv").touch()
+            folders.append(dict(path=str(folder.parent), kind=kind))
+        self.assertEqual(app.saveLibraryFolders(folders), "")
+        for row in folders:
+            folder = Path(row["path"]) / "Sample"
+            key = media.show_id_for(folder)
+            app.markProgress(key, "", 1, True)
+            (folder / "S01E01.mkv").unlink()
+            app.rescan()
+            self.assertFalse(app._by_id[key]["missing"])
+            self.assertEqual(app._by_id[key]["episodeCount"], 2)
+            self.assertEqual([s["episodes"][0]["missing"] for s in app._by_id[key]["seasons"]], [True, False])
+            self.assertEqual(app._by_id[key]["primaryPath"], str(folder / "S02E01.mkv"))
+            self.assertFalse(app._by_id[key]["restartLabel"])
+            (folder / "S02E01.mkv").unlink()
+            folder.rmdir()
+            app.rescan()
+            app.navigate(row["kind"])
+            self.assertEqual([item["id"] for item in app.missingTitles()], [key])
+            self.assertEqual(app._by_id[key]["seasonCount"], 2)
+            self.assertEqual(app._by_id[key]["watchedCount"], 1)
+        app.navigate("library")
+        self.assertEqual(len(app.missingTitles()), 2)
+        app.removeMissingTitles([item["id"] for item in app.missingTitles()], True)
+        self.assertEqual(app.librarySize, 0)
+
+    def test_external_deletion_keeps_progress_after_resume_file_rotates(self):
+        app = self.app
+        video = self.add("Film", "Example.mkv").resolve()
+        self.progress(video, position=42)
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")]), "")
+        video.unlink()
+        app.rescan()
+        self.assertTrue(app.libraryCard(0)["missing"])
+        self.history.write_text('{"entries": {}}', encoding="utf-8")
+        app.rescan()
+        self.assertEqual(app.libraryCard(0)["progress"]["position"], 42)
+        video.touch()
+        app.rescan()
+        self.assertEqual(app._resume_target(str(video))[0], 42)
+
+    def test_partial_deletion_keeps_resume_with_the_original_episode(self):
+        app = self.app
+        first = self.add("Alpha")
+        second = self.add("Alpha", "S01E02.mkv")
+        other = self.add("Beta")
+        self.progress(first, position=42)
+        app._reload_library(True, True)
+        first.unlink()
+        app.rescan()
+        key = media.show_id_for(first.parent)
+        self.assertEqual(app._by_id[key]["primaryPath"], str(second))
+        self.assertFalse(app._by_id[key]["restartLabel"])
+        self.assertFalse(app.library.contains_path(str(first)))
+        self.assertEqual(app._resume_target(str(other))[0], 0)
+        self.assertEqual(app._built["episode_count"], 2)
+        self.history.write_text('{"entries": {}}', encoding="utf-8")
+        first.touch()
+        app.rescan()
+        self.assertEqual(app._resume_target(str(first))[0], 42)
+
+    def test_missing_episodes_stay_in_order_but_are_skipped_for_playback_and_storage(self):
+        app = self.app
+        files = [self.add(name=f"S01E{i:02}.mkv").resolve() for i in range(1, 5)]
+        key = media.show_id_for(files[0].parent)
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(files[0].parents[1]), kind="anime")]), "")
+        files[0].unlink()
+        files[2].unlink()
+        app.rescan()
+        episodes = app._by_id[key]["seasons"][0]["episodes"]
+        self.assertEqual([ep["missing"] for ep in episodes], [True, False, True, False])
+        self.assertEqual(app._by_id[key]["primaryPath"], str(files[1]))
+        self.assertEqual(app._build_status()["library"]["episodeCount"], 2)
+        self.assertEqual(app.storage["files"], 2)
+        self.assertEqual(app.storage["unavailable"], 0)
+        with patch.object(app, "_start_play") as start:
+            app.playShow(key)
+            start.assert_called_once_with(str(files[1]), 0, key)
+            self.progress(files[1])
+            app.rescan()
+            app.playShowNext(key)
+            start.assert_called_with(str(files[3]), 0, key)
+            self.assertEqual(app._episode_index[media.normalize_key(files[1])]["next"]["path"], str(files[3]))
+        for path in files[1::2]:
+            app.markProgress(key, str(path), -1, True)
+        self.assertFalse(app.latestCard)
+        app.navigate("storage")
+        deletion = app.prepareDeletion(key)
+        self.assertEqual(deletion["files"], [str(path) for path in files[1::2]])
+        app.confirmDeletion(deletion["token"])
+        self.assertTrue(app._by_id[key]["missing"])
+        self.assertEqual(app._by_id[key]["episodeCount"], 4)
+
+    def test_nested_movie_root_does_not_create_a_missing_series(self):
+        app = self.app
+        video = self.add().resolve()
+        self.progress(video)
+        root = dict(path=str(video.parent.parent), kind="series")
+        self.assertEqual(app.saveLibraryFolders([root]), "")
+        nested = dict(path=str(video.parent), kind="movie")
+        self.assertEqual(app.saveLibraryFolders([root, nested]), "")
+        self.assertEqual(app.counts["missing"]["library"], 0)
+        self.assertEqual(app.librarySize, 1)
+        self.assertEqual(app._resume_target(str(video))[0], 25)
+
     def test_retained_movie_survives_restart_and_restores_at_same_path(self):
         app = self.app
         video = self.add("Film", "Example.mkv").resolve()
@@ -165,12 +316,14 @@ class LibraryTests(unittest.TestCase):
             app.confirmDeletion(token)
         self.assertTrue(video.is_file())
         self.assertEqual(self.messages[-1], "error")
-        self.assertFalse(app.journal.retained_titles())
+        self.assertFalse(app.libraryCard(0)["missing"])
+        self.assertEqual(len(app.storage["rows"]), 1)
         token = app.prepareDeletion(media.show_id_for(video))["token"]
         with patch.object(Path, "unlink", side_effect=PermissionError("busy")):
             app.confirmDeletion(token)
         self.assertTrue(video.is_file())
-        self.assertFalse(app.journal.retained_titles())
+        self.assertFalse(app.libraryCard(0)["missing"])
+        self.assertEqual(len(app.storage["rows"]), 1)
 
     def test_removal_keeps_history_by_default_and_rejects_restored_movies(self):
         app = self.app
@@ -255,7 +408,8 @@ class LibraryTests(unittest.TestCase):
         files[1].touch()
         other.removeMissingTitles([key], True)
         self.assertFalse(other._by_id[key]["missing"])
-        self.assertEqual(other._by_id[key]["episodeCount"], 1)
+        self.assertEqual(other._by_id[key]["episodeCount"], 2)
+        self.assertEqual([s["episodes"][0]["missing"] for s in other._by_id[key]["seasons"]], [True, False])
         self.assertEqual(other.storage["rows"][0]["count"], 1)
         other.navigate("storage")
         other.confirmDeletion(other.prepareDeletion(key)["token"])
@@ -404,15 +558,18 @@ class LibraryTests(unittest.TestCase):
         moved = other.rename(other.with_name("S02E03.mkv"))
         lib._raw_time = 0
         self.app._reload_library()
-        self.assertEqual(self.app.libraryCard(0)["episodeCount"], 1)
+        self.assertEqual(self.app.libraryCard(0)["episodeCount"], 3)
+        self.assertEqual(self.app._built["episode_count"], 1)
         self.assertEqual(self.app._resume_target(str(other)), (0.0, None))
         self.assertEqual(self.app._resume_target(str(moved))[1]["episode"]["season"], 2)
         moved.unlink()
         lib._raw_time = 0
         self.app.openShow(first["id"])
         self.app._reload_library()
-        self.assertEqual(self.app.librarySize, 0)
-        self.assertEqual(self.app.page, "continue")
+        self.assertEqual(self.app.librarySize, 1)
+        self.assertEqual(self.app.page, "show")
+        self.assertTrue(self.app.selectedShow["missing"])
+        self.assertEqual(self.app._resume_target(str(moved)), (0.0, None))
 
     def test_same_size_replacement_drops_old_index(self):
         original = self.add()
@@ -422,7 +579,9 @@ class LibraryTests(unittest.TestCase):
         self.add("Gamma")
         self.app.library._raw_time = 0
         self.app._reload_library()
-        self.assertEqual(self.app.librarySize, 2)
+        self.assertEqual(self.app.librarySize, 3)
+        self.assertEqual(self.app.counts["missing"]["series"], 1)
+        self.assertEqual(self.app._built["episode_count"], 2)
         self.assertEqual(self.app._resume_target(str(original)), (0.0, None))
 
     def test_unknown_duration(self):
