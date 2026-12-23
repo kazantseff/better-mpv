@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from i18n import tr
 from collections import deque
-from contextlib import nullcontext
 import logging
 from pathlib import Path
 import secrets
@@ -26,7 +25,7 @@ import viewmodel as vm
 from personal import PersonalBridge
 from config import APP_VERSION, load_settings, save_library_folders
 from media import (
-    MediaLibrary, clear_intro_skip_cache, end_threshold, library_kind, normalize_key,
+    MediaLibrary, clear_intro_skip_cache, end_threshold, library_kind, normalize_key, scan_show,
 )
 from player import FILE_ACTIONS
 from player import PlayerError, PlayerManager, default_state
@@ -182,7 +181,7 @@ class ControlBridge(PersonalBridge):
         self._library_views: list[dict[str, Any]] = []
         self._library_rows = _LibraryRows(self)
         self._selected_view: dict[str, Any] = {}
-        self._counts: dict[str, int] = {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0, "missing": 0}
+        self._counts: dict[str, Any] = {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0, "missing": {}}
         self._episode_index: dict[str, dict[str, Any]] = {}
         self._player_raw: dict[str, Any] = default_state()
         self._player_view: dict[str, Any] = vm.build_player_view(self._player_raw, {}, self.tmdb)
@@ -408,11 +407,12 @@ class ControlBridge(PersonalBridge):
         return vm.storage_report(self._built_by_id, self._by_id)
 
     @Slot(result="QVariantList")
-    def missingMovies(self):
-        return [dict(id=v["id"], title=v["displayTitle"]) for v in self._all_views if v.get("missing")]
+    def missingTitles(self):
+        return [dict(id=v["id"], title=v["displayTitle"]) for v in self._all_views
+                if v.get("missing") and self._page in ("library", v["kind"])]
 
     @Slot("QStringList", bool)
-    def removeMissingMovies(self, ids, erase):
+    def removeMissingTitles(self, ids, erase):
         keys = set(ids)
         if not keys:
             return
@@ -420,10 +420,17 @@ class ControlBridge(PersonalBridge):
             # Only remove the exact cards shown in the confirmation. A file may
             # have returned since the last scan, even with auto-scan disabled.
             for key in keys:
-                movie = self._built_by_id.get(key)
-                if not movie or not movie.get("missing") or os.path.exists(movie["show_dir"]):
+                title = self._built_by_id.get(key)
+                if not title or not title.get("missing"):
                     raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
-            self.journal.remove_movies(keys, erase)
+                path = title["show_dir"]
+                # Series directories can still contain subtitles after deletion.
+                restored = (os.path.exists(path) if title["kind"] == "movie" else
+                            scan_show(path, sizes=False, dates=False,
+                                      root_keys={normalize_key(r) for r in self.settings["library_roots"]}))
+                if restored:
+                    raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
+            self.journal.remove_titles(keys, erase)
         except (ValueError, sqlite3.Error) as exc:
             self.toast.emit(str(exc), "error")
         else:
@@ -472,7 +479,7 @@ class ControlBridge(PersonalBridge):
             if self._deletion_snapshot(key) != (roots, files):
                 raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
             show = self._built_by_id[key]
-            with self.journal.retain_movie(show) if show["kind"] == "movie" else nullcontext():
+            with self.journal.retain_title(show):
                 for file in files:
                     if storage_delete.inspect_video(file.path, roots) != file:
                         raise ValueError(tr("Файл изменился. Проверьте список снова."))
@@ -566,7 +573,7 @@ class ControlBridge(PersonalBridge):
         entries = self._status.get("intro_skip", {}).get("entries", [])
         return entries[index] if 0 <= index < len(entries) else {}
 
-    def _get_counts(self) -> dict[str, int]:
+    def _get_counts(self) -> dict[str, Any]:
         return self._counts
 
     counts = Property("QVariantMap", _get_counts, notify=countsChanged)
@@ -947,7 +954,8 @@ class ControlBridge(PersonalBridge):
             "series": series_count,
             "anime": anime_count,
             "movie": sum(1 for view in views if view.get("kind") == "movie"),
-            "missing": sum(1 for view in views if view.get("missing")),
+            "missing": {kind: sum(1 for v in views if v.get("missing") and kind in ("library", v["kind"]))
+                        for kind in ("library", "movie", "series", "anime")},
             "all": len(views),
         }
         if counts != self._counts:

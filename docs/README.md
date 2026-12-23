@@ -24,9 +24,11 @@ In **History**, each movie or episode appears once per day. The row shows the fi
 
 In **Хранилище**, the trash icon lists the video's paths and total size. **Удалить навсегда** permanently deletes only the listed video files, bypassing the Recycle Bin. For a series this includes every listed episode across all seasons. Close the current title before deleting it. Other files and folders are kept.
 
-Movies deleted through Storage stay in Movies and Library with a **Not on disk** badge, cached artwork, progress and watch history. Playback is unavailable and they no longer appear in Storage or Continue Watching. Restore the file at the same path and rescan to play it again. Removing the movie folder from settings hides its cards. Series and anime are still removed from the library when deleted.
+Movies, TV shows and anime deleted through Storage stay in their category and Library with a **Not on disk** badge, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards. Earlier deletions and files removed outside Storage do not create new cards.
 
-Open a missing movie and choose **Remove from library**, or select **Clear all missing movies** in Library or Movies. The confirmation lists all affected titles, including those hidden by filters when clearing all. History and progress are kept unless you check **Also erase watch history and progress**. These controls only change BetterMPV’s local records and leave files on disk untouched.
+Restore a movie at its original path or episodes in the original show folder and rescan. The card becomes playable again. If you restore only part of a series, the card lists the episodes currently on disk. Watch history for the rest stays saved.
+
+Open a missing title and choose **Remove from library**. For bulk removal, use **Clear all missing titles** in Library or a category (**Clear all missing movies** in Movies). Library covers every category. A category limits cleanup to that category. The confirmation lists affected titles, including those hidden by filters. History and progress for all episodes are kept unless you check **Also erase watch history and progress**. These controls only change BetterMPV’s local records and leave files on disk untouched.
 
 After installing the integration, **F9** can still connect to a separately launched mpv window. Selecting a video from the library closes that connected session and starts embedded playback. Close an older copy of BetterMPV before trying a new build.
 

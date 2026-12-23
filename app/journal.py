@@ -100,6 +100,9 @@ class Journal:
                 CREATE TABLE IF NOT EXISTS discovered (path TEXT PRIMARY KEY, added REAL);
                 CREATE TABLE IF NOT EXISTS retained_movies (
                     id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT NOT NULL, added REAL);
+                CREATE TABLE IF NOT EXISTS retained_series (
+                    id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT NOT NULL, added REAL,
+                    kind TEXT NOT NULL, episodes TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cleared_movies (id TEXT PRIMARY KEY, cleared REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value TEXT);
                 CREATE TABLE IF NOT EXISTS progress (path TEXT PRIMARY KEY, updated REAL,
@@ -133,46 +136,68 @@ class Journal:
         self.options[name] = value
 
     @contextmanager
-    def retain_movie(self, show):
-        """Commit the card before Storage removes the only video file."""
-        episode = show["episodes"][0]
+    def retain_title(self, show):
+        """Save the card and per-episode resume data before removing any files."""
+        key = show["id"]
+        movie = show["kind"] == "movie"
+        table = "retained_movies" if movie else "retained_series"
         with self.db() as db:
-            db.execute("INSERT OR REPLACE INTO retained_movies VALUES (?,?,?,?)",
-                       (show["id"], episode["path"], show["root"], show["added"]))
-            # mpv's own resume list can evict older entries.
-            p = episode.get("progress")
-            if p:
-                db.execute("""
-                    INSERT INTO progress VALUES (?,?,?,?,?)
-                    ON CONFLICT(path) DO UPDATE SET updated=excluded.updated,
-                        position=excluded.position, duration=excluded.duration, finished=excluded.finished
-                    WHERE progress.updated < excluded.updated
-                """, (normalize_key(episode["path"]), p["updated"], p["position"], p["duration"], p["finished"]))
+            prior = db.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
+            row = (key, show["show_dir"], show["root"], show["added"])
+            if not movie:
+                # A partially restored season may be deleted again.
+                paths = json.loads(prior[5]) if prior and prior[4] == show["kind"] else {}
+                paths.update({ep["path"]: ep.get("added", 0) for ep in show["episodes"]})
+                row += (show["kind"], json.dumps(paths))
+            insert = f"INSERT OR REPLACE INTO {table} VALUES ({','.join('?' for _ in row)})"
+            db.execute(insert, row)
+            for episode in show["episodes"]:
+                p = episode.get("progress")
+                if p:
+                    db.execute("""
+                        INSERT INTO progress VALUES (?,?,?,?,?)
+                        ON CONFLICT(path) DO UPDATE SET updated=excluded.updated,
+                            position=excluded.position, duration=excluded.duration, finished=excluded.finished
+                        WHERE progress.updated < excluded.updated
+                    """, (normalize_key(episode["path"]), p["updated"], p["position"], p["duration"], p["finished"]))
         try:
             yield
         except (OSError, ValueError, RuntimeError):
             with self.db() as db:
-                db.execute("DELETE FROM retained_movies WHERE id=?", (show["id"],))
+                if prior:
+                    db.execute(insert, prior)
+                else:
+                    db.execute(f"DELETE FROM {table} WHERE id=?", (key,))
             raise
 
-    def retained_movies(self):
+    def retained_titles(self):
         with self.db() as db:
-            return db.execute("SELECT path, root, added FROM retained_movies").fetchall()
+            return db.execute("""
+                SELECT path, root, added, 'movie', NULL FROM retained_movies
+                UNION ALL
+                SELECT path, root, added, kind, episodes FROM retained_series
+            """).fetchall()
 
-    def remove_movies(self, keys, erase):
+    def remove_titles(self, keys, erase):
         groups = self.options.get("collections", {})
         remaining = {name: [key for key in members if key not in keys] for name, members in groups.items()}
         with self.db() as db:
             now = time.time()
             for key in keys:
-                row = db.execute("DELETE FROM retained_movies WHERE id=? RETURNING path", (key,)).fetchone()
+                row = db.execute("DELETE FROM retained_movies WHERE id=? RETURNING path, NULL", (key,)).fetchone()
+                if not row:
+                    row = db.execute("DELETE FROM retained_series WHERE id=? RETURNING path, episodes", (key,)).fetchone()
                 if not row:
                     raise ValueError(tr("Обновите библиотеку и повторите попытку"))
                 if erase:
-                    path = normalize_key(row[0])
-                    db.execute("DELETE FROM sessions WHERE series=? OR path=?", (key, path))
-                    # A zero mark overrides older resume data without editing mpv's files.
-                    db.execute("INSERT OR REPLACE INTO progress VALUES (?,?,0,0,0)", (path, now))
+                    paths = json.loads(row[1]) if row[1] else [row[0]]
+                    if row[1]:
+                        db.execute("DELETE FROM sessions WHERE series=?", (key,))
+                    else:
+                        db.execute("DELETE FROM sessions WHERE series=? OR path=?", (key, normalize_key(row[0])))
+                    # Zero marks override older resume data without editing mpv's files.
+                    db.executemany("INSERT OR REPLACE INTO progress VALUES (?,?,0,0,0)",
+                                   [(normalize_key(path), now) for path in paths])
                     db.execute("INSERT OR REPLACE INTO cleared_movies VALUES (?,?)", (key, now))
             if remaining != groups:
                 db.execute("INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),))

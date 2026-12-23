@@ -64,8 +64,9 @@ ListView {
             }
             Copy {
                 Layout.fillWidth: true
-                visible: removal.selection.kind === 'movie'
-                text: T.t('Фильм останется в библиотеке. Прогресс и история просмотра сохранятся.')
+                text: removal.selection.kind === 'movie'
+                    ? T.t('Фильм останется в библиотеке. Прогресс и история просмотра сохранятся.')
+                    : T.t('Карточка останется в библиотеке. Прогресс и история просмотра сохранятся.')
                 wrapMode: Text.Wrap
             }
             Copy {

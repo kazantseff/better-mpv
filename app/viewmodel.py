@@ -919,7 +919,7 @@ def build_status_view(
     movies = sum(1 for s in built_shows if s.get("kind") == "movie")
     anime_count = sum(1 for s in built_shows if s.get("kind") == "anime")
     show_count = len(built_shows)
-    episode_count = sum(s["episode_count"] for s in built_shows if s.get("kind") != "movie")
+    episode_count = sum(s["episode_count"] for s in built_shows if s.get("kind") != "movie" and not s.get("missing"))
 
     return {
         "app": {

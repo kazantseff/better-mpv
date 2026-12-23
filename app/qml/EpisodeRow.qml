@@ -7,6 +7,7 @@ Rectangle {
     property var ep: ({})
     property string showId: ''
     property string currentPath: ''
+    property bool missing: false
     property bool paused: false
 
     function pathKey(value) { return String(value || '').replace(/\\/g, '/').toLowerCase() }
@@ -157,14 +158,14 @@ Rectangle {
 
         UiButton {
             Layout.alignment: Qt.AlignVCenter
-            visible: root.isCurrent || (root.partial && app.features.resume)
+            visible: !root.missing && (root.isCurrent || (root.partial && app.features.resume))
             glyph: 'restart_alt'
             text: T.t('Сначала')
             onClicked: app.playEpisode(root.ep.path, root.showId, true)
         }
         UiButton {
             Layout.alignment: Qt.AlignVCenter
-            visible: root.partial
+            visible: !root.missing && root.partial
             primary: true
             glyph: 'play_arrow'
             text: app.features.resume ? T.t('Продолжить') : T.t('Сначала')
@@ -172,7 +173,7 @@ Rectangle {
         }
         UiButton {
             Layout.alignment: Qt.AlignVCenter
-            visible: !root.isCurrent && !root.partial
+            visible: !root.missing && !root.isCurrent && !root.partial
             glyph: 'play_arrow'
             text: T.t('Смотреть')
             onClicked: app.playEpisode(root.ep.path, root.showId, true)

@@ -874,7 +874,44 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(any(path.exists() for path in paths))
         self.assertTrue(sidecar.exists())
         self.assertTrue(other.exists())
-        self.assertNotIn(key, app._built_by_id)
+        self.assertTrue(app._by_id[key]["missing"])
+        self.assertNotIn(key, [row["key"] for row in app.storage["rows"]])
+
+    def test_missing_series_and_anime_controls(self):
+        app = self.app
+        self.raw.update(default_state())
+        app._sync_player()
+        for kind in ("series", "anime"):
+            root = Path(self.first).parents[2] / ("Examples " + kind)
+            folder = root / ("Путешествие сквозь далёкие галактики " * 2 + kind)
+            folder.mkdir(parents=True)
+            for season in (1, 2):
+                (folder / f"S{season:02}E01.mkv").touch()
+            app.saveLibraryFolders([dict(path=str(root), kind=kind)])
+            app.navigate("storage")
+            key = app.storage["rows"][0]["key"]
+            app.markProgress(key, "", 1, True)
+            app.confirmDeletion(app.prepareDeletion(key)["token"])
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                app.navigate(kind)
+                QTest.qWait(60)
+                self.find("text", "Нет на диске")
+                self.find("objectName", "clear-missing")
+                app.openShow(key)
+                QTest.qWait(60)
+                self.find("text", "Нет на диске")
+                self.find("text", "Сезон 1  1/1")
+                self.find("text", "Сезон 2  0/1")
+                self.assertFalse(any(item.property("glyph") in ("play_arrow", "restart_alt", "skip_next")
+                                     for item in walk(self.window.contentItem())))
+            self.click(self.find("objectName", "remove-title"))
+            self.click(self.find("objectName", "confirm-removal"))
+            self.assertEqual(app.page, kind)
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(60)
+                self.find("text", "Аниме пока не найдено" if kind == "anime" else "Сериалов пока не найдено")
 
     def test_storage_retains_partial_movie_in_grid_preview_and_details(self):
         import i18n
@@ -943,7 +980,7 @@ class WindowTests(unittest.TestCase):
         self.assertIn(key, app._by_id)
         app.openShow(key)
         QTest.qWait(60)
-        self.click(self.find("objectName", "remove-movie"))
+        self.click(self.find("objectName", "remove-title"))
         self.assertFalse(self.find("objectName", "erase-watch-data").property("checked"))
         self.click(self.find("objectName", "confirm-removal"))
         self.wait_for(lambda: not app.scanActive)
@@ -972,7 +1009,7 @@ class WindowTests(unittest.TestCase):
         app.navigate("library")
         QTest.qWait(60)
         self.click(self.find("objectName", "clear-missing"))
-        self.find("text", "Отсутствующих фильмов: 2")
+        self.find("text", "Отсутствующих записей: 2")
         self.click(self.find("objectName", "erase-watch-data"))
         self.click(self.find("objectName", "confirm-removal"))
         self.assertEqual(list(app._by_id), keys[2:])
