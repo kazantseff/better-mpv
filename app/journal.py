@@ -3,11 +3,15 @@ from collections import Counter
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 import json
+import os
 from pathlib import Path
+import re
 import sqlite3
 import time
 
 from media import normalize_key
+
+_SESSION_ID = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
 
 
 def elapsed(seconds):
@@ -15,6 +19,32 @@ def elapsed(seconds):
     if hours:
         return f"{hours} ч {minutes:02} мин"
     return f"{minutes} мин" if minutes else f"{int(seconds)} с"
+
+
+def _finite(value, default=0.0):
+    try:
+        if value is None or isinstance(value, bool):
+            return default
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if number == number and abs(number) != float("inf") else default
+
+
+def _parse_day(value):
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _epoch(value, default):
+    number = _finite(value, 0.0)
+    if number < 946684800 or number > 4102444800:  # разумные даты 2000–2100
+        return default
+    return number
 
 
 def track_key(track):
@@ -48,8 +78,10 @@ def match_track(tracks, kind, pref):
 
 
 class Journal:
-    def __init__(self, directory):
+    def __init__(self, directory, ledger_path=None):
         self.path = Path(directory) / "viewing.sqlite3"
+        self.ledger_path = (Path(ledger_path) if ledger_path is not None
+                            else self.path.parent.parent / "watch_time.jsonl")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             db.executescript("""
@@ -58,9 +90,19 @@ class Journal:
                 CREATE TABLE IF NOT EXISTS progress (path TEXT PRIMARY KEY, updated REAL,
                     position REAL, duration REAL, finished INT);
                 CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, path TEXT, series TEXT,
-                    title TEXT, label TEXT, started REAL, seconds REAL, day TEXT, finished INT);
+                    title TEXT, label TEXT, started REAL, seconds REAL, day TEXT, finished INT,
+                    source_id TEXT);
                 CREATE INDEX IF NOT EXISTS calendar ON sessions(day);
+                CREATE TABLE IF NOT EXISTS ledger_state (path TEXT PRIMARY KEY, offset INTEGER,
+                    size INTEGER, mtime REAL, ino INTEGER, tail BLOB);
             """)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
+            if "source_id" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN source_id TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_source ON sessions(source_id)")
+            ledger_columns = {row[1] for row in db.execute("PRAGMA table_info(ledger_state)")}
+            if "tail" not in ledger_columns:
+                db.execute("ALTER TABLE ledger_state ADD COLUMN tail BLOB")
             self.options = {k: json.loads(v) for k, v in db.execute("SELECT * FROM options")}
         self.current = None
         self.last = None
@@ -156,6 +198,7 @@ class Journal:
             session_id = s["id"]
             if flags.get("record", True):
                 row = db.execute("""INSERT OR REPLACE INTO sessions
+                    (id, path, series, title, label, started, seconds, day, finished)
                     VALUES (:id,:path,:series,:title,:label,:started,:seconds,:day,:finished)""", s)
                 session_id = row.lastrowid
             if flags.get("progress", True):
@@ -165,15 +208,180 @@ class Journal:
         s.update(id=session_id, saved=s["seconds"])
         return True
 
+    def ingest_ledger(self, resolve, record=True, progress=True, limit_bytes=2_000_000):
+        """Import new events from the mpv watch_time.lua JSONL ledger.
+
+        Events contain cumulative seconds per local day for each playback session,
+        so importing is idempotent (replayed lines never double-count).  The read
+        offset is committed together with the imported rows.
+        """
+        path = Path(self.ledger_path)
+        key = str(path)
+        try:
+            handle = open(path, "rb")
+        except OSError:
+            return False
+        try:
+            with handle:
+                stat = os.fstat(handle.fileno())
+                with self.db() as db:
+                    row = db.execute("SELECT offset, ino, tail FROM ledger_state WHERE path=?", (key,)).fetchone()
+                    offset = int(row[0] or 0) if row else 0
+                    old_ino = int(row[1] or 0) if row else 0
+                    tail = bytes(row[2] or b"") if row else b""
+                    ino = int(getattr(stat, "st_ino", 0) or 0)
+                    if offset < 0 or offset > stat.st_size or (old_ino and ino and old_ino != ino):
+                        offset = 0
+                    if offset > 0 and tail:
+                        if offset < len(tail):
+                            offset = 0
+                        else:
+                            handle.seek(offset - len(tail))
+                            if handle.read(len(tail)) != tail:
+                                offset = 0  # файл переписан/усечён — читаем заново
+                    if offset >= stat.st_size:
+                        return False
+                    handle.seek(offset)
+                    chunk = handle.read(max(1, int(limit_bytes)))
+                    boundary = chunk.rfind(b"\n")
+                    if boundary < 0:
+                        return False
+                    complete = chunk[:boundary + 1]
+                    new_offset = offset + boundary + 1
+                    events = []
+                    for line in complete.splitlines():
+                        if not line.strip():
+                            continue
+                        try:
+                            event = json.loads(line.decode("utf-8-sig", "replace"))
+                        except (ValueError, RecursionError):
+                            continue
+                        if isinstance(event, dict):
+                            events.append(event)
+                    changed = self._apply_ledger_events(db, events, resolve, record, progress)
+                    db.execute(
+                        "INSERT OR REPLACE INTO ledger_state (path, offset, size, mtime, ino, tail) "
+                        "VALUES (?,?,?,?,?,?)",
+                        (key, new_offset, int(stat.st_size), float(stat.st_mtime), ino, complete[-64:]),
+                    )
+                    return changed
+        except OSError:
+            return False
+
+    def _apply_ledger_events(self, db, events, resolve, record, progress):
+        changed = False
+        now = time.time()
+        for event in events:
+            session_id = str(event.get("id") or "").strip()
+            raw_path = str(event.get("path") or "").strip()
+            if not _SESSION_ID.match(session_id) or not raw_path:
+                continue
+            days = event.get("days")
+            if not isinstance(days, dict):
+                continue
+            clean_days = {}
+            for day_text, value in list(days.items())[:32]:
+                if _parse_day(day_text) is None:
+                    continue
+                seconds = _finite(value)
+                if seconds <= 0:
+                    continue
+                clean_days[day_text] = min(seconds, 86400.0)
+            if not clean_days or sum(clean_days.values()) < 1.0:
+                continue
+            path_key = normalize_key(raw_path)
+            try:
+                info = resolve(path_key, event) if callable(resolve) else None
+            except Exception:  # noqa: BLE001
+                info = None
+            if not isinstance(info, dict):
+                continue
+            series = str(info.get("series") or "")
+            title = str(info.get("title") or "")
+            label = str(info.get("label") or "")
+            at = _epoch(event.get("at"), now)
+            started = _epoch(event.get("started"), at)
+            position = max(0.0, _finite(event.get("position"), 0.0))
+            duration = max(0.0, _finite(event.get("duration"), 0.0))
+            near_end = duration > 0 and position >= duration - min(5.0, duration * 0.05)
+            finished = bool(event.get("finished")) or near_end
+            if record:
+                start_day = datetime.fromtimestamp(started).date().isoformat()
+                for day_text, seconds in clean_days.items():
+                    source_id = f"lua:{session_id}|{day_text}"
+                    if day_text == start_day:
+                        seg_started = started
+                    else:
+                        try:
+                            seg_started = datetime.fromisoformat(day_text).timestamp()
+                        except (ValueError, OSError, OverflowError):
+                            seg_started = started
+                    row = db.execute(
+                        "SELECT seconds, finished FROM sessions WHERE source_id=?", (source_id,)
+                    ).fetchone()
+                    if row is None:
+                        db.execute(
+                            "INSERT INTO sessions (path, series, title, label, started, seconds, day, finished, source_id) "
+                            "VALUES (?,?,?,?,?,?,?,?,?)",
+                            (path_key, series, title, label, seg_started, seconds, day_text,
+                             int(finished), source_id),
+                        )
+                        changed = True
+                    else:
+                        old_seconds = _finite(row[0], 0.0)
+                        old_finished = bool(row[1])
+                        if seconds > old_seconds + 1e-6 or (finished and not old_finished):
+                            db.execute(
+                                "UPDATE sessions SET seconds=?, finished=?, path=?, series=?, title=?, label=? "
+                                "WHERE source_id=?",
+                                (max(old_seconds, seconds), int(old_finished or finished),
+                                 path_key, series, title, label, source_id),
+                            )
+                            changed = True
+                if finished:
+                    prefix = f"lua:{session_id}|"
+                    cur = db.execute(
+                        "UPDATE sessions SET finished=1 WHERE finished=0 AND substr(source_id, 1, ?)=?",
+                        (len(prefix), prefix),
+                    )
+                    if cur.rowcount > 0:
+                        changed = True
+            if progress:
+                cur = db.execute(
+                    """INSERT INTO progress VALUES (?,?,?,?,?)
+                       ON CONFLICT(path) DO UPDATE SET updated=excluded.updated, position=excluded.position,
+                       duration=excluded.duration, finished=excluded.finished
+                       WHERE progress.updated < excluded.updated OR (
+                           progress.updated = excluded.updated AND (
+                               progress.position != excluded.position OR
+                               progress.duration != excluded.duration OR
+                               progress.finished != excluded.finished))""",
+                    (path_key, at, position, duration, int(finished)),
+                )
+                if cur.rowcount > 0:
+                    changed = True
+        return changed
+
     def history(self, views, limit):
         rows = []
+        titles = {}
+        for view in (views or {}).values():
+            for season in view.get("seasons") or []:
+                for ep in season.get("episodes") or []:
+                    title = str(ep.get("episodeTitle") or "").strip()
+                    if title:
+                        titles[normalize_key(ep.get("path"))] = title
         with self.db() as db:
-            for series, title, label, start, seconds, done in db.execute(
-                    "SELECT series,title,label,started,seconds,finished FROM sessions ORDER BY started DESC, id DESC LIMIT ?",
-                    (limit + 1,)):
+            for series, title, label, path, start, seconds, done in db.execute(
+                    "SELECT series,title,label,path,started,seconds,finished FROM sessions "
+                    "ORDER BY started DESC, id DESC LIMIT ?", (limit + 1,)):
                 stamp = datetime.fromtimestamp(start)
                 view = views.get(series, {})
-                rows.append(dict(series=series, title=view.get("displayTitle", title), label=label,
+                ep_title = titles.get(normalize_key(path)) if path else ""
+                display_label = str(label or "")
+                if ep_title and ep_title != display_label:
+                    display_label = f"{display_label} · {ep_title}" if display_label else ep_title
+                rows.append(dict(series=series, title=view.get("displayTitle", title), label=display_label,
                                  day=stamp.strftime("%d.%m.%Y"), clock=stamp.strftime("%H:%M"),
                                  duration=elapsed(seconds), finished=bool(done),
                                  poster=view.get("posterUrl", ""), available=bool(view)))

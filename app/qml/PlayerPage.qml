@@ -147,7 +147,7 @@ ColumnLayout {
               ? 'Выберите видео в библиотеке или продолжите последнюю — управление появится сразу после загрузки файла.'
               : 'Плеер откроется в отдельном окне, а здесь появятся перемотка, выбор дорожек, блюр, ночной режим и сон-таймер.'
         actions: page.standbyActions()
-        hint: page.pState === 'stopped' ? 'После запуска центра его mpv управляется только отсюда; вручную открытый mpv остаётся независимым.' : ''
+        hint: page.pState === 'stopped' ? 'Если установлены скрипты BetterMPV, нажмите F9 в окне mpv, чтобы подключить плеер.' : ''
         onActionTriggered: function (action) {
             if (action === 'play' && page.best) app.playShow(page.best.id)
             else if (action === 'launch') app.launchPlayer()

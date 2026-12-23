@@ -136,6 +136,7 @@ class ControlBridge(PersonalBridge):
         extra_args: list[str] | None = None,
         logger: logging.Logger | None = None,
         parent: QObject | None = None,
+        external_pipe: str | None = None,
     ):
         super().__init__(parent)
         from config import default_config_dir, default_state_dir
@@ -147,10 +148,12 @@ class ControlBridge(PersonalBridge):
         self.library = MediaLibrary(self.settings)
         self._init_personal()
         self.tmdb = MetadataService(self.settings)
-        self.player_manager = PlayerManager(self.settings, mpv_exe=mpv_exe, extra_args=[
-            *(extra_args or []), "--script-opts=resume_last-auto_next=no",
-            "--script=" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "night_next.lua")
-        ], logger=self.logger)
+        self.player_manager = PlayerManager(
+            self.settings, mpv_exe=mpv_exe, extra_args=[
+                *(extra_args or []), "--script-opts=resume_last-auto_next=no",
+                "--script=" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "night_next.lua")
+            ], logger=self.logger, external_pipe=external_pipe,
+        )
         self.started_at = time.time()
         self.checks: dict[str, Any] | None = None
 
@@ -195,6 +198,8 @@ class ControlBridge(PersonalBridge):
         self._started = False
         self._timer: QTimer | None = None
         self._reload_timer: QTimer | None = None
+        self._reconnect_running = False
+        self._last_reconnect_probe = 0.0
 
         self.checksFinished.connect(self._on_checks_finished)
         self.playFinished.connect(self._on_play_finished)
@@ -252,6 +257,45 @@ class ControlBridge(PersonalBridge):
                 self.logger.info("reconnected to existing mpv")
         except Exception:  # noqa: BLE001
             self.logger.exception("reconnect failed")
+
+    @Slot()
+    def clearMpvOsd(self) -> None:
+        """Убрать в mpv возможное зависшее OSD-сообщение (в фоне)."""
+        if self._closing:
+            return
+        threading.Thread(target=self._clear_osd_worker, name="native-clear-osd", daemon=True).start()
+
+    def _clear_osd_worker(self) -> None:
+        try:
+            self.player_manager.clear_osd()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _probe_external_mpv(self) -> None:
+        # Если центр открыт без mpv, а mpv появился позже (например, F9 в уже
+        # запущенном вручную mpv открыл общий IPC-канал), подключаемся к нему.
+        if self._closing or self._reconnect_running:
+            return
+        if self._player_raw.get("running"):
+            return
+        now = time.monotonic()
+        if now - self._last_reconnect_probe < 1.0:
+            return
+        self._last_reconnect_probe = now
+        self._reconnect_running = True
+        threading.Thread(target=self._probe_reconnect_once, name="native-reconnect-probe", daemon=True).start()
+
+    def _probe_reconnect_once(self) -> None:
+        try:
+            if not self._closing and self.player_manager.try_reconnect():
+                self.logger.info("reconnected to existing mpv")
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self.logger.debug("reconnect probe: %s", exc)
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            self._reconnect_running = False
 
     # ------------------------------------------------------------------
     # Qt properties
@@ -858,6 +902,7 @@ class ControlBridge(PersonalBridge):
         if self._closing:
             return
         self._sync_player()
+        self._probe_external_mpv()
         self._observe_playback()
         if (self._async_scans and self.features["autoScan"] and not self._scan_active and self.settings["library_roots"]
                 and time.monotonic() - self._last_scan >= 30):
@@ -1044,8 +1089,10 @@ class ControlBridge(PersonalBridge):
     def navigate(self, page: str) -> None:
         if page not in LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings"):
             return
-        if page in ("history", "stats") and self.journal.flush():
-            self.activityChanged.emit()
+        if page in ("history", "stats"):
+            if self.journal.flush():
+                self.activityChanged.emit()
+            self._ingest_watch_time()
         if self._search:
             self._search = ""
             self.searchChanged.emit()

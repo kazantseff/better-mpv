@@ -1,0 +1,525 @@
+-- Intro Skip: автоматический пропуск опенингов, рекапов и титров.
+--
+-- Таймкоды берутся из открытых API через intro_skip_helper.py:
+--   • сериалы — TheIntroDB (поиск TMDB ID);
+--   • аниме — AniSkip (MAL ID через Kitsu; русские названия — через TMDB).
+-- При наличии таймкодов показывается короткий OSD-отсчёт; Enter — пропустить
+-- сразу, Esc/n — оставить. Без сети/совпадений скрипт молча уступает SmartSkip.
+
+local mp = require "mp"
+local utils = require "mp.utils"
+
+local options = {
+    enabled = true,
+    python_exe = "python",
+    helper_path = "~~/intro_skip/intro_skip_helper.py",
+    mappings_file = "~~/intro_skip/mappings.json",
+    token_file = "~~/intro_skip/.env",
+    cache_file = "~~state/intro_skip_cache.json",
+    skip_categories = "opening,recap,ending",
+    mode = "auto",
+    countdown_ms = 2000,
+    show_osd = true,
+    osd_duration_ms = 1500,
+}
+
+local ok, options_mod = pcall(require, "mp.options")
+if ok and options_mod and options_mod.read_options then
+    options_mod.read_options(options, "intro_skip")
+else
+    mp.msg.warn("mp.options unavailable, using defaults")
+end
+
+local function trim(value)
+    return (tostring(value or ""):match("^%s*(.-)%s*$")) or ""
+end
+
+local function get_number(name, default)
+    local value = mp.get_property_number(name, default)
+    if type(value) == "number" then
+        return value
+    end
+    return default
+end
+
+local function expand_path(path)
+    local ok_cmd, result = pcall(mp.command_native, { "expand-path", path })
+    if ok_cmd and type(result) == "string" and result ~= "" then
+        return result
+    end
+    return path
+end
+
+local HELPERS = {
+    python = trim(options.python_exe),
+    helper = expand_path(trim(options.helper_path) ~= "" and trim(options.helper_path) or "~~/intro_skip/intro_skip_helper.py"),
+    mappings = expand_path(trim(options.mappings_file) ~= "" and trim(options.mappings_file) or "~~/intro_skip/mappings.json"),
+    token = expand_path(trim(options.token_file) ~= "" and trim(options.token_file) or "~~/intro_skip/.env"),
+    cache = expand_path(trim(options.cache_file) ~= "" and trim(options.cache_file) or "~~state/intro_skip_cache.json"),
+}
+if HELPERS.python == "" then
+    HELPERS.python = "python"
+end
+
+local KIND_LABELS = {
+    opening = "Опенинг",
+    recap = "Рекап",
+    ending = "Титры",
+    preview = "Превью",
+}
+
+local function parse_categories()
+    local set = {}
+    for item in tostring(options.skip_categories or ""):gmatch("[^,;%s]+") do
+        set[item:lower()] = true
+    end
+    return set
+end
+
+local SKIP_CATEGORIES = parse_categories()
+
+local function normalize_path(path)
+    return (tostring(path or ""):gsub("\\", "/"):lower())
+end
+
+local function file_basename(path)
+    return (tostring(path or ""):gsub("\\", "/"):match("([^/]+)$")) or ""
+end
+
+local function split_dir(path)
+    local p = tostring(path or "")
+    return p:match("^(.*)[/\\][^/\\]+$") or ""
+end
+
+local function is_url(path)
+    return type(path) == "string" and path:match("^%a[%w+.-]*://") ~= nil
+end
+
+local function is_season_dir_name(name)
+    local s = tostring(name or "")
+    if s == "" then
+        return false
+    end
+    local l = s:lower()
+    if l:match("^season[%s_%-]*%d+$") or l:match("^s%d%d?$") then
+        return true
+    end
+    if (s:find("Сезон", 1, true) or s:find("сезон", 1, true) or s:find("СЕЗОН", 1, true))
+        and s:match("%d+") and #s <= 20 then
+        return true
+    end
+    return false
+end
+
+local function season_number(name)
+    return tonumber(tostring(name or ""):match("(%d+)"))
+end
+
+local function parse_episode_info(path)
+    local parent = split_dir(path)
+    local parent_name = file_basename(parent)
+    local info = {
+        dir = parent,
+        show_dir = parent,
+        season_dir = parent,
+        season = 0,
+        episode = 0,
+        title = "",
+    }
+
+    if parent ~= "" and is_season_dir_name(parent_name) then
+        info.season_dir = parent
+        local up = split_dir(parent)
+        info.show_dir = up ~= "" and up or parent
+        info.season = season_number(parent_name) or 0
+    end
+    info.title = file_basename(info.show_dir)
+
+    local name = file_basename(path):lower()
+    local s, e = name:match("s(%d%d?)[%s_.%-]*e(%d%d?%d?)")
+    if not s then
+        s, e = name:match("(%d%d?)x(%d%d?)")
+    end
+    if s and e then
+        info.season = tonumber(s) or info.season
+        info.episode = tonumber(e) or 0
+    end
+    if info.episode == 0 then
+        local ep = name:match("[%s_%-]e(%d%d?%d?)")
+            or name:match("[%s_%-]ep(%d%d?%d?)")
+            or name:match("episode[%s_%-]*(%d%d?%d?)")
+            or name:match("%[(%d%d?%d?)%]")
+            or name:match("[%s_%-](%d%d)%s*[%(%[]")
+            or name:match("[%s_%-](%d%d%d)%s*[%(%[]")
+            or name:match("%s%-%s(%d%d?%d?)%s*%.")
+            or name:match("%s%-%s(%d%d?%d?)%s*$")
+        if ep then
+            info.episode = tonumber(ep) or 0
+        end
+    end
+    return info
+end
+
+local function is_anime_path(path)
+    local norm = normalize_path(path)
+    if norm:find("/anime/", 1, true) or norm:find("/аниме/", 1, true) then
+        return true
+    end
+    local lower = tostring(path or ""):lower()
+    return lower:find("[subsplease]", 1, true) ~= nil
+        or lower:find("anilibria", 1, true) ~= nil
+        or lower:find("ncop", 1, true) ~= nil
+        or lower:find("nced", 1, true) ~= nil
+end
+
+-- ============================================================
+-- Состояние и OSD-подсказка
+-- ============================================================
+
+local session = {
+    generation = 0,
+    path = nil,
+    info = nil,
+    intervals = {},
+    consumed = {},
+    prompt = nil,
+    last_osd_second = nil,
+}
+
+local PROMPT_BINDINGS = {
+    { "ENTER", "intro-skip-accept-enter" },
+    { "y", "intro-skip-accept-y" },
+    { "ESC", "intro-skip-cancel-esc" },
+    { "n", "intro-skip-cancel-n" },
+}
+
+local function show_osd(text, duration)
+    if options.show_osd then
+        mp.osd_message(text, duration or ((tonumber(options.osd_duration_ms) or 1500) / 1000))
+    end
+end
+
+local function clear_prompt_bindings()
+    for _, binding in ipairs(PROMPT_BINDINGS) do
+        mp.remove_key_binding(binding[2])
+    end
+end
+
+local function publish_prompt()
+    local prompt = session.prompt
+    if prompt then
+        mp.set_property_native("user-data/better_mpv/intro_skip_active", true)
+        mp.set_property_native("user-data/better_mpv/intro_skip_kind", tostring(prompt.interval and prompt.interval.kind or ""))
+    else
+        mp.set_property_native("user-data/better_mpv/intro_skip_active", false)
+        mp.set_property_native("user-data/better_mpv/intro_skip_kind", "")
+    end
+end
+
+local function close_prompt(clear_osd)
+    if not session.prompt then
+        return
+    end
+    session.prompt = nil
+    session.last_osd_second = nil
+    clear_prompt_bindings()
+    publish_prompt()
+    if clear_osd then
+        mp.osd_message("", 0)
+    end
+end
+
+local function skip_interval(interval, index)
+    local duration = get_number("duration", 0) or 0
+    local target = tonumber(interval["end"]) or 0
+    if duration > 0 and target >= duration then
+        target = math.max(0, duration - 0.15)
+    end
+    local label = KIND_LABELS[interval.kind] or interval.kind or "Фрагмент"
+    session.consumed[index] = true
+    close_prompt(false)
+    mp.commandv("seek", string.format("%.3f", target), "absolute+exact")
+    show_osd(label .. " пропущен", (tonumber(options.osd_duration_ms) or 1500) / 1000)
+end
+
+local function cancel_prompt(index)
+    if index then
+        session.consumed[index] = true
+    end
+    close_prompt(true)
+end
+
+local function countdown_text(kind, remaining)
+    local label = KIND_LABELS[kind] or "Фрагмент"
+    if remaining ~= nil then
+        return string.format("%s · пропуск через %d с · Enter — сейчас, Esc — оставить", label, remaining)
+    end
+    return string.format("%s · Enter — пропустить, Esc — оставить", label)
+end
+
+local function start_prompt(index, interval, now)
+    session.consumed[index] = true
+    local auto = tostring(options.mode):lower() ~= "prompt"
+    local countdown_ms = math.max(300, tonumber(options.countdown_ms) or 2000)
+    session.prompt = {
+        index = index,
+        interval = interval,
+        auto = auto,
+        deadline = auto and (now + countdown_ms / 1000) or nil,
+    }
+    session.last_osd_second = nil
+    publish_prompt()
+
+    for _, binding in ipairs(PROMPT_BINDINGS) do
+        local key, name = binding[1], binding[2]
+        local is_accept = key == "ENTER" or key == "y"
+        mp.add_forced_key_binding(key, name, function()
+            local prompt = session.prompt
+            if not prompt or prompt.index ~= index then
+                return
+            end
+            if is_accept then
+                skip_interval(prompt.interval, prompt.index)
+            else
+                cancel_prompt(prompt.index)
+            end
+        end)
+    end
+
+    if auto then
+        local remaining = math.max(1, math.ceil(countdown_ms / 1000))
+        show_osd(countdown_text(interval.kind, remaining), countdown_ms / 1000 + 1)
+        session.last_osd_second = remaining
+    else
+        show_osd(countdown_text(interval.kind, nil), 3600)
+    end
+    -- Если пауза уже стоит в момент появления подсказки, отсчёт начнётся
+    -- только после возобновления воспроизведения.
+    if mp.get_property_native("pause") == true and session.prompt.auto then
+        session.prompt.paused_at = now
+    end
+end
+
+local function update_prompt(now, paused)
+    local prompt = session.prompt
+    if not prompt then
+        return
+    end
+
+    local pos = get_number("time-pos", 0) or 0
+    local interval = prompt.interval
+    if pos >= (tonumber(interval["end"]) or 0) - 0.15 then
+        close_prompt(true)
+        return
+    end
+
+    if prompt.auto and prompt.deadline then
+        if paused then
+            -- На паузе отсчёт замирает; после снятия паузы сдвигаем дедлайн
+            -- на длительность паузы, чтобы не пропустить опенинг сразу.
+            if not prompt.paused_at then
+                prompt.paused_at = now
+            end
+            return
+        end
+        if prompt.paused_at then
+            prompt.deadline = prompt.deadline + (now - prompt.paused_at)
+            prompt.paused_at = nil
+            session.last_osd_second = nil
+        end
+        local remaining = prompt.deadline - now
+        if remaining <= 0 then
+            skip_interval(interval, prompt.index)
+            return
+        end
+        local seconds = math.max(1, math.ceil(remaining))
+        if seconds ~= session.last_osd_second then
+            session.last_osd_second = seconds
+            show_osd(countdown_text(interval.kind, seconds), remaining + 0.5)
+        end
+    end
+end
+
+local function tick()
+    if not options.enabled then
+        return
+    end
+
+    local now = mp.get_time()
+    local paused = mp.get_property_native("pause") == true
+
+    if session.prompt then
+        update_prompt(now, paused)
+        return
+    end
+
+    if paused or #session.intervals == 0 then
+        return
+    end
+
+    local pos = get_number("time-pos", nil)
+    if pos == nil then
+        return
+    end
+
+    for index, interval in ipairs(session.intervals) do
+        if not session.consumed[index] and SKIP_CATEGORIES[interval.kind] then
+            local start_t = tonumber(interval["start"]) or 0
+            local end_t = tonumber(interval["end"]) or 0
+            if pos >= start_t - 0.35 and pos < end_t - 0.8 then
+                start_prompt(index, interval, now)
+                break
+            end
+        end
+    end
+end
+
+mp.add_periodic_timer(0.2, tick)
+
+-- ============================================================
+-- Загрузка таймкодов
+-- ============================================================
+
+local function reset_session()
+    session.generation = session.generation + 1
+    close_prompt(session.prompt ~= nil)
+    publish_prompt()
+    session.path = nil
+    session.info = nil
+    session.intervals = {}
+    session.consumed = {}
+    session.last_osd_second = nil
+end
+
+local function on_helper_done(generation, path, success, result, error)
+    if generation ~= session.generation or path ~= session.path then
+        return
+    end
+
+    if not success then
+        mp.msg.verbose("intro_skip: helper failed: " .. tostring(error))
+        return
+    end
+
+    local status = type(result) == "table" and tonumber(result.status) or nil
+    local stdout = type(result) == "table" and tostring(result.stdout or "") or ""
+    local stderr = type(result) == "table" and tostring(result.stderr or "") or ""
+
+    if status ~= 0 then
+        mp.msg.verbose("intro_skip: helper exit status " .. tostring(status) .. ": " .. stderr:sub(1, 200))
+        return
+    end
+
+    local data = utils.parse_json(stdout)
+    if type(data) ~= "table" then
+        mp.msg.verbose("intro_skip: invalid helper JSON: " .. stdout:sub(1, 200))
+        return
+    end
+    if data.ok ~= true then
+        mp.msg.verbose("intro_skip: " .. tostring(data.error) .. " (" .. tostring(data.detail or "") .. ")")
+        return
+    end
+    if type(data.intervals) ~= "table" or #data.intervals == 0 then
+        return
+    end
+
+    local intervals = {}
+    for _, item in ipairs(data.intervals) do
+        if type(item) == "table" and type(item.kind) == "string" then
+            local start_t = tonumber(item["start"])
+            local end_t = tonumber(item["end"])
+            if start_t and end_t and end_t > start_t then
+                intervals[#intervals + 1] = { kind = item.kind, ["start"] = start_t, ["end"] = end_t }
+            end
+        end
+    end
+    table.sort(intervals, function(a, b)
+        return a["start"] < b["start"]
+    end)
+
+    session.intervals = intervals
+    mp.msg.verbose(string.format("intro_skip: %d intervals (%s, %s) for %s",
+        #intervals, tostring(data.source or "?"), tostring(data.status or "?"), file_basename(path)))
+end
+
+local function fetch_intervals(generation, path, info)
+    if HELPERS.python == "" or HELPERS.helper == "" then
+        return
+    end
+
+    local duration = get_number("duration", 0) or 0
+    local kind = is_anime_path(path) and "anime" or "series"
+    local args = {
+        HELPERS.python,
+        HELPERS.helper,
+        "--kind", kind,
+        "--title", info.title or "",
+        "--show-dir", info.show_dir or "",
+        "--season", tostring(info.season or 0),
+        "--episode", tostring(info.episode or 0),
+        "--duration", string.format("%.3f", duration),
+        "--mappings", HELPERS.mappings,
+        "--cache", HELPERS.cache,
+        "--token-file", HELPERS.token,
+    }
+
+    local command = {
+        name = "subprocess",
+        args = args,
+        playback_only = true,
+        capture_stdout = true,
+        capture_stderr = true,
+        capture_size = 1048576,
+    }
+
+    local started, start_err = mp.command_native_async(command, function(success, result, error)
+        on_helper_done(generation, path, success, result, error)
+    end)
+    if not started then
+        mp.msg.verbose("intro_skip: cannot start helper: " .. tostring(start_err))
+    end
+end
+
+mp.register_event("file-loaded", function()
+    reset_session()
+
+    if not options.enabled then
+        return
+    end
+
+    local path = mp.get_property("path")
+    if type(path) ~= "string" or path == "" or is_url(path) then
+        return
+    end
+
+    local info = parse_episode_info(path)
+    if not info.title or info.title == "" or not info.episode or info.episode <= 0 then
+        return
+    end
+
+    session.path = path
+    session.info = info
+    local generation = session.generation
+    fetch_intervals(generation, path, info)
+end)
+
+mp.register_script_message("intro-skip-accept", function()
+    local prompt = session.prompt
+    if prompt then
+        skip_interval(prompt.interval, prompt.index)
+    end
+end)
+
+mp.register_script_message("intro-skip-cancel", function()
+    local prompt = session.prompt
+    if prompt then
+        cancel_prompt(prompt.index)
+    end
+end)
+
+publish_prompt()
+
+mp.register_event("shutdown", function()
+    close_prompt(false)
+    publish_prompt()
+end)

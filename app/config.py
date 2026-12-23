@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-APP_NAME = "better-mpv"
+APP_NAME = "BetterMPV"
 APP_VERSION = "1.0.0"
 
 RESUME_DEFAULTS = {
@@ -25,7 +25,7 @@ RESUME_DEFAULTS = {
     "state_file": "",
     "legacy_state_file": "",
     "history_file": "",
-    "library_roots": "D:/Series,D:/Anime",
+    "library_roots": "",
     "max_entries": "300",
     "menu_limit": "12",
 }
@@ -69,6 +69,12 @@ CENSOR_DEFAULTS = {
     "cover_before_blur": "yes",
     "cover_delay_ms": "50",
     "cover_timeout_ms": "2500",
+}
+
+WATCH_TIME_DEFAULTS = {
+    "enabled": "yes",
+    "flush_interval": "5",
+    "ledger_file": "",
 }
 
 
@@ -281,6 +287,7 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
     intro = with_defaults(INTRO_DEFAULTS, read_script_conf(config_path, "intro_skip"))
     comfort = with_defaults(COMFORT_DEFAULTS, read_script_conf(config_path, "comfort"))
     censor = with_defaults(CENSOR_DEFAULTS, read_script_conf(config_path, "censor_blur"))
+    watch_time = with_defaults(WATCH_TIME_DEFAULTS, read_script_conf(config_path, "watch_time"))
     open_gui = with_defaults(
         {"enabled": "yes", "key": "F9", "python_exe": "pythonw", "server_script": "~~/gui/server.py"},
         read_script_conf(config_path, "open_gui"),
@@ -333,6 +340,10 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
         "resume_state_file": state_file,
         "resume_legacy_state_file": legacy_state_file,
         "resume_history_file": history_file,
+        "watch_time": watch_time,
+        "watch_time_file": _resolve_option(
+            watch_time.get("ledger_file") or "", state_path / "watch_time.jsonl", config_path, state_path
+        ),
         "intro_cache_file": intro_cache_file,
         "intro_mappings_file": intro_mappings_file,
         "intro_token_file": intro_token_file,

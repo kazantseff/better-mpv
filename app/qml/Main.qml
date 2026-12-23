@@ -9,7 +9,7 @@ ApplicationWindow {
     height: 900
     minimumWidth: 1020
     minimumHeight: 700
-    title: 'better-mpv — Центр управления'
+    title: 'BetterMPV — Центр управления'
     color: T.bg
     palette.highlight: T.accent
     palette.highlightedText: T.accentInk

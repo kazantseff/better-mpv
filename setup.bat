@@ -28,6 +28,17 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -B -c "import sys; sys.path.insert(0, 'app'); from player import resolve_mpv_exe; import os,shutil,sys; p=resolve_mpv_exe(); sys.exit(not (os.path.isfile(p) or shutil.which(p)))" >nul 2>&1
 if errorlevel 1 echo For playback, put the full path to mpv.exe in mpv.local next to start.bat.
+if /i "%~1"=="--ci" goto ready
+if /i "%~1"=="--install" goto integrate
+echo Optional integration installs mpv scripts, background history, intro lookup and a desktop shortcut.
+echo Existing replaced files will be backed up. Keep this folder in place.
+choice /C YN /M "Install the mpv integration"
+if errorlevel 2 goto ready
+if not errorlevel 1 goto ready
+:integrate
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\install.ps1"
+if errorlevel 1 goto failed
+:ready
 echo Ready. Double-click start.bat to open better-mpv.
 popd
 if /i not "%~1"=="--ci" pause

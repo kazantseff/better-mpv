@@ -28,6 +28,9 @@ LEVEL_FILTER = (f"@{LEVEL_LABEL}:lavfi=[acompressor=threshold=0.063:ratio=4:atta
 SUB_DEFAULTS = {"sub-font": "Segoe UI", "sub-font-size": 40, "sub-color": "#FFFFFF",
                 "sub-outline-size": 2, "sub-pos": 96, "sub-ass-override": "force"}
 FILE_ACTIONS = frozenset({"levels", "sub_style", "sub_delay", "seek", "seek_by", "audio", "subtitle", "night_plan", "visibility", "subtitles_toggle", "skip_accept", "skip_cancel", "next_episode"})
+# Общий канал вручную запущенного mpv: его открывает open_gui.lua при F9,
+# чтобы центр мог подключиться к уже идущему просмотру.
+EXTERNAL_IPC_PIPE = r"\\.\pipe\better-mpv-gui"
 
 if IS_WINDOWS:
     import msvcrt
@@ -303,6 +306,7 @@ def default_state() -> dict[str, Any]:
         "sleep_remaining": 0,
         "intro_skip_active": False,
         "intro_skip_kind": "",
+        "watch_time": False,
         "playlist_pos": -1,
         "playlist_count": 0,
         "pid": None,
@@ -335,12 +339,14 @@ class PlayerManager:
         mpv_exe: str | None = None,
         extra_args: list[str] | None = None,
         logger: Any = None,
+        external_pipe: str | None = None,
     ):
         self.settings = settings
         self.control_dir = Path(settings["control_dir"])
         self.player_json = self.control_dir / "player.json"
         self.mpv_exe = mpv_exe or ""
         self.extra_args = list(extra_args or [])
+        self.external_pipe = external_pipe
         self.logger = logger
         self._lock = threading.RLock()
         self._state_lock = threading.Lock()
@@ -394,52 +400,73 @@ class PlayerManager:
         except OSError:
             pass
 
+    def _attach_ipc_locked(
+        self, ipc: MpvIpc, pipe: str, saved: dict[str, Any] | None, *, remember: bool = False,
+    ) -> bool:
+        initial = self._query_state(ipc)
+        pid = initial["pid"]
+        self._ipc = ipc
+        self._pipe_path = pipe
+        self._process = None
+        self._expected_exit = False
+        self._mpv_pid = int(pid) if isinstance(pid, (int, float)) else (saved or {}).get("pid")
+        self._generation += 1
+        gen = self._generation
+        self._store_state(initial)
+        if remember:
+            self._write_player_json(pipe, self._mpv_pid)
+        monitor = threading.Thread(target=self._monitor_loop, args=(ipc, gen), name="mpv-monitor", daemon=True)
+        self._monitor = monitor
+        self._log(f"reconnected to mpv pid={self._mpv_pid}")
+        monitor.start()
+        return True
+
     def try_reconnect(self, *, launching: bool = False) -> bool:
-        """Пробует подключиться к mpv, оставшемуся от прошлого запуска центра."""
+        """Подключиться к уже запущенному mpv.
+
+        Сначала проверяется адрес из player.json (экземпляр, запущенный
+        центром), затем — общий канал, который open_gui.lua открывает
+        вручную запущенному mpv при нажатии F9.
+        """
         with self._lock:
             if self._closed.is_set():
                 return False
             if self._ipc is not None and not self._ipc.closed.is_set():
                 return True
             saved = self._read_player_json()
-            if not saved or not isinstance(saved.get("pipe"), str) or not saved["pipe"] or "\x00" in saved["pipe"]:
-                return False
-            pipe = saved["pipe"]
-            ipc = MpvIpc(pipe, name="mpv-reconnect")
-            try:
-                ipc.connect(timeout=0.8)
-            except PipeBusyError:
-                ipc.close()
-                if launching:
-                    raise
-                return False
-            except PlayerError:
-                ipc.close()
-                self._remove_player_json(pipe)
-                return False
-            try:
-                initial = self._query_state(ipc)
-                pid = initial["pid"]
-            except PlayerError as exc:
-                # Канал открылся, но плеер мог задержать ответ при загрузке.
-                # Оставляем его адрес для следующей попытки.
-                ipc.close()
-                if launching:
-                    raise PlayerError("mpv не ответил. Повторите попытку подключения.") from exc
-                return False
-            self._ipc = ipc
-            self._pipe_path = pipe
-            self._process = None
-            self._expected_exit = False
-            self._mpv_pid = int(pid) if isinstance(pid, (int, float)) else saved.get("pid")
-            self._generation += 1
-            gen = self._generation
-            self._store_state(initial)
-            monitor = threading.Thread(target=self._monitor_loop, args=(ipc, gen), name="mpv-monitor", daemon=True)
-            self._monitor = monitor
-            self._log(f"reconnected to mpv pid={self._mpv_pid}")
-            monitor.start()
-            return True
+            saved_pipe = ""
+            if saved and isinstance(saved.get("pipe"), str) and saved["pipe"] and "\x00" not in saved["pipe"]:
+                saved_pipe = saved["pipe"]
+            candidates: list[tuple[str, dict[str, Any] | None, bool]] = []
+            if saved_pipe:
+                candidates.append((saved_pipe, saved, False))
+            external = self.external_pipe
+            if external and external != saved_pipe:
+                candidates.append((external, None, True))
+            for pipe, meta, is_external in candidates:
+                ipc = MpvIpc(pipe, name="mpv-reconnect")
+                try:
+                    ipc.connect(timeout=0.8)
+                except PipeBusyError:
+                    ipc.close()
+                    if launching and not is_external:
+                        raise
+                    continue
+                except PlayerError:
+                    ipc.close()
+                    if not is_external:
+                        self._remove_player_json(pipe)
+                    continue
+                try:
+                    return self._attach_ipc_locked(ipc, pipe, meta, remember=is_external)
+                except PlayerError as exc:
+                    # Канал открылся, но плеер мог задержать ответ при загрузке.
+                    # Оставляем его адрес для следующей попытки.
+                    ipc.close()
+                    if launching and not is_external:
+                        raise PlayerError("mpv не ответил. Повторите попытку подключения.") from exc
+                    continue
+            return False
 
     # ---------- запуск ----------
 
@@ -495,11 +522,10 @@ class PlayerManager:
                 raise PlayerError("Центр управления закрывается")
             if self._ipc is not None and not self._ipc.closed.is_set():
                 return self.state()
-            stale = self._read_player_json()
-            if stale and stale.get("pipe"):
-                # Возможно, mpv ещё жив от прошлого запуска — пробуем переподключиться.
-                if self.try_reconnect(launching=True):
-                    return self.state()
+            # Возможно, mpv уже работает: свой из player.json или вручную
+            # запущенный с общим каналом (F9/open_gui.lua).
+            if self.try_reconnect(launching=True):
+                return self.state()
 
             exe = resolve_mpv_exe(self.mpv_exe)
             pipe = self._new_pipe_name()
@@ -564,6 +590,7 @@ class PlayerManager:
             "playlist-pos", "playlist-count", "pid", "aid", "sid", "vid", "pause", "mute",
             "sub-visibility", "vf", "af", "user-data/better_mpv/sleep_active",
             "user-data/better_mpv/intro_skip_active", "user-data/better_mpv/intro_skip_kind",
+            "user-data/better_mpv/watch_time",
         )).get
 
         path = prop("path")
@@ -629,6 +656,7 @@ class PlayerManager:
             "sleep_remaining": max(0, int(_number(sleep_remaining, 0.0))),
             "intro_skip_active": bool(prop("user-data/better_mpv/intro_skip_active")),
             "intro_skip_kind": str(prop("user-data/better_mpv/intro_skip_kind") or ""),
+            "watch_time": bool(prop("user-data/better_mpv/watch_time")),
             "playlist_pos": int(_number(playlist_pos, -1)),
             "playlist_count": int(_number(playlist_count)),
             "pid": int(_number(pid)) or self._mpv_pid,
@@ -797,6 +825,31 @@ class PlayerManager:
             except IpcError as exc:
                 raise PlayerError(f"Команда «{action}» не выполнена: {exc}") from exc
 
+    def set_media_title(self, expected_path: str, title: str) -> bool:
+        """Показать реальное название файла в mpv (окно, uosc, media-title).
+
+        Используется file-local-options: при загрузке следующего файла mpv сам
+        сбрасывает переопределение, поэтому чужие/внешние файлы не затронуты.
+        """
+        text = str(title or "").strip()
+        if not text or not expected_path:
+            return False
+        with self._lock:
+            if self._closed.is_set():
+                return False
+            ipc = self._ipc
+            if ipc is None or ipc.closed.is_set():
+                return False
+            try:
+                self._check_path(ipc, expected_path)
+                ipc.command(
+                    ["set_property", "file-local-options/force-media-title", text],
+                    timeout=2.0,
+                )
+                return True
+            except PlayerError:
+                return False
+
     def _dispatch(self, ipc: MpvIpc, action: str, params: dict[str, Any]) -> None:
         if action == "play_pause":
             ipc.command(["cycle", "pause"])
@@ -863,6 +916,18 @@ class PlayerManager:
             ipc.command(["script-message", "next-episode"])
         else:
             raise PlayerError(f"Неизвестное действие: {action}")
+
+    def clear_osd(self) -> bool:
+        """Убрать OSD-сообщение в подключённом mpv (например, зависшее от старого скрипта)."""
+        with self._lock:
+            ipc = self._ipc
+            if ipc is None or ipc.closed.is_set():
+                return False
+            try:
+                ipc.command(["show-text", "", "0"], timeout=1.0)
+                return True
+            except PlayerError:
+                return False
 
     def _apply_subtitles(self, ipc, style):
         # Preserve the loaded file's own style, even across a control center reconnect.

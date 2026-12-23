@@ -25,8 +25,9 @@ class PersonalBridge(QObject):
     countdownChanged = Signal()
 
     def _init_personal(self):
-        self.journal = Journal(self.settings["control_dir"])
+        self.journal = Journal(self.settings["control_dir"], self.settings.get("watch_time_file"))
         self.library.journal = self.journal
+        self._ledger_poll = 0.0
         self._level_path = ""
         self._defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True, online=True,
                               probe=True, filters=True, collections=True, marks=True, movie=True,
@@ -108,6 +109,33 @@ class PersonalBridge(QObject):
             self._sync_levels(self._player_raw)
         if key == "intro" and self._player_raw.get("running"):
             self.toast.emit("Настройка вступит в силу после перезапуска mpv", "info")
+
+    def _resolve_watch_time(self, key, event):
+        hit = self._episode_index.get(key)
+        if not hit:
+            return None
+        show_id = hit["show"]["id"]
+        return {
+            "series": show_id,
+            "title": self._by_id.get(show_id, {}).get("displayTitle", ""),
+            "label": hit["episode"]["label"],
+        }
+
+    def _ingest_watch_time(self):
+        if self._closing or self._built is None:
+            return
+        try:
+            changed = self.journal.ingest_ledger(
+                self._resolve_watch_time,
+                record=bool(self.features.get("record", True)),
+                progress=bool(self.features.get("progress", True)),
+            )
+        except Exception:  # noqa: BLE001
+            self.logger.exception("watch time ledger import failed")
+            return
+        if changed:
+            self.activityChanged.emit()
+            self._schedule_library_reload(120)
 
     def _apply_style(self):
         if self._player_raw.get("path") and not self._player_busy:
@@ -232,11 +260,22 @@ class PersonalBridge(QObject):
         key = hit["show"]["id"] if hit else ""
         title = self._by_id.get(key, {}).get("displayTitle", "")
         try:
-            if (self.features["record"] or self.features["progress"]) and self.journal.sample(raw, hit, title):
+            if raw.get("watch_time"):
+                # Время ведёт сам mpv (watch_time.lua); живой опрос лишь
+                # закрывает старую сессию, оставшуюся от mpv без скрипта.
+                if self.journal.current:
+                    if self.journal.flush():
+                        self.activityChanged.emit()
+                    self.journal.current = self.journal.last = None
+            elif (self.features["record"] or self.features["progress"]) and self.journal.sample(raw, hit, title):
                 self.activityChanged.emit()
                 self._schedule_library_reload(120)
         except sqlite3.Error:
             self.logger.exception("Cannot save session")
+        now = time.monotonic()
+        if self._built is not None and now - self._ledger_poll >= 1.0:
+            self._ledger_poll = now
+            self._ingest_watch_time()
         if not hit or self._player_busy or not self.features["tracks"]:
             self._track_path = ""
             return
