@@ -1,5 +1,5 @@
 """Local viewing sessions and library preferences, separate from mpv's files."""
-from i18n import tr
+from i18n import ENGLISH, tr
 from collections import Counter
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
@@ -20,6 +20,17 @@ def elapsed(seconds):
     if hours:
         return tr('{} ч {:02} мин').format(hours, minutes)
     return tr('{} мин').format(minutes) if minutes else tr('{} с').format(int(seconds))
+
+
+def _history_duration(seconds):
+    # Keep short plays visible even when the daily total exceeds a minute.
+    whole = int(seconds)
+    if whole < 1:
+        return tr("меньше секунды")
+    rest = whole % 60
+    if whole < 60 or not rest:
+        return elapsed(whole)
+    return f"{elapsed(whole)} {elapsed(rest)}"
 
 
 def _finite(value, default=0.0):
@@ -364,29 +375,64 @@ class Journal:
         return changed
 
     def history(self, views, limit):
-        rows = []
-        titles = {}
-        for view in (views or {}).values():
+        """One card per file and recorded local day, newest activity first."""
+        views = views or {}
+        library = {}
+        for view in views.values():
             for season in view.get("seasons") or []:
                 for ep in season.get("episodes") or []:
-                    title = str(ep.get("episodeTitle") or "").strip()
-                    if title:
-                        titles[normalize_key(ep.get("path"))] = title
+                    library[normalize_key(ep.get("path"))] = (view, ep)
+
+        groups = {}
+        more = False
         with self.db() as db:
-            for series, title, label, path, start, seconds, done in db.execute(
-                    "SELECT series,title,label,path,started,seconds,finished FROM sessions "
-                    "ORDER BY started DESC, id DESC LIMIT ?", (limit + 1,)):
-                stamp = datetime.fromtimestamp(start)
-                view = views.get(series, {})
-                ep_title = titles.get(normalize_key(path)) if path else ""
-                display_label = str(label or "")
-                if ep_title and ep_title != display_label:
-                    display_label = f"{display_label} · {ep_title}" if display_label else ep_title
-                rows.append(dict(series=series, title=view.get("displayTitle", title), label=display_label,
-                                 day=stamp.strftime("%d.%m.%Y"), clock=stamp.strftime("%H:%M"),
-                                 duration=elapsed(seconds), finished=bool(done),
-                                 poster=view.get("posterUrl", ""), available=bool(view)))
-        return dict(rows=rows[:limit], more=len(rows) > limit)
+            # Limit cards, not sessions. Finish reading the last visible day
+            # even if another file was opened between two plays of this one.
+            sessions = db.execute("""
+                SELECT day, path, series, title, label, started, seconds, finished
+                FROM sessions ORDER BY day DESC, started DESC, id DESC
+            """)
+            last_day = None
+            for day, path, series, title, label, started, seconds, finished in sessions:
+                if len(groups) >= limit and day != last_day:
+                    more = True
+                    break
+                file_key = normalize_key(path)
+                key = (day, file_key)
+                if key not in groups:
+                    if len(groups) >= limit:
+                        more = True
+                        continue
+                    last_day = day
+                    view, ep = library.get(file_key, (views.get(series, {}), {}))
+                    # Old sessions store the localized movie label at playback time.
+                    if view.get("kind") == "movie" or label in ("Фильм", ENGLISH["Фильм"]):
+                        label = tr("Фильм")
+                    else:
+                        label = ep.get("label") or label or ""
+                    episode_title = str(ep.get("episodeTitle") or "").strip()
+                    if episode_title and episode_title != label:
+                        label = f"{label} · {episode_title}" if label else episode_title
+                    groups[key] = dict(
+                        key=f"{day}|{file_key}", series=view.get("id", series),
+                        title=view.get("displayTitle") or title, label=label,
+                        day=(_parse_day(day) or datetime.fromtimestamp(started).date()).strftime("%d.%m.%Y"),
+                        poster=view.get("posterUrl", ""), available=bool(view),
+                        seconds=0., finished=False, sessions=[],
+                    )
+                group = groups[key]
+                group["seconds"] += seconds
+                group["finished"] |= bool(finished)
+                group["sessions"].append(dict(
+                    clock=datetime.fromtimestamp(started).strftime("%H:%M:%S"),
+                    duration=_history_duration(seconds), finished=bool(finished),
+                ))
+
+        for group in groups.values():
+            group["sessions"].reverse()
+            group["clock"] = group["sessions"][0]["clock"][:5]
+            group["duration"] = _history_duration(group.pop("seconds"))
+        return dict(rows=list(groups.values()), more=more)
 
     def stats(self, views, today=None):
         today = today or date.today()

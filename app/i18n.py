@@ -45,6 +45,14 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "меньше секунды": "Under a second",
+    "сеанс": "session",
+    "сеанса": "sessions",
+    "сеансов": "sessions",
+    "Свернуть сеансы": "Collapse sessions",
+    "Показать сеансы": "Show sessions",
+    "Первый запуск": "First started",
+    "По дням · первый запуск и общее время просмотра": "By day · first start and total watch time",
     "Язык приложения": "App language",
     "Коллекции": "Collections",
     "Закрыть": "Close",

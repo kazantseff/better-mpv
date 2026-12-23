@@ -98,6 +98,36 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(restored.latestCard["progress"]["position"], 353)
         self.assertEqual(restored.statistics["completed"], 0)
 
+    def test_history_groups_by_recorded_day_and_file_before_paging(self):
+        from datetime import datetime
+        journal = self.app.journal
+        start = datetime(2024, 6, 8, 10, 0).timestamp()
+        first, second = self.paths[:2]
+        with journal.db() as db:
+            db.executemany("""INSERT INTO sessions
+                (day,path,series,title,label,started,seconds,finished) VALUES(?,?,?,?,?,?,?,?)""", [
+                ("2024-06-07", first, self.key, "Previous", "S01E01", start - 86400, 50, 0),
+                ("2024-06-08", first.upper(), self.key, "Старое", "S01E01", start, 21.5, 1),
+                ("2024-06-08", second, self.key, "Same", "S01E02", start + 40, 4, 0),
+                ("2024-06-08", normalize_key(first), self.key, "Same", "S01E01", start + 65, 40.5, 0),
+            ])
+        page = journal.history(self.app._by_id, 1)
+        self.assertTrue(page["more"])
+        row, = page["rows"]
+        self.assertEqual(row["clock"], "10:00")
+        self.assertEqual(row["duration"], "1 мин 2 с")
+        self.assertTrue(row["finished"])
+        self.assertEqual(row["title"], self.app._by_id[self.key]["displayTitle"])
+        self.assertEqual([s["clock"] for s in row["sessions"]], ["10:00:00", "10:01:05"])
+        self.assertEqual([s["finished"] for s in row["sessions"]], [True, False])
+        full = journal.history(self.app._by_id, 3)
+        self.assertFalse(full["more"])
+        self.assertEqual([r["day"] for r in full["rows"]], ["08.06.2024", "08.06.2024", "07.06.2024"])
+        self.assertEqual([len(r["sessions"]) for r in full["rows"]], [2, 1, 1])
+        self.assertEqual(len({r["key"] for r in full["rows"]}), 3)
+        self.assertEqual(full["rows"][0], row)
+        self.assertEqual(self.app.statistics["total"], "1 мин")
+
     def test_movie_scan_metadata_dates_and_storage(self):
         from unittest.mock import patch
         from tmdb import MetadataService

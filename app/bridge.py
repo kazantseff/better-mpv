@@ -1282,7 +1282,7 @@ class ControlBridge(PersonalBridge):
             else:
                 subtitle = tr('В библиотеке: {}  ·  Видеофайлов: {}').format(total, episodes)
         elif self._page == "history":
-            title, subtitle = tr("История просмотра"), tr("Сеансы на этом устройстве")
+            title, subtitle = tr("История просмотра"), tr("По дням · первый запуск и общее время просмотра")
         elif self._page == "stats":
             title, subtitle = tr("Статистика"), tr("Время просмотра без пауз и перемоток")
         elif self._page == "show":

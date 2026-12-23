@@ -294,6 +294,45 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(50)
         self.find("text", "7 с")
 
+    def test_daily_history_expands_and_keeps_the_same_file_open(self):
+        from datetime import datetime
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        app.setLanguage("en")
+        start = datetime(2024, 5, 5, 18, 30).timestamp()
+        sql = """INSERT INTO sessions
+            (path,series,title,label,started,seconds,day,finished)
+            VALUES(?,?,?,?,?,?, '2024-05-05', 0)"""
+        key = app.latestCard["id"]
+        with app.journal.db() as db:
+            db.executemany(sql, [
+                ("gone.mkv", "removed", "Left", "Фильм", start, 7),
+                ("gone.mkv", "removed", "Ушёл", "Movie", start + 11, 14),
+                (self.first, key, "Sample", "S01E01", start + 20, 6),
+                (self.first, key, "Sample", "S01E01", start + 35, 9),
+            ])
+        app.navigate("history")
+        QTest.qWait(70)
+        self.assertEqual(len(app.history["rows"]), 2)
+        self.find("text", "Movie   ·   Outside library")
+        self.find("text", "15 s")
+        self.click(self.find("objectName", "history-summary-0"))
+        self.find("text", "18:30:20")
+        self.find("text", "18:30:35")
+        with app.journal.db() as db:
+            db.execute(sql, (self.second, key, "Sample", "S02E01", start + 45, 3))
+        app.activityChanged.emit()
+        QTest.qWait(50)
+        self.find("objectName", "history-session-1-0")
+        self.find("text", "18:30:35")
+        self.click(self.find("objectName", "history-toggle-1"))
+        self.assertFalse(any(i.property("text") == "18:30:35" for i in walk(self.window.contentItem())))
+        self.click(self.find("objectName", "history-toggle-2"))
+        self.find("text", "18:30:11")
+        self.click(self.find("objectName", "history-open-1"))
+        self.assertEqual(app.page, "show")
+
     def test_library_folder_picker_and_cancel(self):
         self.app.navigate("library")
         QTest.qWait(30)
