@@ -18,7 +18,7 @@ These instructions apply to the whole repository. Read [CONTRIBUTING.md](CONTRIB
 ## Verify changes
 
 - Use `setup.bat` for a new checkout or changed dependencies. Use synthetic media and temporary configuration and state directories for tests. Keep real libraries, credentials and viewing databases untouched.
-- Add regression coverage for behavior changes. Run focused tests while editing and `tools/check.bat --ci` before submitting. It runs the offline Windows suite, startup check and named-pipe test. Report any failures or skipped checks.
+- Add regression coverage for behavior changes. Run only the tests necessary to verify the affected behavior and directly related integrations, including before submission. Run the full suite (`tools/check.bat` with or without `--ci`, or equivalent commands) only when the user explicitly requests it. Report what ran, failures and relevant checks left unverified.
 - For UI changes, check empty and populated screens at 1020×700 and 1400×900, including long Russian titles. For playback changes, report separately whether you exercised real mpv. If live verification remains, give a short test plan and explain what the offline checks cannot establish.
 
 ## Publish safely
