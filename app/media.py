@@ -293,6 +293,10 @@ def scan_show(show_dir: str, previous: list[dict[str, Any]] | None = None, *,
             info_by_path.get(ep["path"]) == (ep.get("bytes"), ep.get("created")) for ep in previous):
         return previous
 
+    return _episodes_from_paths(paths, info_by_path)
+
+
+def _episodes_from_paths(paths, info_by_path):
     episodes: list[dict[str, Any]] = []
     seen_paths: set[str] = set()
     for path in paths:
@@ -330,6 +334,33 @@ def _season_label(season: int) -> str:
 
 def library_kind(root: str, kinds: dict[str, str]) -> str:
     return kinds.get(root) or ("anime" if root_is_anime(root) else "series")
+
+
+def _series(show_dir, root, kind, episodes):
+    seasons_map: dict[int, dict[str, Any]] = {}
+    for ep in episodes:
+        season = ep["season"]
+        if season not in seasons_map:
+            seasons_map[season] = {
+                "season": season,
+                "label": _season_label(season),
+                "episode_count": 0,
+                "watched_count": 0,
+                "started_count": 0,
+            }
+        seasons_map[season]["episode_count"] += 1
+
+    folder = file_basename(show_dir)
+    return {
+        "id": show_id_for(show_dir),
+        "folder": folder,
+        "show_dir": show_dir,
+        "root": root,
+        "kind": kind,
+        "episode_count": len(episodes),
+        "seasons": [seasons_map[k] for k in sorted(seasons_map)],
+        "episodes": episodes,
+    }
 
 
 def scan_library(roots: list[str], previous: dict[str, Any] | None = None,
@@ -394,30 +425,7 @@ def scan_library(roots: list[str], previous: dict[str, Any] | None = None,
                 info["episode_count"] += len(episodes)
                 continue
 
-            seasons_map: dict[int, dict[str, Any]] = {}
-            for ep in episodes:
-                season = ep["season"]
-                if season not in seasons_map:
-                    seasons_map[season] = {
-                        "season": season,
-                        "label": _season_label(season),
-                        "episode_count": 0,
-                        "watched_count": 0,
-                        "started_count": 0,
-                    }
-                seasons_map[season]["episode_count"] += 1
-
-            folder = file_basename(show_dir)
-            show = {
-                "id": show_id_for(show_dir),
-                "folder": folder,
-                "show_dir": show_dir,
-                "root": root,
-                "kind": kind,
-                "episode_count": len(episodes),
-                "seasons": [seasons_map[k] for k in sorted(seasons_map)],
-                "episodes": episodes,
-            }
+            show = _series(show_dir, root, kind, episodes)
             shows.append(show)
             info["show_count"] += 1
             info["episode_count"] += len(episodes)
@@ -857,20 +865,27 @@ class MediaLibrary:
         with self._lock:
             return self._build_snapshot(force_scan)
 
-    def _catalog_with_retained_movies(self, raw):
+    def _catalog_with_retained_titles(self, raw):
         # Keep the disk scan and its file counts independent of retained cards.
-        roots = {normalize_key(r["path"]) for r in raw["roots"] if r["kind"] == "movie"}
+        roots = {normalize_key(r["path"]): r["kind"] for r in raw["roots"]}
         if not roots or not getattr(self, "journal", None):
             return raw["shows"]
         shows = list(raw["shows"])
         present = {s["id"] for s in shows}
-        for path, root, added in self.journal.retained_movies():
-            if normalize_key(root) not in roots or show_id_for(path) in present:
+        for path, root, added, kind, saved in self.journal.retained_titles():
+            if roots.get(normalize_key(root)) != kind or show_id_for(path) in present:
                 continue
-            movie = _movie(path, root, (None, None), None)
-            movie.update(missing=True, added=added)
-            movie["episodes"][0]["added"] = added
-            shows.append(movie)
+            if kind == "movie":
+                title = _movie(path, root, (None, None), None)
+                title["episodes"][0]["added"] = added
+            else:
+                paths = json.loads(saved)
+                episodes = _episodes_from_paths(paths, dict.fromkeys(paths, (None, None)))
+                for ep in episodes:
+                    ep["added"] = paths[ep["path"]]
+                title = _series(path, root, kind, episodes)
+            title.update(missing=True, added=added)
+            shows.append(title)
         return shows
 
     def _build_snapshot(self, force_scan: bool) -> dict[str, Any]:
@@ -878,7 +893,7 @@ class MediaLibrary:
         # ссылки на старые серии и их индексы не используются.
         raw = self._raw_scan(force=force_scan)
         if self._indexed_shows is not raw["shows"] or force_scan:
-            self._catalog = self._catalog_with_retained_movies(raw)
+            self._catalog = self._catalog_with_retained_titles(raw)
             self._catalog_revision += 1
             self._indexed_shows = raw["shows"]
             self._index = _path_index(self._catalog)

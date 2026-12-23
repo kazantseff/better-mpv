@@ -115,11 +115,11 @@ ListView {
             Collections { id: groups; showKey: page.show.id || '' }
             UiButton {
                 visible: !!page.show.missing
-                objectName: 'remove-movie'
+                objectName: 'remove-title'
                 text: T.t('Убрать из библиотеки')
                 onClicked: removal.ask([{id: page.show.id, title: page.show.displayTitle}])
             }
-            RemoveMovies { id: removal }
+            RemoveTitles { id: removal }
             Item { Layout.fillWidth: true }
             MarkButton {
                 visible: app.features.marks
@@ -162,6 +162,7 @@ ListView {
         required property int index
         width: page.width
         ep: page.episodeAt(index, page.seasonIndex, page.show)
+        missing: !!page.show.missing
         showId: page.show.id || ''
         currentPath: page.currentPath
         paused: !!page.playback.paused

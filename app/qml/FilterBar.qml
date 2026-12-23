@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 RowLayout {
     id: bar
-    readonly property bool hasMissing: (app.page === 'library' || app.page === 'movie') && app.counts.missing > 0
+    readonly property bool hasMissing: app.counts.missing[app.page] > 0
     spacing: 6
     component Facet: UiButton {
         id: facet
@@ -81,9 +81,9 @@ RowLayout {
     UiButton {
         visible: bar.hasMissing
         objectName: 'clear-missing'
-        text: T.t('Убрать все отсутствующие фильмы')
+        text: app.page === 'movie' ? T.t('Убрать все отсутствующие фильмы') : T.t('Убрать все отсутствующие')
         implicitHeight: 39
-        onClicked: removal.ask(app.missingMovies())
+        onClicked: removal.ask(app.missingTitles())
     }
-    RemoveMovies { id: removal }
+    RemoveTitles { id: removal }
 }

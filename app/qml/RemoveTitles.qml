@@ -4,10 +4,10 @@ import QtQuick.Layouts
 
 Popup {
     id: dialog
-    property var movies: []
+    property var titles: []
     function ask(selection) {
         if (!selection.length) return
-        movies = selection
+        titles = selection
         erase.checked = false
         open()
     }
@@ -36,8 +36,8 @@ Popup {
             font.pixelSize: 22
         }
         Copy {
-            visible: dialog.movies.length > 1
-            text: T.t('Отсутствующих фильмов: ') + dialog.movies.length
+            visible: dialog.titles.length > 1
+            text: T.t('Отсутствующих записей: ') + dialog.titles.length
             color: T.muted
         }
         ListView {
@@ -45,7 +45,7 @@ Popup {
             Layout.preferredHeight: Math.min(200, contentHeight)
             clip: true
             spacing: 8
-            model: dialog.movies
+            model: dialog.titles
             ScrollBar.vertical: ScrollBar {}
             delegate: Copy {
                 required property var modelData
@@ -82,10 +82,10 @@ Popup {
                 ink: T.danger
                 enabled: !app.scanActive
                 onClicked: {
-                    const ids = dialog.movies.map(movie => movie.id)
+                    const ids = dialog.titles.map(movie => movie.id)
                     const clearHistory = erase.checked
                     dialog.close()
-                    app.removeMissingMovies(ids, clearHistory)
+                    app.removeMissingTitles(ids, clearHistory)
                 }
             }
         }

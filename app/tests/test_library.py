@@ -161,16 +161,16 @@ class LibraryTests(unittest.TestCase):
         app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")])
         app.navigate("storage")
         token = app.prepareDeletion(media.show_id_for(video))["token"]
-        with patch.object(app.journal, "retain_movie", side_effect=sqlite3.OperationalError("locked")):
+        with patch.object(app.journal, "retain_title", side_effect=sqlite3.OperationalError("locked")):
             app.confirmDeletion(token)
         self.assertTrue(video.is_file())
         self.assertEqual(self.messages[-1], "error")
-        self.assertFalse(app.journal.retained_movies())
+        self.assertFalse(app.journal.retained_titles())
         token = app.prepareDeletion(media.show_id_for(video))["token"]
         with patch.object(Path, "unlink", side_effect=PermissionError("busy")):
             app.confirmDeletion(token)
         self.assertTrue(video.is_file())
-        self.assertFalse(app.journal.retained_movies())
+        self.assertFalse(app.journal.retained_titles())
 
     def test_removal_keeps_history_by_default_and_rejects_restored_movies(self):
         app = self.app
@@ -187,13 +187,13 @@ class LibraryTests(unittest.TestCase):
         app.navigate("storage")
         app.confirmDeletion(app.prepareDeletion(key)["token"])
         video.touch()
-        app.removeMissingMovies([key], True)
+        app.removeMissingTitles([key], True)
         self.assertEqual(self.messages[-1], "error")
         self.assertTrue(video.is_file())
         self.assertFalse(app._by_id[key]["missing"])
         self.assertTrue(app.history["rows"])
         app.confirmDeletion(app.prepareDeletion(key)["token"])
-        app.removeMissingMovies([key], False)
+        app.removeMissingTitles([key], False)
         self.assertEqual(app.counts["all"], 0)
         self.assertFalse(app.history["rows"][0]["available"])
         self.assertEqual(app.collections["Samples"], [])
@@ -201,13 +201,75 @@ class LibraryTests(unittest.TestCase):
         app._reload_library(True)
         self.assertEqual(app._by_id[key]["watchedCount"], 1)
         app.confirmDeletion(app.prepareDeletion(key)["token"])
-        app.removeMissingMovies([key], True)
+        app.removeMissingTitles([key], True)
         video.touch()
         app._reload_library(True)
         with app.journal.db() as db:
             app.journal._apply_ledger_events(db, [event], app._resolve_watch_time, True, True)
         self.assertEqual(app.history["rows"], [])
         self.assertFalse(app._by_id[key]["hasProgress"])
+
+    def test_series_and_anime_restore_and_cleanup(self):
+        app = self.app
+        folders, titles = [], {}
+        for kind in ("series", "anime"):
+            folder = self.root.resolve() / kind / ("Example " + kind)
+            files = [folder / f"Season {s}" / f"S{s:02}E01.mkv" for s in (1, 2)]
+            for path in files:
+                path.parent.mkdir(parents=True)
+                path.touch()
+            titles[kind] = media.show_id_for(folder), files
+            folders.append(dict(path=str(folder.parent), kind=kind))
+        self.assertEqual(app.saveLibraryFolders(folders), "")
+        app.navigate("storage")
+        for key, files in titles.values():
+            app.markProgress(key, "", 1, True)
+            with app.journal.db() as db:
+                db.executemany("""INSERT INTO sessions(path, series, title, label, started, seconds, day, finished)
+                                  VALUES (?, ?, 'Example', 'Episode', 1714923000, 100, '2024-05-05', 1)""",
+                               [(str(path), key) for path in files])
+            app.confirmDeletion(app.prepareDeletion(key)["token"])
+            self.assertFalse(any(path.exists() for path in files))
+        other = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
+        self.addCleanup(other.shutdown)
+        other.tmdb.prefetch = lambda shows: False
+        other._reload_library(True, True)
+        self.assertEqual(other.storage["rows"], [])
+        self.assertEqual(other._build_status()["library"]["episodeCount"], 0)
+        self.assertEqual(len(other.history["rows"]), 4)
+        self.assertFalse(other.latestCard)
+        for kind, (key, files) in titles.items():
+            other.navigate(kind)
+            self.assertEqual([row["id"] for row in other.missingTitles()], [key])
+            card = other.libraryCard(0)
+            self.assertTrue(card["missing"])
+            self.assertEqual((card["seasonCount"], card["watchedCount"]), (2, 1))
+            with patch.object(other, "_start_play") as start:
+                other.playShow(key)
+                other.playShowNext(key)
+                other.playEpisode(str(files[0]), key, True)
+                start.assert_not_called()
+        other.navigate("library")
+        self.assertEqual(len(other.missingTitles()), 2)
+        key, files = titles["series"]
+        files[1].touch()
+        other.removeMissingTitles([key], True)
+        self.assertFalse(other._by_id[key]["missing"])
+        self.assertEqual(other._by_id[key]["episodeCount"], 1)
+        self.assertEqual(other.storage["rows"][0]["count"], 1)
+        other.navigate("storage")
+        other.confirmDeletion(other.prepareDeletion(key)["token"])
+        self.assertEqual(other._by_id[key]["episodeCount"], 2)
+        other.removeMissingTitles([key], True)
+        self.assertEqual(len(other.history["rows"]), 2)
+        other.removeMissingTitles([titles["anime"][0]], False)
+        self.assertEqual(other.counts["all"], 0)
+        for _, files in titles.values():
+            for path in files:
+                path.touch()
+        other._reload_library(True)
+        self.assertEqual(other._by_id[key]["watchedCount"], 0)
+        self.assertEqual(other._by_id[titles["anime"][0]]["watchedCount"], 1)
 
     def test_ambiguous_move(self):
         self.add("Alpha")
