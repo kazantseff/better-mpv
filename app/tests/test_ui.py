@@ -188,6 +188,16 @@ class WindowTests(unittest.TestCase):
         app.goBack()
         self.assertEqual(app.page, "storage")
 
+        app.enable_async_scans()
+        key = app.storage["rows"][0]["key"]
+        plan = app.prepareDeletion(key)
+        self.assertEqual(plan["files"], [str(other / "Fictional 1080p.mp4")])
+        app.confirmDeletion(plan["token"])
+        self.wait_for(lambda: not app.scanActive)
+        self.assertFalse((other / "Fictional 1080p.mp4").exists())
+        self.assertTrue(Path(self.first).exists())
+        self.assertNotIn(key, {row["key"] for row in app.storage["rows"]})
+
     def test_new_controls(self):
         app = self.app
         key = app.latestCard["id"]
@@ -762,6 +772,45 @@ class WindowTests(unittest.TestCase):
             self.click(self.find("objectName", "tracker-search"))
             self.assertEqual(query(), {})
             self.assertEqual(open_url.call_count, 4)
+
+    def test_storage_confirmation_and_permanent_delete(self):
+        app = self.app
+        app.navigate("storage")
+        QTest.qWait(60)
+        key = app.storage["rows"][0]["key"]
+        target = app._built_by_id[key]["episodes"]
+        paths = [Path(ep["path"]) for ep in target]
+        sidecar = paths[0].with_suffix(".srt")
+        sidecar.write_text("test")
+        other = Path(self.first).parents[1] / "Sample 17" / "S01E01.mkv"
+        self.raw.update(default_state())
+        app._sync_player()
+        self.click(self.find("objectName", "delete-" + key))
+        self.click(self.find("objectName", "cancel-delete"))
+        self.assertTrue(all(path.exists() for path in paths))
+        self.click(self.find("objectName", "delete-" + key))
+        self.click(self.find("objectName", "confirm-delete"))
+        self.assertFalse(any(path.exists() for path in paths))
+        self.assertTrue(sidecar.exists())
+        self.assertTrue(other.exists())
+        self.assertNotIn(key, app._built_by_id)
+
+    def test_storage_invalidates_changed_and_active_files(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.navigate("storage")
+        self.assertEqual(app.prepareDeletion(key), {})
+        self.raw.update(default_state())
+        token = app.prepareDeletion(key)["token"]
+        Path(self.second).write_bytes(b"changed")
+        app.confirmDeletion(token)
+        self.assertTrue(Path(self.first).exists())
+        self.assertTrue(Path(self.second).exists())
+        token = app.prepareDeletion(key)["token"]
+        app.navigate("library")
+        app.navigate("storage")
+        app.confirmDeletion(token)
+        self.assertTrue(Path(self.first).exists())
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True

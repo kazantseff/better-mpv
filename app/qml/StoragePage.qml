@@ -17,6 +17,73 @@ ListView {
         font.family: T.family; color: T.ink; font.pixelSize: 15
         textFormat: Text.PlainText; elide: Text.ElideRight
     }
+    Popup {
+        id: removal
+        objectName: 'delete-dialog'
+        property var selection: ({})
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(640, parent.width - 48)
+        padding: 24
+        modal: true
+        focus: true
+        onOpened: cancel.forceActiveFocus()
+        onClosed: {
+            app.cancelDeletion()
+            selection = ({})
+        }
+        background: Rectangle { radius: T.radiusLg; color: T.panel; border.color: T.line }
+        contentItem: ColumnLayout {
+            spacing: 16
+            RowLayout {
+                UiIcon { glyph: 'delete_forever'; color: T.danger; size: 28 }
+                Copy { text: 'Удалить с устройства?'; font.bold: true; font.pixelSize: 22 }
+            }
+            Copy {
+                Layout.fillWidth: true
+                text: removal.selection.title || ''
+                font.bold: true; font.pixelSize: 18; wrapMode: Text.Wrap; maximumLineCount: 3
+            }
+            Copy {
+                text: 'Видеофайлов: ' + (removal.selection.files?.length || 0) + '   ·   ' + (removal.selection.amount || '')
+                color: T.muted
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(190, contentHeight)
+                clip: true
+                model: removal.selection.files || []
+                spacing: 8
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Copy {
+                    required property string modelData
+                    width: ListView.view.width - 16
+                    text: modelData; font.family: T.mono; font.pixelSize: 13
+                    wrapMode: Text.WrapAnywhere
+                }
+            }
+            Copy {
+                Layout.fillWidth: true
+                text: 'Эти видео будут удалены навсегда, без корзины. Остальные файлы и папки останутся на диске.'
+                wrapMode: Text.Wrap; color: T.danger
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 12
+                UiButton { id: cancel; text: 'Отмена'; objectName: 'cancel-delete'; onClicked: removal.close() }
+                UiButton {
+                    text: 'Удалить навсегда'; glyph: 'delete_forever'; ink: T.danger
+                    objectName: 'confirm-delete'
+                    enabled: !!removal.selection.token && !app.playerBusy && !app.rescanBusy
+                    onClicked: {
+                        const token = removal.selection.token
+                        app.confirmDeletion(token)
+                        removal.close()
+                    }
+                }
+            }
+        }
+    }
     header: ColumnLayout {
         width: page.width - 12; spacing: 20
         RowLayout {
@@ -105,6 +172,16 @@ ListView {
                     opacity: item.modelData.seasons.length ? 1 : 0
                     enabled: !!item.modelData.seasons.length; hint: 'Размер по сезонам'
                     onClicked: page.expanded = item.opened ? '' : item.modelData.key
+                }
+                IconButton {
+                    objectName: 'delete-' + item.modelData.key
+                    hint: 'Удалить с устройства · ' + item.modelData.title
+                    glyph: 'delete_outline'; ink: T.danger; flatStyle: true
+                    enabled: !app.rescanBusy && !app.playerBusy
+                    onClicked: {
+                        removal.selection = app.prepareDeletion(item.modelData.key)
+                        if (removal.selection.token) removal.open()
+                    }
                 }
                 IconButton { glyph: 'chevron_right'; hint: 'Открыть'; flatStyle: true; onClicked: app.openShow(item.modelData.key) }
             }

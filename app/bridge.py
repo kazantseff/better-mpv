@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from collections import deque
 import logging
+from pathlib import Path
+import secrets
 import os
 import threading
 import time
@@ -16,6 +18,7 @@ from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, QUrl
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 import links
+import storage_delete
 import viewmodel as vm
 from personal import PersonalBridge
 from config import APP_VERSION, load_settings, save_library_folders
@@ -233,6 +236,7 @@ class ControlBridge(PersonalBridge):
         self._status_pending = False
         self._statusFinished.connect(self._on_status_finished)
         self._closing = False
+        self._deletion = None
         self.busyChanged.connect(self._discard_obsolete_commands)
 
     # ------------------------------------------------------------------
@@ -399,6 +403,62 @@ class ControlBridge(PersonalBridge):
     @Property("QVariantMap", notify=storageChanged)
     def storage(self):
         return vm.storage_report(self._built_by_id, self._by_id)
+
+    def _deletion_snapshot(self, key):
+        show = self._built_by_id.get(key)
+        if self._page != "storage" or not show or self._player_busy or self._rescan_busy:
+            raise ValueError("Обновите библиотеку и повторите попытку")
+        if not self.features.get("storage"):
+            raise ValueError("Хранилище отключено")
+        roots = tuple(Path(root) for root in self.settings["library_roots"])
+        state = self.player_manager.state()
+        active = state.get("path") if state.get("running") and not state.get("idle") else None
+        return roots, storage_delete.snapshot(show, roots, active)
+
+    @Slot(str, result="QVariantMap")
+    def prepareDeletion(self, key):
+        self._deletion = None
+        try:
+            roots, files = self._deletion_snapshot(key)
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.toast.emit(str(exc), "error")
+            return {}
+        token = secrets.token_hex(16)
+        self._deletion = token, key, roots, files
+        return dict(token=token, title=self._by_id[key]["displayTitle"],
+                    files=[str(file.path) for file in files],
+                    amount=vm.fmt_bytes(sum(file.size for file in files)))
+
+    @Slot()
+    def cancelDeletion(self):
+        self._deletion = None
+
+    @Slot(str)
+    def confirmDeletion(self, token):
+        pending, self._deletion = self._deletion, None
+        if not pending or pending[0] != token:
+            return
+        _, key, roots, files = pending
+        deleted = 0
+        try:
+            # Recheck the entire selection before deleting even the first file.
+            if self._deletion_snapshot(key) != (roots, files):
+                raise ValueError("Список файлов изменился. Проверьте его снова.")
+            for file in files:
+                if storage_delete.inspect_video(file.path, roots) != file:
+                    raise ValueError("Файл изменился. Проверьте список снова.")
+                file.path.unlink()
+                deleted += 1
+        except (OSError, RuntimeError, ValueError) as exc:
+            message = f"Удалено файлов: {deleted} из {len(files)}. {exc}"
+            kind = "error"
+        else:
+            message, kind = f"Удалено видеофайлов: {deleted}", "success"
+        if self._async_scans:
+            self._request_scan("deletion")
+        else:
+            self._reload_library(force_scan=True)
+        self.toast.emit(message, kind)
 
     @Property("QVariantList", notify=rootsChanged)
     def libraryRoots(self) -> list[dict[str, Any]]:
@@ -657,7 +717,7 @@ class ControlBridge(PersonalBridge):
             mtime = self._file_mtime()
             if "folders" in reasons:
                 self.library.expire_scan()
-            built = self.library.build(force_scan=bool(reasons & {"initial", "rescan"}))
+            built = self.library.build(force_scan=bool(reasons & {"initial", "rescan", "deletion"}))
             if not self._closing and self.features["online"]:
                 shows = built.get("shows") or []
                 if reasons == {"folders"}:
@@ -689,7 +749,7 @@ class ControlBridge(PersonalBridge):
             self.toast.emit(error, "error")
         else:
             built, views, mtime, generation, indices = result
-            if "rescan" in reasons:
+            if reasons & {"rescan", "deletion"}:
                 self._qualities.clear()
             self._install_library(built)
             self._set_episode_index(*indices)
@@ -1255,6 +1315,8 @@ class ControlBridge(PersonalBridge):
     def _set_page_internal(self, page: str) -> None:
         if page not in VALID_PAGES:
             page = "continue"
+        if page != "storage":
+            self.cancelDeletion()
         old_page = self._page
         old_nav = self._nav_section
         self._page = page
