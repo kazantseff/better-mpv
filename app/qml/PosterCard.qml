@@ -7,6 +7,7 @@ Item {
     readonly property var pr: show && show.progress ? show.progress : null
     readonly property string title: show ? String(show.displayTitle || show.folder || '') : ''
     readonly property string artPath: show ? String(show.posterUrl || '') : ''
+    readonly property real posterHeight: art.height
     readonly property bool isAnime: show ? show.kind === 'anime' : false
     readonly property bool isFinished: !!show && show.episodeCount > 0 && show.watchedCount === show.episodeCount
     readonly property string topRightText: isAnime ? T.t('Аниме') : (isFinished ? T.t('Просмотрено') : '')

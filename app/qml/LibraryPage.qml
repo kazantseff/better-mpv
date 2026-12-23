@@ -1,14 +1,141 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Layouts
 
 Column {
     signal foldersRequested()
     id: libraryPage
     spacing: 20
-    FilterBar { id: bar; visible: app.features.filters || app.features.collections || hasMissing; width: parent.width }
+    property var selected: []
+    readonly property bool selecting: selected.length > 0
+
+    function includesTitle(key) {
+        return selected.some(item => item.id === key)
+    }
+    function toggle(title) {
+        selected = includesTitle(title.id) ? selected.filter(item => item.id !== title.id)
+                                           : selected.concat([title])
+    }
+    function resetSelection() {
+        actions.close()
+        selected = []
+    }
+
+    FilterBar {
+        id: bar
+        visible: !libraryPage.selecting && (app.features.filters || app.features.collections || hasMissing)
+        width: parent.width
+    }
+    RowLayout {
+        id: selectionBar
+        visible: libraryPage.selecting
+        width: parent.width
+        spacing: 12
+        Text {
+            Layout.fillWidth: true
+            text: T.t('Выбрано: ') + libraryPage.selected.length
+            color: T.ink; font.family: T.family; font.pixelSize: 16; font.weight: Font.DemiBold
+        }
+        UiButton {
+            objectName: 'cancel-selection'
+            implicitHeight: 39
+            text: T.t('Отмена')
+            onClicked: libraryPage.resetSelection()
+        }
+        UiButton {
+            objectName: 'remove-selected'
+            implicitHeight: 39
+            text: T.t('Убрать выбранные')
+            glyph: 'delete_outline'; ink: T.danger
+            onClicked: removal.ask(libraryPage.selected)
+        }
+    }
+
+    RemoveTitles { id: removal }
+    Popup {
+        id: actions
+        parent: Overlay.overlay
+        property var target: ({})
+        readonly property bool chosen: libraryPage.includesTitle(target.id)
+        function remove() {
+            const titles = chosen ? libraryPage.selected : [target]
+            close()
+            removal.ask(titles)
+        }
+        padding: 6; margins: 8; focus: true
+        width: Math.max(selectTitle.implicitWidth, removeTitle.implicitWidth) + 2 * padding
+        background: Rectangle { radius: T.radiusLg; color: T.panel; border.color: T.raisedHover }
+        onOpened: selectTitle.forceActiveFocus()
+        contentItem: ColumnLayout {
+            spacing: 2
+            Keys.onDeletePressed: actions.remove()
+            UiButton {
+                id: selectTitle
+                objectName: 'select-missing'
+                Layout.fillWidth: true
+                flatStyle: true; alignStart: true
+                text: actions.chosen ? T.t('Снять выделение') : T.t('Выбрать')
+                glyph: actions.chosen ? 'check_box' : 'check_box_outline_blank'
+                onClicked: {
+                    actions.close()
+                    libraryPage.toggle(actions.target)
+                }
+            }
+            UiButton {
+                id: removeTitle
+                objectName: 'remove-missing'
+                Layout.fillWidth: true
+                flatStyle: true; alignStart: true
+                text: actions.chosen && libraryPage.selected.length > 1
+                      ? T.t('Убрать выбранные') : T.t('Убрать из библиотеки')
+                glyph: 'delete_outline'; ink: T.danger
+                onClicked: actions.remove()
+            }
+        }
+    }
+
+    component CardActions: MouseArea {
+        id: area
+        required property var card
+        property real highlightHeight: height
+        anchors.fill: parent
+        visible: !!card.missing
+        objectName: 'missing-card-' + (card.id || '')
+        readonly property bool chosen: libraryPage.includesTitle(card.id)
+        acceptedButtons: libraryPage.selecting ? Qt.LeftButton | Qt.RightButton : Qt.RightButton
+        cursorShape: Qt.PointingHandCursor
+        onClicked: function(mouse) {
+            const title = {id: card.id, title: card.displayTitle}
+            if (mouse.button === Qt.LeftButton) {
+                libraryPage.toggle(title)
+                return
+            }
+            const point = mapToItem(actions.parent, mouse.x, mouse.y)
+            actions.target = title
+            actions.x = point.x
+            actions.y = point.y
+            actions.open()
+        }
+        Rectangle {
+            id: outline
+            visible: area.chosen
+            width: parent.width; height: area.highlightHeight
+            radius: T.radius; color: T.transparent
+            border.width: 3; border.color: T.accent
+        }
+        Tag {
+            visible: libraryPage.selecting
+            anchors.right: outline.right; anchors.bottom: outline.bottom
+            anchors.margins: 10
+            glyph: area.chosen ? 'check_box' : 'check_box_outline_blank'
+            bg: area.chosen ? T.accent : T.panel
+            ink: area.chosen ? T.accentInk : T.ink
+        }
+    }
     GridView {
         width: parent.width
-        height: Math.max(0, parent.height - (bar.visible ? bar.height + parent.spacing : 0))
+        height: Math.max(0, parent.height - (selectionBar.visible ? selectionBar.height + parent.spacing
+                                           : bar.visible ? bar.height + parent.spacing : 0))
         id: root
         readonly property bool hasShows: app.librarySize > 0
         readonly property bool single: app.librarySize === 1
@@ -32,9 +159,19 @@ Column {
 
         Connections {
             target: app
-            function onPageChanged() { root.positionViewAtBeginning() }
-            function onFilterSelectionChanged() { root.positionViewAtBeginning() }
-            function onSearchChanged() { root.positionViewAtBeginning() }
+            function reset() {
+                libraryPage.resetSelection()
+                root.positionViewAtBeginning()
+            }
+            function onPageChanged() { reset() }
+            function onFilterSelectionChanged() { reset() }
+            function onSearchChanged() { reset() }
+            function onLibraryShowsChanged() {
+                if (!libraryPage.selecting && !actions.visible) return
+                const missing = app.missingTitles()
+                if (actions.visible && !missing.some(item => item.id === actions.target.id)) actions.close()
+                libraryPage.selected = missing.filter(item => libraryPage.includesTitle(item.id))
+            }
         }
 
         delegate: single ? feature : posters
@@ -45,6 +182,7 @@ Column {
                 preview: true
                 width: root.width
                 show: showCard || ({})
+                CardActions { card: parent.show }
             }
         }
         Component {
@@ -61,6 +199,7 @@ Column {
                     width: root.cardWidth
                     x: (parent.index % root.columns) * (width + root.gap - root.cellWidth)
                     show: parent.pooled ? ({}) : parent.showCard || ({})
+                    CardActions { card: parent.show; highlightHeight: parent.posterHeight }
                 }
             }
         }

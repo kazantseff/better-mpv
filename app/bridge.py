@@ -409,7 +409,7 @@ class ControlBridge(PersonalBridge):
     @Slot(result="QVariantList")
     def missingTitles(self):
         return [dict(id=v["id"], title=v["displayTitle"]) for v in self._all_views
-                if v.get("missing") and self._page in ("library", v["kind"])]
+                if v.get("missing") and self._page in ("library", "recent", v["kind"])]
 
     @Slot("QStringList", bool)
     def removeMissingTitles(self, ids, erase):
