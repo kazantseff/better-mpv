@@ -1,12 +1,14 @@
 @echo off
 setlocal
-pushd "%~dp0" || exit /b 1
-set "PY=.venv\Scripts\python.exe"
+pushd "%~dp0..\app" || exit /b 1
+set "PY=..\.venv\Scripts\python.exe"
 if not exist "%PY%" (
     echo Run setup.bat first.
     goto failed
 )
 set "TMDB_BEARER_TOKEN="
+set "OMDB_API_KEY="
+if not defined BETTER_MPV_MPV_EXE if exist "..\mpv.local" set /p "BETTER_MPV_MPV_EXE="<"..\mpv.local"
 set "QT_QPA_PLATFORM=offscreen"
 set "QT_QUICK_BACKEND=software"
 set "QT_SCALE_FACTOR=1"

@@ -22,11 +22,11 @@ if errorlevel 1 (
 if errorlevel 1 goto failed
 
 :install
-".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt
+".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r app\requirements.txt
 if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -B -c "from PySide6 import QtQuick, QtQuickControls2, QtNetwork"
 if errorlevel 1 goto failed
-".venv\Scripts\python.exe" -B -c "from player import resolve_mpv_exe; import os,shutil,sys; p=resolve_mpv_exe(); sys.exit(not (os.path.isfile(p) or shutil.which(p)))" >nul 2>&1
+".venv\Scripts\python.exe" -B -c "import sys; sys.path.insert(0, 'app'); from player import resolve_mpv_exe; import os,shutil,sys; p=resolve_mpv_exe(); sys.exit(not (os.path.isfile(p) or shutil.which(p)))" >nul 2>&1
 if errorlevel 1 echo For playback, put the full path to mpv.exe in mpv.local next to start.bat.
 echo Ready. Double-click start.bat to open better-mpv.
 popd

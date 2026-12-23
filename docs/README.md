@@ -2,7 +2,7 @@
 
 A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse movies, series and anime, resume an episode, change tracks and subtitles, and see your viewing history. The interface is in Russian.
 
-![better-mpv home screen with an empty library](docs/preview.png)
+![better-mpv home screen with an empty library](preview.png)
 
 ## Get started on Windows
 
@@ -14,7 +14,7 @@ A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse m
 
 Start playback from the library so the control panel can manage that mpv session. Close an older copy of the control panel before trying a new build.
 
-[Руководство по просмотру и настройкам](VIEWING.md) · [Contributing and bringing over existing changes](CONTRIBUTING.md)
+[Руководство по просмотру и настройкам](VIEWING.md) · [Contributing and bringing over existing changes](../CONTRIBUTING.md)
 
 ## Optional integrations
 
@@ -30,10 +30,10 @@ In **Настройки → Данные**, enable **Загружать данн
 
 ## Local data
 
-On Windows, the default configuration folder is `%APPDATA%\mpv`. The app stores its database and artwork cache under `%LOCALAPPDATA%\mpv\control_center`. Folder choices are saved in `script-opts\resume_last.conf` under the configuration folder. Different checkouts on the same PC normally share these settings. Run `main.py --help` for custom paths.
+On Windows, the default configuration folder is `%APPDATA%\mpv`. The app stores its database and artwork cache under `%LOCALAPPDATA%\mpv\control_center`. Folder choices are saved in `script-opts\resume_last.conf` under the configuration folder. Different checkouts on the same PC normally share these settings. Run `python app/main.py --help` for custom paths.
 
 ## Credits
 
-- [Manrope](qml/media/manrope-OFL.txt) and [Oswald](qml/media/oswald-OFL.txt) ship with their SIL Open Font Licenses. [Material Icons Round](qml/media/LICENSE) ships with its Apache license.
+- [Manrope](../app/qml/media/manrope-OFL.txt) and [Oswald](../app/qml/media/oswald-OFL.txt) ship with their SIL Open Font Licenses. [Material Icons Round](../app/qml/media/LICENSE) ships with its Apache license.
 - The default cinema illustration was generated for this interface. The preview uses an empty test library.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
