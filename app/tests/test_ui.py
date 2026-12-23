@@ -563,6 +563,7 @@ class WindowTests(unittest.TestCase):
         self.app.navigate("player")
         QTest.qWait(30)
         self.find("text", "125%")
+        self.assertEqual(self.find("objectName", "time-remaining").property("text"), "—")
         slider = self.find("dragPath", "")
         self.assertFalse(slider.isEnabled())
         self.assertEqual(slider.property("value"), 0)
@@ -600,15 +601,42 @@ class WindowTests(unittest.TestCase):
         slider = self.find("to", 900)
         self.assertEqual(slider.property("value"), 40)
         self.assertEqual(self.app.player["remainingText"], "−14:20")
+        remaining = self.find("objectName", "time-remaining")
+        self.assertEqual(remaining.property("text"), "−14:20")
         self.assertFalse(panel_changes)
         point = slider.mapToScene(QPointF(slider.width() * 0.6, slider.height() / 2)).toPoint()
         QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, point)
         self.assertTrue(slider.property("pressed"))
+        seconds = int(900 - slider.property("value"))
+        self.assertEqual(remaining.property("text"), f"−{seconds // 60}:{seconds % 60:02}")
         self.raw.update(position=5, path=self.second)
         self.app._sync_player()
         QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
         self.assertFalse(self.commands)
         self.assertEqual(slider.property("value"), 5)
+        self.assertEqual(remaining.property("text"), "−14:55")
+
+    def test_remaining_time_and_volume_keys_in_player_and_fullscreen(self):
+        self.raw.update(embedded=True, duration=7500, position=1200, paused=True)
+        self.app.navigate("player")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.find("text", "20:00")
+            self.find("text", "−1:45:00")
+            self.assertFalse(any(i.property("text") == "2:05:00" for i in walk(self.window.contentItem())))
+        for key in (Qt.Key_Up, Qt.Key_Up, Qt.Key_Down):
+            QTest.keyClick(self.window, key)
+        self.click(self.find("objectName", "video-fullscreen"))
+        self.find("text", "−1:45:00")
+        QTest.keyClick(self.window, Qt.Key_Down)
+        self.click(self.find("objectName", "video-tracks"))
+        QTest.keyClick(self.window, Qt.Key_Up)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        self.app.navigate("library")
+        QTest.keyClick(self.window, Qt.Key_Down)
+        self.assertEqual(self.commands, [("volume_by", {"delta": step}) for step in (5, 5, -5, -5)])
 
     def test_delayed_cache_clear_is_nonblocking(self):
         self.app.enable_async_scans()
@@ -724,11 +752,24 @@ class WindowTests(unittest.TestCase):
         app.playEpisode(self.first, app.latestCard["id"], True)
         self.assertEqual(play, [(self.first, 60), (self.second, 0), (self.first, 0)])
         self.click(self.find("text", "Сезон 2  0/1"))
+        app.enable_async_scans()
         Path(self.second).unlink()
-        app._reload_library(True)
+        app._last_scan -= 31
+        app._tick()
+        self.wait_for(lambda: not app.scanActive)
         QTest.qWait(40)
-        self.find("season", 1)
-        self.assertEqual(app.selectedEpisode(1, 0), {})
+        self.find("season", 2)
+        self.assertTrue(app.selectedEpisode(1, 0)["missing"])
+        self.assertFalse(app.selectedEpisode(0, 0)["missing"])
+        self.find("text", "Нет на диске")
+        self.assertFalse(app.latestCard["progress"]["showNext"])
+        app.playEpisode(self.second, app.latestCard["id"], True)
+        self.assertEqual(len(play), 3)
+        Path(self.second).touch()
+        app.rescan()
+        self.wait_for(lambda: not app.scanActive)
+        self.assertFalse(app.selectedEpisode(1, 0)["missing"])
+        self.assertTrue(app.latestCard["progress"]["showNext"])
 
     def test_manual_refresh_during_initial_scan(self):
         self.app.enable_async_scans()
@@ -987,6 +1028,108 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.page, "movie")
         self.assertNotIn(key, app._by_id)
         self.assertTrue(other.is_file())
+
+    def test_right_click_selection_removes_only_chosen_missing_titles(self):
+        app = self.app
+        folders, videos = [], []
+        for i, kind in enumerate(("movie", "series", "anime", "movie")):
+            root = Path(self.first).parents[2] / ("Collection " + str(i))
+            title = str(i) + " Путешествие сквозь далёкие галактики" * 2
+            video = root / (title + ".mkv") if kind == "movie" else root / title / "S01E01.mkv"
+            video.parent.mkdir(parents=True)
+            video.touch()
+            folders.append(dict(path=str(root), kind=kind))
+            videos.append(video)
+        self.assertEqual(app.saveLibraryFolders(folders), "")
+        app.navigate("library")
+        keys = [app.libraryCard(i)["id"] for i in range(4)]
+        for video in videos[:3]:
+            video.unlink()
+        app.rescan()
+        QTest.qWait(70)
+
+        def menu(index):
+            card = self.find("objectName", "missing-card-" + keys[index])
+            point = card.mapToScene(card.boundingRect().center()).toPoint()
+            QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, point)
+            QTest.qWait(45)
+            self.find("objectName", "select-missing")
+
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            menu(0)
+            self.click(self.find("objectName", "select-missing"))
+            self.click(self.find("objectName", "missing-card-" + keys[1]))
+            menu(2)
+            self.click(self.find("objectName", "select-missing"))
+            self.find("text", "Выбрано: 3")
+            menu(1)
+            self.click(self.find("text", "Снять выделение"))
+            self.find("text", "Выбрано: 2")
+            self.click(self.find("objectName", "remove-selected"))
+            self.find("text", "Отсутствующих записей: 2")
+            self.assertFalse(self.find("objectName", "erase-watch-data").property("checked"))
+            self.click(self.find("objectName", "cancel-removal"))
+            self.click(self.find("objectName", "cancel-selection"))
+            self.assertEqual(app.librarySize, 4)
+        menu(0)
+        self.click(self.find("objectName", "select-missing"))
+        self.click(self.find("objectName", "missing-card-" + keys[2]))
+        menu(2)
+        self.click(self.find("objectName", "remove-missing"))
+        self.click(self.find("objectName", "confirm-removal"))
+        self.assertEqual(set(app._by_id), {keys[1], keys[3]})
+        self.assertTrue(videos[3].exists())
+        self.assertEqual(app.page, "library")
+        app.navigate("series")
+        QTest.qWait(70)
+        self.find("preview", True)
+        menu(1)
+        QTest.keyClick(self.window, Qt.Key_Delete)
+        QTest.qWait(50)
+        self.click(self.find("objectName", "confirm-removal"))
+        self.assertEqual(app.page, "series")
+        self.assertEqual(set(app._by_id), {keys[3]})
+
+    def test_missing_selection_tracks_restores_and_resets_on_search(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        app.setLanguage("en")
+        app.navigate("library")
+        folder = Path(self.first).parents[1]
+        for i in (0, 1):
+            for path in (folder / f"Sample {i:02}").glob("*.mkv"):
+                path.unlink()
+        app.rescan()
+        QTest.qWait(60)
+
+        def right_click(i):
+            card = self.find("title", f"Sample {i:02}")
+            point = card.mapToScene(card.boundingRect().center()).toPoint()
+            QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, point)
+            QTest.qWait(40)
+
+        right_click(2)
+        self.assertFalse(any(item.objectName() == "remove-missing" for item in walk(self.window.contentItem())))
+        right_click(0)
+        self.click(self.find("text", "Select"))
+        self.click(self.find("title", "Sample 01"))
+        self.find("text", "Selected: 2")
+        Path(self.first).touch()
+        app.rescan()
+        QTest.qWait(50)
+        self.find("text", "Selected: 1")
+        app.setSearch("Sample 01")
+        QTest.qWait(60)
+        self.assertFalse(any(item.objectName() == "remove-selected" for item in walk(self.window.contentItem())))
+        right_click(1)
+        self.click(self.find("text", "Remove from library"))
+        self.click(self.find("objectName", "confirm-removal"))
+        self.assertEqual(app.librarySize, 0)
+        self.assertEqual(app.counts["all"], 17)
+        self.assertTrue(Path(self.first).is_file())
 
     def test_bulk_removal_resets_progress_only_for_missing_movies(self):
         app = self.app

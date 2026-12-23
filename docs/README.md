@@ -20,15 +20,21 @@ The language also controls BetterMPV playback messages and TMDB metadata request
 
 Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
 
+The player shows elapsed time to the left of the seek bar and time remaining to the right. Press **↑** or **↓** to adjust the player volume in steps of five percentage points, including in fullscreen.
+
 In **History**, each movie or episode appears once per day. The row shows the first start time and total time watched. Select the session count to see each start time and duration. The arrow at the right opens the title in your library.
 
 In **Хранилище**, the trash icon lists the video's paths and total size. **Удалить навсегда** permanently deletes only the listed video files, bypassing the Recycle Bin. For a series this includes every listed episode across all seasons. Close the current title before deleting it. Other files and folders are kept.
 
-Movies, TV shows and anime deleted through Storage stay in their category and Library with a **Not on disk** badge, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards. Earlier deletions and files removed outside Storage do not create new cards.
+After updating, scan your library once while your files are still on disk. BetterMPV remembers movies, TV shows and anime even if you later delete them in Windows File Explorer while the app is closed. The next scan marks the movie or a show with no remaining episodes as **Not on disk**, just like deleting through Storage. A scan cannot recover a title that disappeared before BetterMPV saved its card.
 
-Restore a movie at its original path or episodes in the original show folder and rescan. The card becomes playable again. If you restore only part of a series, the card lists the episodes currently on disk. Watch history for the rest stays saved.
+Missing titles keep their category, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards.
 
-Open a missing title and choose **Remove from library**. For bulk removal, use **Clear all missing titles** in Library or a category (**Clear all missing movies** in Movies). Library covers every category. A category limits cleanup to that category. The confirmation lists affected titles, including those hidden by filters. History and progress for all episodes are kept unless you check **Also erase watch history and progress**. These controls only change BetterMPV’s local records and leave files on disk untouched.
+If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
+
+Right-click a missing title and choose **Remove from library**, or choose **Select** and click more missing titles. Choose **Remove selected** to review them together. Use Library to select across categories. Changing the page, search or filters clears the selection.
+
+For bulk removal, use **Clear all missing titles** in Library or a category (**Clear all missing movies** in Movies). Library covers every category. A category limits cleanup to that category. The confirmation lists affected titles, including those hidden by filters. History and progress for all episodes are kept unless you check **Also erase watch history and progress**. These controls only change BetterMPV’s local records and leave files on disk untouched.
 
 After installing the integration, **F9** can still connect to a separately launched mpv window. Selecting a video from the library closes that connected session and starts embedded playback. Close an older copy of BetterMPV before trying a new build.
 

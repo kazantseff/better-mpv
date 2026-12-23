@@ -409,7 +409,7 @@ class ControlBridge(PersonalBridge):
     @Slot(result="QVariantList")
     def missingTitles(self):
         return [dict(id=v["id"], title=v["displayTitle"]) for v in self._all_views
-                if v.get("missing") and self._page in ("library", v["kind"])]
+                if v.get("missing") and self._page in ("library", "recent", v["kind"])]
 
     @Slot("QStringList", bool)
     def removeMissingTitles(self, ids, erase):
@@ -479,12 +479,12 @@ class ControlBridge(PersonalBridge):
             if self._deletion_snapshot(key) != (roots, files):
                 raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
             show = self._built_by_id[key]
-            with self.journal.retain_title(show):
-                for file in files:
-                    if storage_delete.inspect_video(file.path, roots) != file:
-                        raise ValueError(tr("Файл изменился. Проверьте список снова."))
-                    file.path.unlink()
-                    deleted += 1
+            self.journal.retain_title(show)
+            for file in files:
+                if storage_delete.inspect_video(file.path, roots) != file:
+                    raise ValueError(tr("Файл изменился. Проверьте список снова."))
+                file.path.unlink()
+                deleted += 1
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
             message = tr('Удалено файлов: {} из {}. {}').format(deleted, len(files), exc)
             kind = "error"
@@ -542,7 +542,7 @@ class ControlBridge(PersonalBridge):
 
     @Property("QVariantMap", notify=playerChanged)
     def playerTime(self) -> dict[str, Any]:
-        return {key: self._player_view[key] for key in ("position", "positionText", "duration")}
+        return {key: self._player_view[key] for key in ("position", "positionText", "duration", "remainingText")}
 
     @Property("QVariantMap", notify=playerPanelChanged)
     def playerPanel(self) -> dict[str, Any]:
@@ -679,7 +679,7 @@ class ControlBridge(PersonalBridge):
             by_id[show["id"]] = show
             if show.get("missing"):
                 continue
-            episodes = show.get("episodes") or []
+            episodes = [ep for ep in show["episodes"] if not ep.get("missing")]
             for i, ep in enumerate(episodes):
                 index[normalize_key(ep["path"])] = {
                     "show": show,
@@ -943,8 +943,7 @@ class ControlBridge(PersonalBridge):
             self.storageChanged.emit()
         if refresh_history:
             self.activityChanged.emit()
-        self._continue_views = [view for view in views if not view.get("missing") and view.get("hasProgress")
-                                and view["watchedCount"] < view["episodeCount"]]
+        self._continue_views = [view for view in views if self._built_by_id[view["id"]]["can_continue"]]
         self.continueShowsChanged.emit()
 
         series_count = sum(1 for view in views if view.get("kind") == "series")
@@ -1844,8 +1843,7 @@ class ControlBridge(PersonalBridge):
         if p:
             path = p.get("resume_path") or ""
         else:
-            episodes = show.get("episodes") or []
-            path = episodes[0]["path"] if episodes else ""
+            path = next((ep["path"] for ep in show["episodes"] if not ep.get("missing")), "")
         validated = self._validate_play(path, show_id)
         if validated:
             actual, position, sid = validated
@@ -2016,7 +2014,7 @@ class ControlBridge(PersonalBridge):
 
     @Slot(str)
     def videoKey(self, key: str) -> None:
-        if self.embeddedVideo and key in {"F6", "F7", "F8", "ENTER", "ESC", "UP", "DOWN",
+        if self.embeddedVideo and key in {"F6", "F7", "F8", "ENTER", "ESC",
                                           "LEFT", "RIGHT", "m", "j", "v", "a", "s", "[", "]"}:
             self._command("keypress", {"key": key})
 
@@ -2035,6 +2033,10 @@ class ControlBridge(PersonalBridge):
     @Slot(float)
     def setVolume(self, value: float) -> None:
         self._command("volume", {"value": float(value)})
+
+    @Slot(float)
+    def adjustVolume(self, delta: float) -> None:
+        self._command("volume_by", {"delta": delta})
 
     @Slot()
     def toggleMute(self) -> None:

@@ -189,7 +189,10 @@ def build_progress_model(show: dict[str, Any]) -> dict[str, Any] | None:
     restart_path = ""
     card_status = tr('{} · не начато').format(active_label)
 
-    if resume_kind == "continue":
+    if resume_kind == "start" and p.get("active_missing") and next_ep:
+        primary_label = tr('Смотреть · {}').format(next_label)
+        status_line = card_status = tr('{} · не начато').format(next_label)
+    elif resume_kind == "continue":
         primary_kind = "continue"
         short_primary = tr("Продолжить")
         primary_label = tr('Продолжить · {}').format(active_label)
@@ -208,8 +211,9 @@ def build_progress_model(show: dict[str, Any]) -> dict[str, Any] | None:
         short_primary = tr("Следующая серия")
         target_progress = next_ep.get("progress") if next_ep else None
         partial = bool(target_progress and not target_progress.get("finished") and float(target_progress.get("position") or 0) > 0)
-        restart_label = tr('Пересмотреть {}').format(active_label)
-        restart_path = active_path
+        if not p.get("active_missing"):
+            restart_label = tr('Пересмотреть {}').format(active_label)
+            restart_path = active_path
         if partial:
             dur = float(target_progress.get("duration") or 0)
             pos = float(target_progress.get("position") or 0)
@@ -381,6 +385,7 @@ def build_episode_view(ep: dict[str, Any], index: int) -> dict[str, Any]:
         "id": ep["id"],
         "path": ep["path"],
         "filename": ep["filename"],
+        "missing": ep.get("missing", False),
         "season": int(ep.get("season") or 0),
         "episode": int(ep.get("episode") or 0),
         "label": ep["label"],
@@ -464,11 +469,7 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         })
 
     progress = build_progress_model(show)
-    first_ep = episode_views[0] if episode_views else None
-    for season in seasons:
-        if season["episodes"]:
-            first_ep = season["episodes"][0]
-            break
+    first_ep = next((ep for ep in episode_views if not ep["missing"]), None)
 
     if progress:
         primary_label = progress["primaryLabel"]
@@ -530,7 +531,8 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "initials": initials(display_title),
         "hasPoster": bool(poster_url),
         "hasBackdrop": bool(backdrop_url),
-        "qualities": sorted({q for e in episode_views for q in quality_labels(e["filename"])}
+        "firstAvailablePath": first_ep["path"] if first_ep else "",
+        "qualities": sorted({q for e in episode_views if not e["missing"] for q in quality_labels(e["filename"])}
                             | quality_labels(title)),
         "episodeCount": episode_count,
         "added": show.get("added", 0),
@@ -919,7 +921,7 @@ def build_status_view(
     movies = sum(1 for s in built_shows if s.get("kind") == "movie")
     anime_count = sum(1 for s in built_shows if s.get("kind") == "anime")
     show_count = len(built_shows)
-    episode_count = sum(s["episode_count"] for s in built_shows if s.get("kind") != "movie" and not s.get("missing"))
+    episode_count = sum(s["available_count"] for s in built_shows if s.get("kind") != "movie")
 
     return {
         "app": {
@@ -993,6 +995,8 @@ def storage_report(shows, views):
         by_season = {}
         size = count = 0
         for ep in show["episodes"]:
+            if ep.get("missing"):
+                continue
             path = ep["path"].replace(chr(92), "/").casefold()
             if path in seen:
                 continue

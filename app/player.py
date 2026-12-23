@@ -883,6 +883,9 @@ class PlayerManager:
         elif action == "volume":
             value = max(0.0, min(200.0, _number(params.get("value"), 100.0)))
             ipc.command(["set_property", "volume", round(value, 2)])
+        elif action == "volume_by":
+            # Apply repeats against mpv's current volume, even between UI updates.
+            ipc.command(["add", "volume", _number(params.get("delta"), 0.0)])
         elif action == "mute_toggle":
             ipc.command(["cycle", "mute"])
         elif action == "audio":

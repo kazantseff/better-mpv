@@ -463,8 +463,7 @@ class PersonalBridge(QObject):
         if (not self.canProbe or self._probing or not self._async_scans or "quality" not in self._filters
                 or self._page not in ("series", "anime", "movie", "recent", "library")):
             return
-        paths = [v["seasons"][0]["episodes"][0]["path"] for v in views if not v["qualities"] and not v.get("missing")
-                 and v["seasons"] and v["seasons"][0]["episodes"]]
+        paths = [v["firstAvailablePath"] for v in views if not v["qualities"] and v["firstAvailablePath"]]
         batch = [p for p in paths if p not in self._qualities][:6]
         if batch:
             self._probing = True
@@ -510,8 +509,8 @@ class PersonalBridge(QObject):
             status = tr("Просмотрено") if v["watchedCount"] == v["episodeCount"] else (
                 tr("В процессе") if v["hasProgress"] else tr("Не начато"))
             qualities = v["qualities"]
-            if "quality" in f and not qualities and v["seasons"] and v["seasons"][0]["episodes"]:
-                qualities = [self._qualities.get(v["seasons"][0]["episodes"][0]["path"])]
+            if "quality" in f and not qualities and v["firstAvailablePath"]:
+                qualities = [self._qualities.get(v["firstAvailablePath"])]
             return (("collection" not in f or v["id"] in group)
                     and ("status" not in f or f["status"] == status)
                     and ("genre" not in f or f["genre"] in v["genres"])

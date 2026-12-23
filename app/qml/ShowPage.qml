@@ -162,7 +162,6 @@ ListView {
         required property int index
         width: page.width
         ep: page.episodeAt(index, page.seasonIndex, page.show)
-        missing: !!page.show.missing
         showId: page.show.id || ''
         currentPath: page.currentPath
         paused: !!page.playback.paused

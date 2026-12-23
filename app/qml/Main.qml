@@ -102,6 +102,19 @@ ApplicationWindow {
         enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
         onActivated: app.togglePause()
     }
+    readonly property bool volumeKeys: app.page === 'player' && app.playerPanel.hasCurrent &&
+        !app.playerBusy && !folders.visible && !pages.item?.videoBlocked && !tracksOpen &&
+        (cinema || !bar.searchFocused)
+    Shortcut {
+        sequence: 'Up'
+        enabled: win.volumeKeys
+        onActivated: app.adjustVolume(5)
+    }
+    Shortcut {
+        sequence: 'Down'
+        enabled: win.volumeKeys
+        onActivated: app.adjustVolume(-5)
+    }
     function openLibraryFolders() { folders.open() }
     LibraryFolders { id: folders; objectName: 'libraryFolders' }
 
