@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 RowLayout {
     id: bar
+    readonly property bool hasMissing: (app.page === 'library' || app.page === 'movie') && app.counts.missing > 0
     spacing: 6
     component Facet: UiButton {
         id: facet
@@ -72,8 +73,17 @@ RowLayout {
     IconButton { visible: app.features.collections; glyph: 'collections_bookmark'; hint: T.t('Управление коллекциями'); onClicked: groups.open() }
     Collections { id: groups }
     IconButton {
+        visible: app.features.filters || app.features.collections
         glyph: 'close'; hint: T.t('Сбросить фильтры'); flatStyle: true
         enabled: Object.keys(app.filters).length > 0
         onClicked: app.setFilter('', '')
     }
+    UiButton {
+        visible: bar.hasMissing
+        objectName: 'clear-missing'
+        text: T.t('Убрать все отсутствующие фильмы')
+        implicitHeight: 39
+        onClicked: removal.ask(app.missingMovies())
+    }
+    RemoveMovies { id: removal }
 }

@@ -558,7 +558,8 @@ def _resolve_missing_path(
             else:
                 candidates.append(os.path.join(root, show_comp, base))
 
-    exact = {hit["path"] for candidate in candidates if (hit := by_norm.get(normalize_key(candidate)))}
+    exact = {hit["path"] for candidate in candidates
+             if (hit := by_norm.get(normalize_key(candidate))) and not hit.get("missing")}
     if len(exact) == 1:
         return next(iter(exact))
 
@@ -590,6 +591,10 @@ def _path_index(raw_shows: list[dict[str, Any]]) -> tuple[dict, dict]:
         for ep in show["episodes"]:
             item = {"path": ep["path"], "show_id": show["id"]}
             by_norm[normalize_key(ep["path"])] = item
+            # Retained cards accept exact progress only, never a relocated file's progress.
+            if show.get("missing"):
+                item["missing"] = True
+                continue
             by_basename.setdefault(ep["filename"].lower(), []).append(item)
 
     return by_norm, by_basename
@@ -766,6 +771,7 @@ def _apply_progress_to_shows(
             "show_dir": raw["show_dir"],
             "root": raw["root"],
             "kind": raw["kind"],
+            "missing": raw.get("missing", False),
             "episode_count": raw["episode_count"],
             "seasons": [seasons[k] for k in sorted(seasons)],
             "episodes": episodes,
@@ -807,6 +813,7 @@ class MediaLibrary:
         self._snapshots: dict[str, Any] = {}
         self._catalog_revision = 0
         self._indexed_shows = None
+        self._catalog = []
         self._index = ({}, {})
         self._per_show: dict[str, tuple[dict, float, dict]] = {}
         self._raw: dict[str, Any] | None = None
@@ -819,6 +826,7 @@ class MediaLibrary:
             self._raw_time = 0.0
             self._last_built = None
             self._indexed_shows = None
+            self._catalog = []
             self._per_show.clear()
             self._index = ({}, {})
             self._snapshots.clear()
@@ -849,18 +857,35 @@ class MediaLibrary:
         with self._lock:
             return self._build_snapshot(force_scan)
 
+    def _catalog_with_retained_movies(self, raw):
+        # Keep the disk scan and its file counts independent of retained cards.
+        roots = {normalize_key(r["path"]) for r in raw["roots"] if r["kind"] == "movie"}
+        if not roots or not getattr(self, "journal", None):
+            return raw["shows"]
+        shows = list(raw["shows"])
+        present = {s["id"] for s in shows}
+        for path, root, added in self.journal.retained_movies():
+            if normalize_key(root) not in roots or show_id_for(path) in present:
+                continue
+            movie = _movie(path, root, (None, None), None)
+            movie.update(missing=True, added=added)
+            movie["episodes"][0]["added"] = added
+            shows.append(movie)
+        return shows
+
     def _build_snapshot(self, force_scan: bool) -> dict[str, Any]:
         # Снимки доступны только для чтения. После нового обхода каталогов
         # ссылки на старые серии и их индексы не используются.
         raw = self._raw_scan(force=force_scan)
         if self._indexed_shows is not raw["shows"] or force_scan:
+            self._catalog = self._catalog_with_retained_movies(raw)
             self._catalog_revision += 1
             self._indexed_shows = raw["shows"]
-            self._index = _path_index(raw["shows"])
+            self._index = _path_index(self._catalog)
             self._per_show.clear()
         roots = list(self.settings.get("library_roots") or [])
         resolved_map, progress_summary = _resolve_all_progress(
-            self.settings, raw["shows"], roots, index=self._index, snapshots=self._snapshots,
+            self.settings, self._catalog, roots, index=self._index, snapshots=self._snapshots,
         )
         if getattr(self, "journal", None):
             self.journal.merge(resolved_map, self._index[0])
@@ -870,7 +895,7 @@ class MediaLibrary:
             show_id = self._index[0][path]["show_id"]
             groups.setdefault(show_id, {})[path] = entry
         shows = []
-        for source in raw["shows"]:
+        for source in self._catalog:
             key = source["id"]
             group = groups.get(key, {})
             old = self._per_show.get(key)
@@ -895,7 +920,7 @@ class MediaLibrary:
 
     def continue_items(self, force_scan: bool = False) -> list[dict[str, Any]]:
         built = self.build(force_scan=force_scan)
-        return [show for show in built["shows"] if show.get("has_progress")]
+        return [show for show in built["shows"] if show.get("has_progress") and not show.get("missing")]
 
     def find_show(self, show_id: str, force_scan: bool = False) -> dict[str, Any] | None:
         for show in self.build(force_scan=force_scan)["shows"]:
@@ -912,6 +937,8 @@ class MediaLibrary:
     def find_episode_by_path(self, path: str, force_scan: bool = False) -> dict[str, Any] | None:
         key = normalize_key(path)
         for show in self.build(force_scan=force_scan)["shows"]:
+            if show.get("missing"):
+                continue
             for ep in show["episodes"]:
                 if normalize_key(ep["path"]) == key:
                     return {"show": show, "episode": ep}

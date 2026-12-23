@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from i18n import tr
 from collections import deque
+from contextlib import nullcontext
 import logging
 from pathlib import Path
 import secrets
+import sqlite3
 import os
 import threading
 import time
@@ -180,7 +182,7 @@ class ControlBridge(PersonalBridge):
         self._library_views: list[dict[str, Any]] = []
         self._library_rows = _LibraryRows(self)
         self._selected_view: dict[str, Any] = {}
-        self._counts: dict[str, int] = {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0}
+        self._counts: dict[str, int] = {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0, "missing": 0}
         self._episode_index: dict[str, dict[str, Any]] = {}
         self._player_raw: dict[str, Any] = default_state()
         self._player_view: dict[str, Any] = vm.build_player_view(self._player_raw, {}, self.tmdb)
@@ -405,9 +407,33 @@ class ControlBridge(PersonalBridge):
     def storage(self):
         return vm.storage_report(self._built_by_id, self._by_id)
 
+    @Slot(result="QVariantList")
+    def missingMovies(self):
+        return [dict(id=v["id"], title=v["displayTitle"]) for v in self._all_views if v.get("missing")]
+
+    @Slot("QStringList", bool)
+    def removeMissingMovies(self, ids, erase):
+        keys = set(ids)
+        if not keys:
+            return
+        try:
+            # Only remove the exact cards shown in the confirmation. A file may
+            # have returned since the last scan, even with auto-scan disabled.
+            for key in keys:
+                movie = self._built_by_id.get(key)
+                if not movie or not movie.get("missing") or os.path.exists(movie["show_dir"]):
+                    raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
+            self.journal.remove_movies(keys, erase)
+        except (ValueError, sqlite3.Error) as exc:
+            self.toast.emit(str(exc), "error")
+        else:
+            self.optionsChanged.emit()
+            self.activityChanged.emit()
+        self._reload_library(force_scan=True)
+
     def _deletion_snapshot(self, key):
         show = self._built_by_id.get(key)
-        if self._page != "storage" or not show or self._player_busy or self._rescan_busy:
+        if self._page != "storage" or not show or show.get("missing") or self._player_busy or self._rescan_busy:
             raise ValueError(tr("Обновите библиотеку и повторите попытку"))
         if not self.features.get("storage"):
             raise ValueError(tr("Хранилище отключено"))
@@ -426,7 +452,7 @@ class ControlBridge(PersonalBridge):
             return {}
         token = secrets.token_hex(16)
         self._deletion = token, key, roots, files
-        return dict(token=token, title=self._by_id[key]["displayTitle"],
+        return dict(token=token, title=self._by_id[key]["displayTitle"], kind=self._by_id[key]["kind"],
                     files=[str(file.path) for file in files],
                     amount=vm.fmt_bytes(sum(file.size for file in files)))
 
@@ -445,12 +471,14 @@ class ControlBridge(PersonalBridge):
             # Recheck the entire selection before deleting even the first file.
             if self._deletion_snapshot(key) != (roots, files):
                 raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
-            for file in files:
-                if storage_delete.inspect_video(file.path, roots) != file:
-                    raise ValueError(tr("Файл изменился. Проверьте список снова."))
-                file.path.unlink()
-                deleted += 1
-        except (OSError, RuntimeError, ValueError) as exc:
+            show = self._built_by_id[key]
+            with self.journal.retain_movie(show) if show["kind"] == "movie" else nullcontext():
+                for file in files:
+                    if storage_delete.inspect_video(file.path, roots) != file:
+                        raise ValueError(tr("Файл изменился. Проверьте список снова."))
+                    file.path.unlink()
+                    deleted += 1
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
             message = tr('Удалено файлов: {} из {}. {}').format(deleted, len(files), exc)
             kind = "error"
         else:
@@ -642,6 +670,8 @@ class ControlBridge(PersonalBridge):
         by_id: dict[str, dict[str, Any]] = {}
         for show in built.get("shows") or []:
             by_id[show["id"]] = show
+            if show.get("missing"):
+                continue
             episodes = show.get("episodes") or []
             for i, ep in enumerate(episodes):
                 index[normalize_key(ep["path"])] = {
@@ -661,7 +691,9 @@ class ControlBridge(PersonalBridge):
         shows = built["shows"]
         before = self._built_by_id
         changed = [s for s in shows if before.get(s["id"]) is not s]
-        if len(before) != len(shows) or len(changed) == len(shows):
+        if (len(before) != len(shows) or len(changed) == len(shows)
+                or any(s["id"] not in before or s.get("missing") != before[s["id"]].get("missing")
+                       for s in changed)):
             return self._index_shows(built)
         if not changed:
             return before, self._episode_index
@@ -904,7 +936,7 @@ class ControlBridge(PersonalBridge):
             self.storageChanged.emit()
         if refresh_history:
             self.activityChanged.emit()
-        self._continue_views = [view for view in views if view.get("hasProgress")
+        self._continue_views = [view for view in views if not view.get("missing") and view.get("hasProgress")
                                 and view["watchedCount"] < view["episodeCount"]]
         self.continueShowsChanged.emit()
 
@@ -915,6 +947,7 @@ class ControlBridge(PersonalBridge):
             "series": series_count,
             "anime": anime_count,
             "movie": sum(1 for view in views if view.get("kind") == "movie"),
+            "missing": sum(1 for view in views if view.get("missing")),
             "all": len(views),
         }
         if counts != self._counts:

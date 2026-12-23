@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -104,6 +105,109 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(load_settings(self.root, self.root)["library_roots"], [])
         self.assertTrue(video.is_file())
         self.assertEqual(self.history.read_bytes(), original)
+
+    def test_retained_movie_survives_restart_and_restores_at_same_path(self):
+        app = self.app
+        video = self.add("Film", "Example.mkv").resolve()
+        self.progress(video, position=100)
+        folders = [dict(path=str(video.parent), kind="movie")]
+        self.assertEqual(app.saveLibraryFolders(folders), "")
+        key = media.show_id_for(video)
+        cache_key = app.tmdb.cache_key(app._built_by_id[key])
+        poster = app.tmdb.image_dir / "example.jpg"
+        poster.parent.mkdir(parents=True, exist_ok=True)
+        poster.touch()
+        app.tmdb._meta["shows"][cache_key] = dict(title="Example title", poster_file=poster.name)
+        with app.journal.db() as db:
+            db.execute("""INSERT INTO sessions(path, series, title, label, started, seconds, day, finished)
+                          VALUES (?, ?, 'Example', 'Movie', 1714923000, 100, '2024-05-05', 1)""",
+                       (str(video), key))
+        app.navigate("storage")
+        app.confirmDeletion(app.prepareDeletion(key)["token"])
+        self.assertFalse(video.exists())
+        self.assertEqual(app.storage["rows"], [])
+        self.assertFalse(app.prepareDeletion(key))
+        self.assertEqual(app._built["episode_count"], 0)
+        self.assertEqual(app._build_status()["library"]["episodeCount"], 0)
+        self.assertEqual(app._by_id[key]["posterUrl"], poster.as_uri())
+        self.assertEqual(app._by_id[key]["displayTitle"], "Example title")
+        self.assertTrue(app.history["rows"][0]["available"])
+        self.assertTrue(app.history["rows"][0]["finished"])
+        self.history.write_text('{"entries": {}}', encoding="utf-8")
+        other = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
+        self.addCleanup(other.shutdown)
+        other.tmdb.prefetch = lambda shows: False
+        other._reload_library(True, True)
+        other.navigate("library")
+        self.assertEqual(other.librarySize, 1)
+        self.assertTrue(other.libraryCard(0)["missing"])
+        self.assertEqual(other.libraryCard(0)["watchedCount"], 1)
+        self.assertFalse(other.library.contains_path(str(video)))
+        with patch.object(other, "_start_play") as start:
+            other.playShow(key)
+            other.playEpisode(str(video), key, True)
+            start.assert_not_called()
+            video.touch()
+            other._reload_library(True)
+            self.assertEqual(other.librarySize, 1)
+            self.assertFalse(other.libraryCard(0)["missing"])
+            self.assertEqual(other.storage["rows"][0]["key"], key)
+            other.playShow(key)
+            start.assert_called_once()
+
+    def test_movie_deletion_needs_durable_record(self):
+        app = self.app
+        video = self.add("Film", "Example.mkv").resolve()
+        app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")])
+        app.navigate("storage")
+        token = app.prepareDeletion(media.show_id_for(video))["token"]
+        with patch.object(app.journal, "retain_movie", side_effect=sqlite3.OperationalError("locked")):
+            app.confirmDeletion(token)
+        self.assertTrue(video.is_file())
+        self.assertEqual(self.messages[-1], "error")
+        self.assertFalse(app.journal.retained_movies())
+        token = app.prepareDeletion(media.show_id_for(video))["token"]
+        with patch.object(Path, "unlink", side_effect=PermissionError("busy")):
+            app.confirmDeletion(token)
+        self.assertTrue(video.is_file())
+        self.assertFalse(app.journal.retained_movies())
+
+    def test_removal_keeps_history_by_default_and_rejects_restored_movies(self):
+        app = self.app
+        video = self.add("Film", "Example.mkv").resolve()
+        self.progress(video, position=100)
+        app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")])
+        key = media.show_id_for(video)
+        app.editCollection("create", "", "Samples")
+        app.editCollection("toggle", "Samples", key)
+        event = dict(id="sample", path=str(video), at=1714923000, started=1714923000,
+                     days={"2024-05-05": 100}, finished=True)
+        with app.journal.db() as db:
+            app.journal._apply_ledger_events(db, [event], app._resolve_watch_time, True, True)
+        app.navigate("storage")
+        app.confirmDeletion(app.prepareDeletion(key)["token"])
+        video.touch()
+        app.removeMissingMovies([key], True)
+        self.assertEqual(self.messages[-1], "error")
+        self.assertTrue(video.is_file())
+        self.assertFalse(app._by_id[key]["missing"])
+        self.assertTrue(app.history["rows"])
+        app.confirmDeletion(app.prepareDeletion(key)["token"])
+        app.removeMissingMovies([key], False)
+        self.assertEqual(app.counts["all"], 0)
+        self.assertFalse(app.history["rows"][0]["available"])
+        self.assertEqual(app.collections["Samples"], [])
+        video.touch()
+        app._reload_library(True)
+        self.assertEqual(app._by_id[key]["watchedCount"], 1)
+        app.confirmDeletion(app.prepareDeletion(key)["token"])
+        app.removeMissingMovies([key], True)
+        video.touch()
+        app._reload_library(True)
+        with app.journal.db() as db:
+            app.journal._apply_ledger_events(db, [event], app._resolve_watch_time, True, True)
+        self.assertEqual(app.history["rows"], [])
+        self.assertFalse(app._by_id[key]["hasProgress"])
 
     def test_ambiguous_move(self):
         self.add("Alpha")

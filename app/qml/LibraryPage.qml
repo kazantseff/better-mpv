@@ -5,7 +5,7 @@ Column {
     signal foldersRequested()
     id: libraryPage
     spacing: 20
-    FilterBar { id: bar; visible: app.features.filters || app.features.collections; width: parent.width }
+    FilterBar { id: bar; visible: app.features.filters || app.features.collections || hasMissing; width: parent.width }
     GridView {
         width: parent.width
         height: Math.max(0, parent.height - (bar.visible ? bar.height + parent.spacing : 0))

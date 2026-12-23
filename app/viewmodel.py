@@ -496,6 +496,11 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
     newest_title = str((newest_view or {}).get("episodeTitle") or "")
     if movie:
         restart_label = progress["restartLabel"] if progress else ""
+    missing = show.get("missing", False)
+    if missing:
+        primary_path = restart_path = restart_label = ""
+        if progress:
+            progress.update(primaryPath="", restartPath="", restartLabel="", showNext=False)
     episode_count = int(show.get("episode_count") or len(episode_views))
     season_count = len(seasons)
     rating_text = f"{float(rating):.1f}" if isinstance(rating, (int, float)) and rating else ""
@@ -505,6 +510,7 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "id": show["id"],
         "folder": title,
         "kind": show.get("kind") or "series",
+        "missing": missing,
         "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(show.get("kind"), tr("Сериал")),
         "displayTitle": display_title,
         "originalTitle": original_title,
@@ -913,7 +919,7 @@ def build_status_view(
     movies = sum(1 for s in built_shows if s.get("kind") == "movie")
     anime_count = sum(1 for s in built_shows if s.get("kind") == "anime")
     show_count = len(built_shows)
-    episode_count = int(built.get("episode_count") or 0) - movies
+    episode_count = sum(s["episode_count"] for s in built_shows if s.get("kind") != "movie")
 
     return {
         "app": {
@@ -982,6 +988,8 @@ def storage_report(shows, views):
     seen, rows = set(), []
     unavailable = 0
     for key, show in shows.items():
+        if show.get("missing"):
+            continue
         by_season = {}
         size = count = 0
         for ep in show["episodes"]:

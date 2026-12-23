@@ -463,7 +463,7 @@ class PersonalBridge(QObject):
         if (not self.canProbe or self._probing or not self._async_scans or "quality" not in self._filters
                 or self._page not in ("series", "anime", "movie", "recent", "library")):
             return
-        paths = [v["seasons"][0]["episodes"][0]["path"] for v in views if not v["qualities"]
+        paths = [v["seasons"][0]["episodes"][0]["path"] for v in views if not v["qualities"] and not v.get("missing")
                  and v["seasons"] and v["seasons"][0]["episodes"]]
         batch = [p for p in paths if p not in self._qualities][:6]
         if batch:

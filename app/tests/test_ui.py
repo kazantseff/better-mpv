@@ -876,6 +876,119 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(other.exists())
         self.assertNotIn(key, app._built_by_id)
 
+    def test_storage_retains_partial_movie_in_grid_preview_and_details(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        folder = Path(self.first).parents[2] / "Films"
+        folder.mkdir()
+        video = folder / ("В поисках далёкой планеты " * 3 + "2020.mkv")
+        video.write_bytes(b"synthetic")
+        other = folder / "Январь.mkv"
+        other.touch()
+        Path(app.settings["resume_state_file"]).write_text(json.dumps({
+            "entries": {"a": {"path": str(video), "position": 60, "duration": 900}}
+        }), encoding="utf-8")
+        self.raw.update(default_state())
+        app._sync_player()
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(folder), kind="movie")]), "")
+        key = app.latestCard["id"]
+        app.enable_async_scans()
+        app.navigate("storage")
+        QTest.qWait(60)
+        self.click(self.find("objectName", "delete-" + key))
+        self.find("text", "Фильм останется в библиотеке. Прогресс и история просмотра сохранятся.")
+        self.click(self.find("objectName", "confirm-delete"))
+        self.wait_for(lambda: not app.scanActive)
+        self.assertFalse(video.exists())
+        self.assertEqual(app.counts["continue"], 0)
+        self.assertEqual(app.counts["movie"], 2)
+        self.assertEqual(len(app.storage["rows"]), 1)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.navigate("movie")
+            QTest.qWait(60)
+            self.find("text", "Нет на диске")
+            clear = self.find("objectName", "clear-missing")
+            self.assertLessEqual(clear.mapToScene(QPointF()).x() + clear.width(), width)
+            self.click(clear)
+            self.find("text", video.stem)
+            self.click(self.find("objectName", "cancel-removal"))
+            app.setSearch("планеты")
+            QTest.qWait(60)
+            self.find("preview", True)
+            self.find("text", "Нет на диске")
+            app.openShow(key)
+            QTest.qWait(60)
+            self.find("text", "Нет на диске")
+            self.assertTrue(app.selectedShow["hasProgress"])
+            self.assertFalse(app.selectedShow["progress"]["primaryPath"])
+            self.assertFalse(app.selectedShow["restartLabel"])
+            self.assertFalse(any(item.property("glyph") in ("play_arrow", "restart_alt")
+                                 for item in walk(self.window.contentItem())))
+            app.goBack()
+            app.clearSearch()
+            app.setSearch("нет совпадений")
+            QTest.qWait(60)
+            self.find("text", "Ничего не найдено")
+            app.clearSearch()
+        app.setLanguage("en")
+        self.wait_for(lambda: not app.scanActive)
+        QTest.qWait(60)
+        self.find("text", "Not on disk")
+        self.click(self.find("objectName", "clear-missing"))
+        self.click(self.find("objectName", "erase-watch-data"))
+        self.find("text", "Watch history and progress will be permanently erased.")
+        self.click(self.find("objectName", "cancel-removal"))
+        self.assertIn(key, app._by_id)
+        app.openShow(key)
+        QTest.qWait(60)
+        self.click(self.find("objectName", "remove-movie"))
+        self.assertFalse(self.find("objectName", "erase-watch-data").property("checked"))
+        self.click(self.find("objectName", "confirm-removal"))
+        self.wait_for(lambda: not app.scanActive)
+        self.assertEqual(app.page, "movie")
+        self.assertNotIn(key, app._by_id)
+        self.assertTrue(other.is_file())
+
+    def test_bulk_removal_resets_progress_only_for_missing_movies(self):
+        app = self.app
+        folder = Path(self.first).parents[2] / "Films"
+        folder.mkdir()
+        videos = [folder / f"Пример {i}.mkv" for i in range(3)]
+        for path in videos:
+            path.touch()
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(folder), kind="movie")]), "")
+        app.navigate("storage")
+        keys = [row["key"] for row in app.storage["rows"]]
+        for key in keys:
+            app.markProgress(key, "", -1, True)
+            path = app._built_by_id[key]["show_dir"]
+            with app.journal.db() as db:
+                db.execute("""INSERT INTO sessions(path, series, title, label, started, seconds, day, finished)
+                              VALUES (?, ?, 'Example', 'Movie', 1714923000, 100, '2024-05-05', 1)""", (path, key))
+        for key in keys[:2]:
+            app.confirmDeletion(app.prepareDeletion(key)["token"])
+        app.navigate("library")
+        QTest.qWait(60)
+        self.click(self.find("objectName", "clear-missing"))
+        self.find("text", "Отсутствующих фильмов: 2")
+        self.click(self.find("objectName", "erase-watch-data"))
+        self.click(self.find("objectName", "confirm-removal"))
+        self.assertEqual(list(app._by_id), keys[2:])
+        self.assertEqual([r["series"] for r in app.history["rows"]], keys[2:])
+        self.assertEqual(sum(p.exists() for p in videos), 1)
+        for path in videos:
+            path.touch()
+        app._reload_library(True)
+        self.assertEqual([app._by_id[key]["watchedCount"] for key in keys], [0, 0, 1])
+        app.saveLibraryFolders([])
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.find("text", "Библиотека пуста")
+            self.assertFalse(any(item.objectName() == "clear-missing" for item in walk(self.window.contentItem())))
+
     def test_storage_invalidates_changed_and_active_files(self):
         app = self.app
         key = app.latestCard["id"]

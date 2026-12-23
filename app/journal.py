@@ -98,6 +98,9 @@ class Journal:
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS discovered (path TEXT PRIMARY KEY, added REAL);
+                CREATE TABLE IF NOT EXISTS retained_movies (
+                    id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT NOT NULL, added REAL);
+                CREATE TABLE IF NOT EXISTS cleared_movies (id TEXT PRIMARY KEY, cleared REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value TEXT);
                 CREATE TABLE IF NOT EXISTS progress (path TEXT PRIMARY KEY, updated REAL,
                     position REAL, duration REAL, finished INT);
@@ -128,6 +131,53 @@ class Journal:
         with self.db() as db:
             db.execute("INSERT OR REPLACE INTO options VALUES (?,?)", (name, json.dumps(value)))
         self.options[name] = value
+
+    @contextmanager
+    def retain_movie(self, show):
+        """Commit the card before Storage removes the only video file."""
+        episode = show["episodes"][0]
+        with self.db() as db:
+            db.execute("INSERT OR REPLACE INTO retained_movies VALUES (?,?,?,?)",
+                       (show["id"], episode["path"], show["root"], show["added"]))
+            # mpv's own resume list can evict older entries.
+            p = episode.get("progress")
+            if p:
+                db.execute("""
+                    INSERT INTO progress VALUES (?,?,?,?,?)
+                    ON CONFLICT(path) DO UPDATE SET updated=excluded.updated,
+                        position=excluded.position, duration=excluded.duration, finished=excluded.finished
+                    WHERE progress.updated < excluded.updated
+                """, (normalize_key(episode["path"]), p["updated"], p["position"], p["duration"], p["finished"]))
+        try:
+            yield
+        except (OSError, ValueError, RuntimeError):
+            with self.db() as db:
+                db.execute("DELETE FROM retained_movies WHERE id=?", (show["id"],))
+            raise
+
+    def retained_movies(self):
+        with self.db() as db:
+            return db.execute("SELECT path, root, added FROM retained_movies").fetchall()
+
+    def remove_movies(self, keys, erase):
+        groups = self.options.get("collections", {})
+        remaining = {name: [key for key in members if key not in keys] for name, members in groups.items()}
+        with self.db() as db:
+            now = time.time()
+            for key in keys:
+                row = db.execute("DELETE FROM retained_movies WHERE id=? RETURNING path", (key,)).fetchone()
+                if not row:
+                    raise ValueError(tr("Обновите библиотеку и повторите попытку"))
+                if erase:
+                    path = normalize_key(row[0])
+                    db.execute("DELETE FROM sessions WHERE series=? OR path=?", (key, path))
+                    # A zero mark overrides older resume data without editing mpv's files.
+                    db.execute("INSERT OR REPLACE INTO progress VALUES (?,?,0,0,0)", (path, now))
+                    db.execute("INSERT OR REPLACE INTO cleared_movies VALUES (?,?)", (key, now))
+            if remaining != groups:
+                db.execute("INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),))
+        if remaining != groups:
+            self.options["collections"] = remaining
 
     def discover(self, shows):
         if not shows:
@@ -283,6 +333,8 @@ class Journal:
     def _apply_ledger_events(self, db, events, resolve, record, progress):
         changed = False
         now = time.time()
+        # A rotated mpv ledger can replay old sessions after a movie is restored.
+        cleared = dict(db.execute("SELECT id, cleared FROM cleared_movies"))
         for event in events:
             session_id = str(event.get("id") or "").strip()
             raw_path = str(event.get("path") or "").strip()
@@ -313,6 +365,8 @@ class Journal:
             label = str(info.get("label") or "")
             at = _epoch(event.get("at"), now)
             started = _epoch(event.get("started"), at)
+            if started <= cleared.get(series, 0):
+                continue
             position = max(0.0, _finite(event.get("position"), 0.0))
             duration = max(0.0, _finite(event.get("duration"), 0.0))
             near_end = duration > 0 and position >= duration - min(5.0, duration * 0.05)

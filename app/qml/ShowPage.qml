@@ -113,6 +113,13 @@ ListView {
                 onClicked: app.openTrackerForShow(page.show.id)
             }
             Collections { id: groups; showKey: page.show.id || '' }
+            UiButton {
+                visible: !!page.show.missing
+                objectName: 'remove-movie'
+                text: T.t('Убрать из библиотеки')
+                onClicked: removal.ask([{id: page.show.id, title: page.show.displayTitle}])
+            }
+            RemoveMovies { id: removal }
             Item { Layout.fillWidth: true }
             MarkButton {
                 visible: app.features.marks

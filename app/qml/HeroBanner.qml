@@ -142,6 +142,11 @@ Rectangle {
 
             Tag {
                 width: Math.min(implicitWidth, parent.width)
+                visible: !!root.show?.missing
+                text: T.t('Нет на диске')
+            }
+            Tag {
+                width: Math.min(implicitWidth, parent.width)
                 visible: !!(root.show && root.show.hasRating)
                 glyph: 'star'
                 text: root.show ? String(root.show.ratingText || '') : ''
@@ -234,7 +239,7 @@ Rectangle {
 
             UiButton {
                 width: Math.min(implicitWidth, parent.width)
-                visible: !root.preview
+                visible: !root.preview && !root.show?.missing
                 primary: true
                 glyph: 'play_arrow'
                 text: !app.features.resume && root.pr && root.pr.resumeKind === 'continue' ? T.t('Сначала') : root.pr ? (root.pr.primaryLabel || T.t('Смотреть')) : (root.show ? (root.show.primaryLabel || T.t('Смотреть')) : T.t('Смотреть'))
