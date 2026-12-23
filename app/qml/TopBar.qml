@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Item {
     id: root
     signal foldersRequested()
+    readonly property bool searchFocused: searchField.activeFocus
 
     implicitHeight: 96
     readonly property string trackerQueryText: {

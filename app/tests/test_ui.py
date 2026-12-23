@@ -762,3 +762,47 @@ class WindowTests(unittest.TestCase):
             self.click(self.find("objectName", "tracker-search"))
             self.assertEqual(query(), {})
             self.assertEqual(open_url.call_count, 4)
+
+    def test_embedded_fullscreen_and_return(self):
+        self.raw["embedded"] = True
+        self.app._sync_player()
+        self.app.navigate("player")
+        QTest.qWait(70)
+        slot = self.find("objectName", "videoSlot")
+        self.assertGreater(slot.width(), 350)
+        self.click(self.find("objectName", "video-fullscreen"))
+        self.assertTrue(self.window.property("cinema"))
+        self.find("glyph", "fullscreen_exit")
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(60)
+        self.assertFalse(self.window.property("cinema"))
+        self.assertEqual(self.app.page, "player")
+        self.assertEqual(self.commands, [])
+        self.click(self.find("objectName", "video-fullscreen"))
+        self.raw.update(default_state())
+        self.app._sync_player()
+        self.assertFalse(self.window.property("cinema"))
+
+    def test_fullscreen_track_picker_and_compact_bar(self):
+        self.raw.update(embedded=True, sub_visibility=False, tracks=[
+            dict(type="audio", id=1, lang="eng", selected=True),
+            dict(type="audio", id=2, lang="rus", selected=False),
+            dict(type="sub", id=3, lang="eng", selected=True),
+        ])
+        self.app._sync_player()
+        self.app.navigate("player")
+        QTest.qWait(70)
+        self.click(self.find("objectName", "video-fullscreen"))
+        self.assertLess(self.find("objectName", "cinemaBar").height(), 55)
+        self.click(self.find("objectName", "video-tracks"))
+        self.assertTrue(self.find("objectName", "sub-no").property("selected"))
+        self.click(self.find("objectName", "audio-2"))
+        self.click(self.find("objectName", "sub-3"))
+        self.click(self.find("objectName", "sub-no"))
+        self.assertEqual(self.commands, [("audio", {"id": 2}), ("subtitle", {"id": 3}),
+                                         ("subtitle", {"id": "no"})])
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        self.assertFalse(self.window.property("tracksOpen"))
+        self.assertTrue(self.window.property("cinema"))
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        self.assertFalse(self.window.property("cinema"))

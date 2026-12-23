@@ -17,6 +17,16 @@ class PlayerTests(unittest.TestCase):
         self.addCleanup(self.ipc.close)
         self.addCleanup(self.player.shutdown)
 
+    def test_native_video_is_parented_from_first_launch(self):
+        self.player.video_handle = 42
+        args = self.player._build_args("mpv", "test")
+        self.assertIn("--wid=42", args)
+        self.assertIn("--fullscreen=no", args)
+        self.assertIn("--osc=no", args)
+        self.player.video_handle = 0
+        with self.assertRaises(PlayerError):
+            self.player._build_args("mpv", "test")
+
     def test_fragmented_reverse_replies_and_unsolicited_events(self):
         def write(payload):
             requests = [json.loads(line) for line in bytes(payload).splitlines()]
@@ -81,7 +91,18 @@ class PlayerTests(unittest.TestCase):
         self.assertIsNone(self.player._ipc)
         self.assertTrue(self.ipc.closed.is_set())
 
+    def test_closing_embedded_player_stops_only_its_child(self):
+        self.player.video_handle = 42
+        self.player._ipc = self.ipc
+        self.player._process = process = Mock()
+        self.ipc.command = Mock()
+        self.player.shutdown()
+        self.ipc.command.assert_called_once_with(["quit"], timeout=2.0)
+        process.wait.assert_called_once()
+        self.assertTrue(self.ipc.closed.is_set())
+
     def test_shutdown_keeps_reconnect_info(self):
+        self.player.video_handle = 42
         self.player._write_player_json("isolated", 12)
         self.player._ipc = self.ipc
         self.player._pipe_path = "isolated"
@@ -202,6 +223,12 @@ class PlayerTests(unittest.TestCase):
         args = self.player._build_args("mpv", "isolated")
         self.assertIn("--script-opts=resume_last-autoload=no,a=1,b=2", args)
         self.assertIn("--quiet", args)
+
+    def test_selecting_subtitle_reveals_hidden_track(self):
+        self.ipc.command = Mock()
+        self.player._dispatch(self.ipc, "subtitle", {"id": 3})
+        self.assertEqual([call.args[0] for call in self.ipc.command.call_args_list],
+                         [["set_property", "sid", 3], ["set_property", "sub-visibility", True]])
 
     def test_dispatch(self):
         self.ipc.command = Mock()

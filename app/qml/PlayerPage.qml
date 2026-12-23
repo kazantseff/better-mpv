@@ -4,6 +4,10 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: page
+    readonly property var host: Window.window
+    readonly property bool expanded: !!host && host.cinema
+    readonly property Item videoSlot: video
+    readonly property bool videoBlocked: subtitleEditor.visible
 
     readonly property var p: app.playerPanel
     readonly property var clock: app.playerTime
@@ -67,8 +71,6 @@ ColumnLayout {
         }
     }
 
-    function fmtClock(sec) { return T.time(sec) }
-
     function standbyActions() {
         let actions = []
         if (best) actions.push({ label: 'Продолжить: ' + bestShortTitle, glyph: 'play_arrow', primary: true, action: 'play' })
@@ -113,26 +115,7 @@ ColumnLayout {
         return parts.join(' · ')
     }
 
-    function syncSliders() {
-        if (seekSlider && !seekSlider.pressed) {
-            let maxValue = Math.max(0, Number(page.p.duration) || 0)
-            seekSlider.value = Math.max(0, Math.min(Number(page.clock.position) || 0, maxValue))
-        }
-        if (volumeSlider && !volumeSlider.pressed) {
-            volumeSlider.value = Math.max(0, Number(page.p.volumeInt) || 0)
-        }
-    }
-
     spacing: Window.height < 760 ? 10 : 18
-
-    Component.onCompleted: syncSliders()
-
-    onClockChanged: syncSliders()
-    onPChanged: syncSliders()
-    Connections {
-        target: app
-        function onSlidersReset() { page.syncSliders() }
-    }
 
     // ------------------------------------------------------------------
     // Состояния «mpv не запущен» / «idle»
@@ -145,7 +128,7 @@ ColumnLayout {
         title: page.pState === 'idle' ? 'mpv запущен, но файл не открыт' : 'mpv ещё не запущен'
         text: page.pState === 'idle'
               ? 'Выберите видео в библиотеке или продолжите последнюю — управление появится сразу после загрузки файла.'
-              : 'Плеер откроется в отдельном окне, а здесь появятся перемотка, выбор дорожек, блюр, ночной режим и сон-таймер.'
+              : 'Откройте видео из библиотеки. Здесь появятся видео, перемотка и выбор дорожек.'
         actions: page.standbyActions()
         hint: page.pState === 'stopped' ? 'Если установлены скрипты BetterMPV, нажмите F9 в окне mpv, чтобы подключить плеер.' : ''
         onActionTriggered: function (action) {
@@ -181,8 +164,17 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 18
 
+                Rectangle {
+                    id: video
+                    objectName: 'videoSlot'
+                    visible: app.embeddedVideo
+                    color: 'black'
+                    Layout.preferredWidth: Math.min(720, nowCol.width * 0.53)
+                    Layout.preferredHeight: Math.round(Layout.preferredWidth * 9 / 16)
+                    VideoGestures { anchors.fill: parent }
+                }
                 Poster {
-                    visible: path.length > 0
+                    visible: !app.embeddedVideo && path.length > 0
                     Layout.preferredWidth: Window.height < 760 ? 196 : 250
                     Layout.preferredHeight: Window.height < 760 ? 102 : 128
                     Layout.alignment: Qt.AlignVCenter
@@ -194,7 +186,8 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    spacing: 4
+                    Layout.minimumWidth: 0
+                    spacing: 8
 
                     Text {
                         textFormat: Text.PlainText
@@ -232,188 +225,35 @@ ColumnLayout {
                         elide: Text.ElideMiddle
                         maximumLineCount: 1
                     }
-                }
-
-                Tag {
-                    visible: !!(page.cur && page.cur.hasRating)
-                    glyph: 'star'
-                    ink: T.gold
-                    text: page.cur ? String(page.cur.ratingText || '') : ''
-                    ToolTip.visible: ratingHover.hovered
-                    ToolTip.text: page.cur ? [page.cur.ratingSource, page.cur.ratingVotes || ''].filter(Boolean).join(' · ') : ''
-                    HoverHandler { id: ratingHover }
-                }
-                UiButton {
-                    visible: !!(page.cur && page.cur.showId)
-                    Layout.alignment: Qt.AlignTop
-                    glyph: 'tv'
-                    text: page.cur && page.cur.kind === 'movie' ? 'К фильму' : 'К сериалу'
-                    onClicked: app.openCurrentShow()
+                    RowLayout {
+                        Layout.topMargin: 8
+                        spacing: 12
+                        Tag {
+                            visible: !!(page.cur && page.cur.hasRating)
+                            glyph: 'star'
+                            ink: T.gold
+                            text: page.cur ? String(page.cur.ratingText || '') : ''
+                            ToolTip.visible: ratingHover.hovered
+                            ToolTip.text: page.cur ? [page.cur.ratingSource, page.cur.ratingVotes || ''].filter(Boolean).join(' · ') : ''
+                            HoverHandler { id: ratingHover }
+                        }
+                        UiButton {
+                            visible: !!(page.cur && page.cur.showId)
+                            Layout.alignment: Qt.AlignTop
+                            glyph: 'tv'
+                            text: page.cur && page.cur.kind === 'movie' ? 'К фильму' : 'К сериалу'
+                            onClicked: app.openCurrentShow()
+                        }
+                    }
                 }
             }
 
-            // Таймлайн
-            RowLayout {
+            TransportBar {
+                parent: page.expanded ? page.host.transportDock : nowCol
                 Layout.fillWidth: true
-                spacing: 12
-
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.preferredWidth: Math.max(52, implicitWidth)
-                    text: seekSlider.dragging ? page.fmtClock(seekSlider.value) : (page.clock.positionText || '0:00')
-                    color: T.ink
-                    font.family: T.family
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-
-                Slider {
-                    id: seekSlider
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 28
-                    from: 0
-                    to: page.p.duration > 0 ? Number(page.p.duration) : 1
-                    onToChanged: page.syncSliders()
-                    stepSize: 0.1
-                    enabled: Number(page.p.duration) > 0
-                    property bool dragging: false
-                    property string dragPath: ''
-                    leftPadding: 0
-                    rightPadding: 0
-                    topPadding: 8
-                    bottomPadding: 8
-                    onPressedChanged: {
-                        if (pressed) {
-                            dragPath = page.cur ? page.cur.path : ''
-                            dragging = true
-                        } else {
-                            dragging = false
-                            if (page.playing && page.cur.path === dragPath && !app.playerBusy && enabled)
-                                app.seek(value)
-                            else
-                                page.syncSliders()
-                        }
-                    }
-                    background: Rectangle {
-                        x: seekSlider.leftPadding
-                        y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                        width: seekSlider.availableWidth
-                        height: 5
-                        radius: 2.5
-                        color: T.track
-
-                        Rectangle {
-                            width: Math.max(0, Math.min(1, seekSlider.visualPosition)) * parent.width
-                            height: parent.height
-                            radius: 2.5
-                            color: T.accent
-                        }
-                    }
-                    handle: Rectangle {
-                        x: seekSlider.leftPadding + seekSlider.visualPosition * (seekSlider.availableWidth - width)
-                        y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                        width: 16; height: 16; radius: 8
-                        color: T.ink
-                        border.width: 0
-                        scale: seekSlider.pressed ? 1.15 : 1.0
-                        Behavior on scale { NumberAnimation { duration: T.speed } }
-                    }
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.preferredWidth: Math.max(52, implicitWidth)
-                    horizontalAlignment: Text.AlignRight
-                    text: page.p.duration > 0 ? page.p.durationText : '—'
-                    color: T.muted
-                    font.family: T.family
-                    font.pixelSize: 14
-                }
-            }
-
-            // Транспорт и громкость
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-
-                IconButton {
-                    glyph: 'replay_10'
-                    hint: 'Назад на 10 с'
-                    onClicked: app.seekBy(-10)
-                }
-                CircleButton {
-                    glyph: page.p.paused ? 'play_arrow' : 'pause'
-                    hint: page.p.paused ? 'Продолжить' : 'Пауза'
-                    onClicked: app.togglePause()
-                }
-                IconButton {
-                    glyph: 'forward_10'
-                    hint: 'Вперёд на 10 с'
-                    onClicked: app.seekBy(10)
-                }
-                IconButton {
-                    visible: !page.cur || page.cur.kind !== 'movie'
-                    glyph: 'skip_next'
-                    hint: page.p.nextLabel ? 'Следующая серия · ' + page.p.nextLabel : 'Следующая серия'
-                    enabled: !!page.p.nextAvailable
-                    onClicked: app.nextEpisode()
-                }
-
-                Item { Layout.fillWidth: true }
-
-                IconButton {
-                    glyph: page.p.mute ? 'volume_off' : 'volume_up'
-                    hint: page.p.mute ? 'Включить звук' : 'Выключить звук'
-                    flatStyle: true
-                    onClicked: app.toggleMute()
-                }
-                Slider {
-                    id: volumeSlider
-                    Layout.preferredWidth: 118
-                    Layout.preferredHeight: 26
-                    from: 0
-                    to: Math.max(100, Number(page.p.volumeInt) || 0)
-                    onToChanged: page.syncSliders()
-                    stepSize: 1
-                    leftPadding: 0
-                    rightPadding: 0
-                    topPadding: 8
-                    bottomPadding: 8
-                    onPressedChanged: {
-                        if (!pressed && page.playing && !app.playerBusy) app.setVolume(value)
-                    }
-                    background: Rectangle {
-                        x: volumeSlider.leftPadding
-                        y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
-                        width: volumeSlider.availableWidth
-                        height: 5
-                        radius: 2.5
-                        color: T.track
-
-                        Rectangle {
-                            width: Math.max(0, Math.min(1, volumeSlider.visualPosition)) * parent.width
-                            height: parent.height
-                            radius: 2.5
-                            color: T.accent
-                        }
-                    }
-                    handle: Rectangle {
-                        x: volumeSlider.leftPadding + volumeSlider.visualPosition * (volumeSlider.availableWidth - width)
-                        y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
-                        width: 14; height: 14; radius: 7
-                        color: T.ink
-                    }
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.preferredWidth: 44
-                    horizontalAlignment: Text.AlignRight
-                    text: volumeSlider.pressed ? Math.round(volumeSlider.value) + '%' : (page.p.volumeText || '0%')
-                    color: T.ink
-                    font.family: T.family
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
+                panel: page.p
+                clock: page.clock
+                playing: page.playing
             }
         }
     }

@@ -28,6 +28,34 @@ ApplicationWindow {
     FontLoader { id: icons; source: Qt.resolvedUrl('media/Round.ttf') }
     readonly property string iconFamily: icons.status === FontLoader.Ready ? icons.name : ''
 
+    property bool cinema: false
+    property bool restoreMaximized: false
+    property bool controlsShown: true
+    property bool tracksOpen: false
+    readonly property Item videoOverlay: tracksOpen && cinema ? trackPicker : null
+    readonly property bool live: app.page === 'player' && app.embeddedVideo
+    readonly property Item videoTarget: !live || app.playerBusy || folders.visible ||
+        !pages.item || pages.item.videoBlocked ? null : cinema ? stage : (pages.item.videoSlot ?? null)
+    readonly property Item videoClip: cinema ? unobscured : pages
+    readonly property Item transportDock: dock
+    function setCinema(on) {
+        if (cinema === on || (on && !live)) return
+        if (on) {
+            restoreMaximized = visibility === Window.Maximized
+            cinema = true
+            showFullScreen()
+            cinemaInput.forceActiveFocus()
+            controlsShown = true
+        } else {
+            tracksOpen = false
+            cinema = false
+            controlsShown = true
+            if (restoreMaximized) showMaximized()
+            else showNormal()
+        }
+    }
+    onLiveChanged: if (!live) setCinema(false)
+
     readonly property bool compactSidebar: width < 1140
     readonly property int sideWidth: compactSidebar ? 72 : 268
     readonly property int sideGap: compactSidebar ? 22 : 32
@@ -52,10 +80,28 @@ ApplicationWindow {
 
     Shortcut {
         sequence: 'Esc'
-        enabled: app.search.length > 0 && !app.playerBusy && !folders.visible
+        enabled: !win.cinema && app.search.length > 0 && !app.playerBusy && !folders.visible
         onActivated: app.clearSearch()
     }
 
+    Shortcut {
+        sequence: 'Esc'
+        enabled: win.cinema
+        onActivated: {
+            if (win.tracksOpen) win.tracksOpen = false
+            else win.setCinema(false)
+        }
+    }
+    Shortcut {
+        sequences: ['F11', 'F']
+        enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
+        onActivated: win.setCinema(!win.cinema)
+    }
+    Shortcut {
+        sequence: 'Space'
+        enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
+        onActivated: app.togglePause()
+    }
     function openLibraryFolders() { folders.open() }
     LibraryFolders { id: folders; objectName: 'libraryFolders' }
 
@@ -76,12 +122,14 @@ ApplicationWindow {
         spacing: 0
 
         TopBar {
+            id: bar
             onFoldersRequested: win.openLibraryFolders()
             Layout.fillWidth: true
             Layout.preferredHeight: win.height < 760 ? 96 : 112
         }
 
         Loader {
+            id: pages
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: win.pageComponent
@@ -92,6 +140,8 @@ ApplicationWindow {
     component ScrollingPage: Flickable {
         id: scroller
         required property Component page
+        readonly property Item videoSlot: content.item?.videoSlot ?? null
+        readonly property bool videoBlocked: !!content.item?.videoBlocked
         clip: true
         contentWidth: width
         contentHeight: content.height + 42
@@ -102,6 +152,48 @@ ApplicationWindow {
             id: content
             width: scroller.width
             sourceComponent: scroller.page
+        }
+    }
+
+    Rectangle {
+        id: stage
+        anchors.fill: parent
+        z: 700
+        color: 'black'
+        visible: win.cinema
+        Item {
+            id: unobscured
+            width: parent.width
+            height: parent.height - (bottomBar.visible ? bottomBar.height : 0)
+        }
+        VideoGestures { id: cinemaInput; anchors.fill: parent }
+        MouseArea {
+            anchors.fill: parent
+            visible: win.tracksOpen
+            onClicked: win.tracksOpen = false
+        }
+        TrackPicker {
+            id: trackPicker
+            anchors.right: parent.right
+            anchors.bottom: bottomBar.top
+            anchors.rightMargin: 18
+            anchors.bottomMargin: 8
+            visible: win.tracksOpen
+        }
+        Rectangle {
+            id: bottomBar
+            objectName: 'cinemaBar'
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: dock.implicitHeight + 12
+            color: T.panel
+            visible: win.controlsShown || win.tracksOpen
+            MouseArea { anchors.fill: parent }
+            ColumnLayout {
+                id: dock
+                anchors.centerIn: parent
+                width: parent.width - 36
+            }
         }
     }
 
@@ -161,7 +253,7 @@ ApplicationWindow {
                         font.weight: Font.DemiBold
                     }
                     Text {
-                        text: (app.busyText || '').indexOf('Закрываю') >= 0 ? 'Закрытие mpv' : 'Окно mpv откроется отдельно'
+                        text: (app.busyText || '').indexOf('Закрываю') >= 0 ? 'Закрытие mpv' : 'Подготовка видео'
                         color: T.muted
                         font.family: T.family
                         font.pixelSize: 12
@@ -208,7 +300,7 @@ ApplicationWindow {
     }
 
     onClosing: function (close) {
-        // close.accepted по умолчанию true; отсоединяем IPC, оставляя mpv играть.
+        // Embedded playback ends with its host. External F9 sessions stay open.
         app.shutdown()
     }
 

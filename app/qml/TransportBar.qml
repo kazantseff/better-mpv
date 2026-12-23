@@ -1,0 +1,182 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+RowLayout {
+    id: bar
+    required property var panel
+    required property var clock
+    required property bool playing
+    readonly property var host: Window.window
+    readonly property bool expanded: !!host && host.cinema
+    readonly property var current: panel.current
+    spacing: 2
+
+    component TransportButton: IconButton {
+        id: button
+        property int iconSize: 20
+        flatStyle: true
+        implicitWidth: 34
+        implicitHeight: 34
+        contentItem: UiIcon {
+            glyph: button.glyph
+            size: button.iconSize
+            color: button.hovered || button.down ? T.accent : button.ink
+        }
+    }
+    component Rail: Slider {
+        id: slider
+        hoverEnabled: true
+        padding: 5
+        Layout.preferredHeight: 32
+        background: Rectangle {
+            x: slider.leftPadding
+            y: Math.round((slider.height - height) / 2)
+            width: slider.availableWidth
+            height: 3
+            radius: 1.5
+            color: T.track
+            Rectangle {
+                width: slider.visualPosition * parent.width
+                height: parent.height
+                radius: parent.radius
+                color: T.accent
+            }
+        }
+        handle: Rectangle {
+            x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
+            y: Math.round((slider.height - height) / 2)
+            width: 9; height: 9; radius: width / 2
+            color: slider.visualFocus ? T.ink : T.accent
+            scale: slider.pressed || slider.hovered || slider.visualFocus ? 1.3 : 1
+            Behavior on scale { NumberAnimation { duration: 100 } }
+        }
+    }
+    component Readout: Text {
+        font.family: T.mono
+        font.pixelSize: 13
+        color: T.muted
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+    }
+
+    function syncSliders() {
+        if (seekSlider && !seekSlider.pressed) {
+            let maxValue = Math.max(0, Number(bar.panel.duration) || 0)
+            seekSlider.value = Math.max(0, Math.min(Number(bar.clock.position) || 0, maxValue))
+        }
+        if (volumeSlider && !volumeSlider.pressed) {
+            volumeSlider.value = Math.max(0, Number(bar.panel.volumeInt) || 0)
+        }
+    }
+
+    Component.onCompleted: syncSliders()
+
+    onClockChanged: syncSliders()
+    onPanelChanged: syncSliders()
+    Connections {
+        target: app
+        function onSlidersReset() { bar.syncSliders() }
+    }
+
+
+    TransportButton {
+        glyph: 'replay_10'
+        hint: 'Назад на 10 с'
+        onClicked: app.seekBy(-10)
+    }
+    TransportButton {
+        glyph: bar.panel.paused ? 'play_arrow' : 'pause'
+        iconSize: 24
+        ink: T.accent
+        hint: bar.panel.paused ? 'Продолжить' : 'Пауза'
+        onClicked: app.togglePause()
+    }
+    TransportButton {
+        glyph: 'forward_10'
+        hint: 'Вперёд на 10 с'
+        onClicked: app.seekBy(10)
+    }
+    TransportButton {
+        visible: !!bar.current && bar.current.kind !== 'movie'
+        glyph: 'skip_next'
+        hint: bar.panel.nextLabel ? 'Следующая серия · ' + bar.panel.nextLabel : 'Следующая серия'
+        enabled: !!bar.panel.nextAvailable
+        onClicked: app.nextEpisode()
+    }
+
+    Readout {
+        Layout.leftMargin: 8
+        Layout.preferredWidth: Math.max(42, implicitWidth, total.implicitWidth)
+        color: T.ink
+        text: seekSlider.dragging ? T.time(seekSlider.value) : (bar.clock.positionText || '0:00')
+    }
+    Rail {
+        id: seekSlider
+        Layout.fillWidth: true
+        Accessible.name: 'Перемотка'
+        from: 0
+        to: bar.panel.duration > 0 ? Number(bar.panel.duration) : 1
+        onToChanged: bar.syncSliders()
+        stepSize: 0.1
+        enabled: Number(bar.panel.duration) > 0
+        property bool dragging: false
+        property string dragPath: ''
+        onPressedChanged: {
+            if (pressed) {
+                dragPath = bar.current ? bar.current.path : ''
+                dragging = true
+            } else {
+                dragging = false
+                if (bar.playing && bar.current.path === dragPath && !app.playerBusy && enabled)
+                    app.seek(value)
+                else
+                    bar.syncSliders()
+            }
+        }
+    }
+    Readout {
+        id: total
+        Layout.preferredWidth: Math.max(42, implicitWidth)
+        Layout.rightMargin: 8
+        text: bar.panel.duration > 0 ? bar.panel.durationText : '—'
+    }
+
+    TransportButton {
+        glyph: bar.panel.mute ? 'volume_off' : 'volume_up'
+        hint: bar.panel.mute ? 'Включить звук' : 'Выключить звук'
+        onClicked: app.toggleMute()
+    }
+    Rail {
+        id: volumeSlider
+        Layout.preferredWidth: bar.width < 900 ? 76 : 96
+        Accessible.name: 'Громкость'
+        from: 0
+        to: Math.max(100, Number(bar.panel.volumeInt) || 0)
+        onToChanged: bar.syncSliders()
+        stepSize: 1
+        onPressedChanged: {
+            if (!pressed && bar.playing && !app.playerBusy) app.setVolume(value)
+        }
+    }
+    Readout {
+        Layout.preferredWidth: 36
+        Layout.rightMargin: 6
+        text: volumeSlider.pressed ? Math.round(volumeSlider.value) + '%' : (bar.panel.volumeText || '0%')
+    }
+    TransportButton {
+        objectName: 'video-tracks'
+        visible: bar.expanded
+        glyph: 'subtitles'
+        hint: 'Аудио и субтитры'
+        ink: bar.host && bar.host.tracksOpen ? T.accent : T.ink
+        onClicked: bar.host.tracksOpen = !bar.host.tracksOpen
+    }
+    TransportButton {
+        objectName: 'video-fullscreen'
+        visible: app.embeddedVideo
+        glyph: bar.expanded ? 'fullscreen_exit' : 'fullscreen'
+        hint: bar.expanded ? 'Выйти из полноэкранного режима (Esc)' : 'На весь экран (F)'
+        onClicked: bar.host.setCinema(!bar.expanded)
+    }
+}

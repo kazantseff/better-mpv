@@ -12,7 +12,9 @@ A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse m
 4. Double-click **setup.bat**. It creates a local `.venv` and installs the pinned Python dependencies. Choose **Y** for mpv integration or **N** for the standalone library. Run setup again after moving the checkout or updating the scripts.
 5. Open **start.bat**. Select **Папки библиотеки** and add your video folders. Choose **Фильмы** for movies, **Сериалы** for shows or **Аниме** for anime. Give each series its own subfolder.
 
-Start playback from the library or press **F9** in a separately launched mpv window after installing the integration. Close an older copy of the control panel before trying a new build.
+Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
+
+After installing the integration, **F9** can still connect to a separately launched mpv window. Selecting a video from the library closes that connected session and starts embedded playback. Close an older copy of BetterMPV before trying a new build.
 
 [Руководство по просмотру и настройкам](VIEWING.md) · [Contributing and bringing over existing changes](../CONTRIBUTING.md)
 

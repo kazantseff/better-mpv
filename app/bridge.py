@@ -1889,6 +1889,17 @@ class ControlBridge(PersonalBridge):
         if action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):
             self._schedule_library_reload(900 if action != "next_episode" else 500)
 
+    @Property(bool, notify=playerPanelChanged)
+    def embeddedVideo(self):
+        return bool(self._player_raw.get("embedded") and self._player_raw.get("path")
+                    and not self._player_raw.get("idle") and self._player_raw.get("running"))
+
+    @Slot(str)
+    def videoKey(self, key: str) -> None:
+        if self.embeddedVideo and key in {"F6", "F7", "F8", "ENTER", "ESC", "UP", "DOWN",
+                                          "LEFT", "RIGHT", "m", "j", "v", "a", "s", "[", "]"}:
+            self._command("keypress", {"key": key})
+
     @Slot()
     def togglePause(self) -> None:
         self._command("play_pause")
@@ -1968,7 +1979,7 @@ class ControlBridge(PersonalBridge):
 
     @Slot()
     def shutdown(self) -> None:
-        """Закрытие окна: отсоединяем IPC, но оставляем mpv играть."""
+        """Закрываем встроенный плеер. От внешнего mpv только отключаемся."""
         if self._closing:
             return
         self._closing = True
