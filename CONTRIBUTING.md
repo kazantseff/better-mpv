@@ -36,7 +36,7 @@ The comparison only shows differences. Exit code 1 means the files differ. Check
    git switch -c fix/subtitle-preview
    ```
 
-2. Edit the code and run **tools/check.bat**. It runs offline tests, a startup check and a Windows named-pipe test. Test real playback separately if your change affects mpv.
+2. Edit the code and run only the tests relevant to your change. For example, from `app/` run `..\.venv\Scripts\python.exe -m unittest discover -s tests -p test_library.py` for library changes. Reserve the full **tools/check.bat** suite for explicit requests. Test real playback separately if your change affects mpv.
 3. Check **Changes** in GitHub Desktop. Select just the files that belong to the change, commit, then **Publish branch** and **Create pull request**. The command-line equivalent for a change to the subtitle preview is below.
 
    ```powershell

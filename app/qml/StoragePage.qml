@@ -64,6 +64,12 @@ ListView {
             }
             Copy {
                 Layout.fillWidth: true
+                visible: removal.selection.kind === 'movie'
+                text: T.t('Фильм останется в библиотеке. Прогресс и история просмотра сохранятся.')
+                wrapMode: Text.Wrap
+            }
+            Copy {
+                Layout.fillWidth: true
                 text: T.t('Эти видео будут удалены навсегда, без корзины. Остальные файлы и папки останутся на диске.')
                 wrapMode: Text.Wrap; color: T.danger
             }

@@ -52,6 +52,14 @@ Item {
             text: card.topRightText
             ink: card.topRightInk
         }
+        Tag {
+            visible: !!card.show?.missing
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.margins: 10
+            width: Math.min(implicitWidth, parent.width - 20)
+            text: T.t('Нет на диске')
+        }
         ProgressLine {
             visible: card.pr !== null
             anchors.left: parent.left
