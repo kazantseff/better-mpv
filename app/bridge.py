@@ -179,7 +179,13 @@ class ControlBridge(PersonalBridge):
         self._episode_index: dict[str, dict[str, Any]] = {}
         self._player_raw: dict[str, Any] = default_state()
         self._player_view: dict[str, Any] = vm.build_player_view(self._player_raw, {}, self.tmdb)
+        self._rating_player_key = ""
         self._status: dict[str, Any] = {}
+        self._media_title_lock = threading.Lock()
+        self._media_title_apply_lock = threading.Lock()
+        self._media_title_seq = 0
+        self._media_title_sent: tuple[str, str] | None = None
+        self._media_title_pending: tuple[str, str] | None = None
 
         # Флаги
         self._loading = True
@@ -686,6 +692,7 @@ class ControlBridge(PersonalBridge):
                 self._qualities.clear()
             self._install_library(built)
             self._set_episode_index(*indices)
+            self._request_current_episode_ratings(self._player_raw)
             self._prefetch_metadata(built)
             # Во время сканирования могли записать новый прогресс или постер.
             if mtime != self._progress_mtime:
@@ -750,6 +757,7 @@ class ControlBridge(PersonalBridge):
 
     def _finish_synchronous_scan(self, built: dict[str, Any], initial: bool) -> None:
         self._build_episode_index(built)
+        self._request_current_episode_ratings(self._player_raw)
         self._prefetch_metadata(built)
         self._finish_library_reload(initial)
 
@@ -893,6 +901,166 @@ class ControlBridge(PersonalBridge):
             self._player_view = view
             self.playerChanged.emit()
             self._update_header()
+            self._sync_media_title()
+
+    def _desired_media_title(self) -> tuple[str, str]:
+        """Реальное название для mpv: «Сериал · S02E08 · Название серии»."""
+        path = self._playing_path()
+        if not path:
+            return "", ""
+        current = self._player_view.get("current") or {}
+        if not isinstance(current, dict) or not current.get("inLibrary"):
+            return "", ""
+        if not self._same_path(path, str(current.get("path") or "")):
+            return "", ""
+        show_title = str(current.get("showTitle") or "").strip()
+        if not show_title:
+            return "", ""
+        if current.get("kind") == "movie":
+            title = show_title
+            year = str(current.get("yearText") or "").strip()
+            if year and year not in title:
+                title = f"{title} ({year})"
+            return path, title
+        parts = [show_title]
+        label = str(current.get("label") or "").strip()
+        if label:
+            parts.append(label)
+        episode_title = str(current.get("episodeTitle") or "").strip()
+        if episode_title:
+            parts.append(episode_title)
+        return path, " · ".join(parts)
+
+    def _sync_media_title(self, force: bool = False) -> None:
+        if self._closing:
+            return
+        job = self._desired_media_title()
+        path, title = job
+        if not path or not title:
+            return
+        with self._media_title_lock:
+            if self._closing:
+                return
+            if not force and (job == self._media_title_sent or job == self._media_title_pending):
+                return
+            self._media_title_seq += 1
+            seq = self._media_title_seq
+            self._media_title_pending = job
+        threading.Thread(
+            target=self._apply_media_title, args=(job, seq), name="native-media-title", daemon=True,
+        ).start()
+
+    def _apply_media_title(self, job: tuple[str, str], seq: int) -> None:
+        path, title = job
+        ok = False
+        with self._media_title_apply_lock:
+            with self._media_title_lock:
+                if self._closing or seq != self._media_title_seq:
+                    return
+            try:
+                ok = self.player_manager.set_media_title(path, title)
+            except Exception:  # noqa: BLE001
+                ok = False
+            with self._media_title_lock:
+                if self._closing or seq != self._media_title_seq:
+                    return
+                if self._media_title_pending == job:
+                    self._media_title_pending = None
+                if ok:
+                    self._media_title_sent = job
+                else:
+                    try:
+                        self.logger.debug("media title was not applied for %s", os.path.basename(path))
+                    except Exception:  # noqa: BLE001
+                        pass
+
+    # ------------------------------------------------------------------
+    # Оценки эпизодов TMDB (фоновая загрузка по запросу)
+    # ------------------------------------------------------------------
+
+    def _show_seasons(self, raw: dict[str, Any]) -> list[int]:
+        seasons: list[int] = []
+        for ep in raw.get("episodes") or []:
+            if not isinstance(ep, dict):
+                continue
+            try:
+                season = int(ep.get("season") or 0)
+            except (TypeError, ValueError):
+                continue
+            if season not in seasons:
+                seasons.append(season)
+        if not seasons:
+            for info in raw.get("seasons") or []:
+                if not isinstance(info, dict):
+                    continue
+                try:
+                    season = int(info.get("season") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if season not in seasons:
+                    seasons.append(season)
+        return seasons
+
+    def _preferred_season(self, raw: dict[str, Any]) -> int | None:
+        target = None
+        progress = raw.get("progress") or {}
+        if isinstance(progress, dict) and progress.get("active_season") is not None:
+            target = progress.get("active_season")
+        current = self._player_view.get("current") or {}
+        if current and current.get("showId") == raw.get("id") and current.get("season") is not None:
+            target = current.get("season")
+        if target is None:
+            return None
+        try:
+            return int(target)
+        except (TypeError, ValueError):
+            return None
+
+    def _request_show_ratings(self, show_id: str, preferred_season: int | None = None) -> None:
+        if not self.features.get("online", True):
+            return
+        raw = self._built_by_id.get(show_id)
+        if not raw:
+            return
+        seasons = self._show_seasons(raw)
+        if preferred_season is not None:
+            try:
+                season = int(preferred_season)
+            except (TypeError, ValueError):
+                season = None
+            if season is not None and season in seasons:
+                seasons.remove(season)
+                seasons.insert(0, season)
+        if not seasons:
+            return
+        try:
+            self.tmdb.request_episode_ratings(raw, seasons)
+        except Exception:  # noqa: BLE001
+            self.logger.exception("episode ratings request failed")
+
+    def _request_current_episode_ratings(self, raw: dict[str, Any]) -> None:
+        if not self.features.get("online", True):
+            return
+        if not raw.get("running") or raw.get("idle"):
+            self._rating_player_key = ""
+            return
+        path = str(raw.get("path") or "")
+        key = normalize_key(path) if path else ""
+        if not key or key == self._rating_player_key:
+            return
+        hit = self._episode_index.get(key)
+        if not hit:
+            return
+        self._rating_player_key = key
+        show = hit.get("show")
+        ep = hit.get("episode") or {}
+        if not isinstance(show, dict) or not show:
+            return
+        try:
+            season = int(ep.get("season") or 0)
+            self.tmdb.request_episode_ratings(show, [season], priority=True)
+        except Exception:  # noqa: BLE001
+            self.logger.exception("episode rating request failed")
 
     # ------------------------------------------------------------------
     # Периодическая синхронизация
@@ -967,8 +1135,14 @@ class ControlBridge(PersonalBridge):
         self._player_view = vm.build_player_view(raw, self._episode_index, self.tmdb)
         self.playerChanged.emit()
         self._update_header()
+        self._request_current_episode_ratings(raw)
         new_playing_path = raw.get("path") if (raw.get("running") and not raw.get("idle")) else ""
-        if old_playing_path != new_playing_path or old_running != bool(raw.get("running")):
+        playing_changed = old_playing_path != new_playing_path or old_running != bool(raw.get("running"))
+        if playing_changed:
+            self._sync_media_title(force=True)
+        else:
+            self._sync_media_title()
+        if playing_changed:
             if not raw.get("running"):
                 self._pending_commands.clear()
             elif old_playing_path:
@@ -1037,7 +1211,14 @@ class ControlBridge(PersonalBridge):
             selected = self._selected_view
             if selected:
                 title = selected.get("displayTitle") or selected.get("folder") or "Сериал"
-                subtitle = f"{selected.get('kindLabel') or 'Сериал'} · {selected.get('folder') or ''}"
+                parts = [selected.get("kindLabel") or "Сериал"]
+                original = str(selected.get("originalTitle") or "").strip()
+                if original and original != title:
+                    parts.append(original)
+                year = str(selected.get("yearText") or "").strip()
+                if year:
+                    parts.append(year)
+                subtitle = " · ".join(p for p in parts if p)
             else:
                 title = "Сериал"
                 subtitle = ""
@@ -1046,7 +1227,11 @@ class ControlBridge(PersonalBridge):
             p = self._player_view
             current = p.get("current")
             if p.get("playerState") == "playing" and current:
-                subtitle = f"{current.get('showTitle') or ''} · {current.get('filename') or ''}".strip(" ·")
+                show = str(current.get("showTitle") or "").strip()
+                sub = str(current.get("subtitle") or "").strip()
+                if not sub:
+                    sub = str(current.get("filename") or "").strip()
+                subtitle = f"{show} · {sub}".strip(" ·") if sub and sub != show else show
             elif p.get("running"):
                 subtitle = "mpv запущен, файл не открыт"
             else:
@@ -1133,6 +1318,9 @@ class ControlBridge(PersonalBridge):
         self.selectedShowChanged.emit()
         self._set_page_internal("show")
         self._update_header()
+        raw = self._built_by_id.get(show_id)
+        if raw:
+            self._request_show_ratings(show_id, self._preferred_season(raw))
 
     @Slot()
     def openCurrentShow(self) -> None:
@@ -1146,6 +1334,26 @@ class ControlBridge(PersonalBridge):
         self.selectedShowChanged.emit()
         self._set_page_internal("show")
         self._update_header()
+        raw = self._built_by_id.get(show_id)
+        if raw:
+            self._request_show_ratings(show_id, self._preferred_season(raw))
+
+    @Slot(int)
+    def requestSeasonRatings(self, season: int) -> None:
+        """Приоритетно запросить оценки выбранного сезона на странице сериала."""
+        if not self.features.get("online", True):
+            return
+        raw = self._built_by_id.get(self._selected_id)
+        if not raw:
+            return
+        try:
+            season_number = int(season)
+        except (TypeError, ValueError):
+            return
+        try:
+            self.tmdb.request_episode_ratings(raw, [season_number], priority=True)
+        except Exception:  # noqa: BLE001
+            self.logger.exception("episode ratings request failed")
 
     @Slot()
     def goBack(self) -> None:
@@ -1451,6 +1659,7 @@ class ControlBridge(PersonalBridge):
         self._player_busy_text = ""
         self._emit_busy()
         self._sync_player()
+        self._sync_media_title(force=True)
         if not ok:
             self.toast.emit(message or "Не удалось открыть видео", "error")
         self._schedule_library_reload(650)
@@ -1693,12 +1902,32 @@ class ControlBridge(PersonalBridge):
         self._command("next_episode")
         self._schedule_library_reload(700)
 
+    @staticmethod
+    def _same_path(first: str, second: str) -> bool:
+        first = str(first or "")
+        second = str(second or "")
+        if not first or not second:
+            return first == second
+        return os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(second))
+
+    def _playing_path(self) -> str:
+        raw = self._player_raw
+        if not raw.get("running") or raw.get("idle"):
+            return ""
+        path = raw.get("path")
+        if not isinstance(path, str) or not path or "://" in path:
+            return ""
+        return path
+
     @Slot()
     def shutdown(self) -> None:
         """Закрытие окна: отсоединяем IPC, но оставляем mpv играть."""
         if self._closing:
             return
         self._closing = True
+        with self._media_title_lock:
+            self._media_title_seq += 1
+            self._media_title_pending = None
         try:
             self.journal.flush()
         except Exception:

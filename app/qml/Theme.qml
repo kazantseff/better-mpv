@@ -45,5 +45,8 @@ QtObject {
     readonly property int radiusXl: Style.radiusXl
     readonly property color transparent: Style.transparent
     readonly property int speed: Style.speed
+    readonly property int speedSlow: Style.speedSlow
+    readonly property color gold: app.themeId === 'dark' ? '#ffd488' : '#825109'
+    function plural(n, one, few, many) { return Style.plural(n, one, few, many) }
     function time(seconds) { return Style.time(seconds) }
 }

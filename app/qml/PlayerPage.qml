@@ -186,7 +186,7 @@ ColumnLayout {
                     Layout.preferredWidth: Window.height < 760 ? 196 : 250
                     Layout.preferredHeight: Window.height < 760 ? 102 : 128
                     Layout.alignment: Qt.AlignVCenter
-                    path: page.cur ? String(page.cur.backdropUrl || page.cur.posterUrl || '') : ''
+                    path: page.cur ? String(page.cur.stillUrl || page.cur.backdropUrl || page.cur.posterUrl || '') : ''
                     title: page.cur ? String(page.cur.showTitle || page.cur.filename || '') : ''
                     imageRadius: 10
                 }
@@ -221,7 +221,11 @@ ColumnLayout {
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: page.cur ? [page.cur.label, page.cur.filename || page.cur.path].filter(Boolean).join(' · ') : ''
+                        text: page.cur ? (page.cur.subtitle || page.cur.filename || '') : ''
+                        HoverHandler { id: episodeHover }
+                        ToolTip.visible: truncated && episodeHover.hovered
+                        ToolTip.text: text
+                        ToolTip.delay: 450
                         color: T.muted
                         font.family: T.family
                         font.pixelSize: 16
@@ -230,6 +234,15 @@ ColumnLayout {
                     }
                 }
 
+                Tag {
+                    visible: !!(page.cur && page.cur.hasRating)
+                    glyph: 'star'
+                    ink: T.gold
+                    text: page.cur ? String(page.cur.ratingText || '') : ''
+                    ToolTip.visible: ratingHover.hovered
+                    ToolTip.text: page.cur ? [page.cur.ratingSource, page.cur.ratingVotes || ''].filter(Boolean).join(' · ') : ''
+                    HoverHandler { id: ratingHover }
+                }
                 UiButton {
                     visible: !!(page.cur && page.cur.showId)
                     Layout.alignment: Qt.AlignTop

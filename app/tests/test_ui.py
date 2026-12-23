@@ -44,6 +44,7 @@ class WindowTests(unittest.TestCase):
         self.addCleanup(qInstallMessageHandler, previous)
         self.app = app = ControlBridge(tmp.name, tmp.name, logger=logging.getLogger("test"))
         app.tmdb._token = lambda: ""
+        app.tmdb._omdb_key = lambda: ""
         app.player_manager.try_reconnect = lambda: False
         folder = Path(tmp.name) / "Series"
         app.settings["library_roots"] = [str(folder)]
@@ -658,3 +659,74 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(calls, [True, True])
         self.assertFalse(self.app.rescanBusy or self.app.refreshBusy)
         self.assertEqual(self.app.libraryCard(0)["folder"], "Sample 13")
+
+    def test_real_titles_in_show_player_and_mpv(self):
+        app = self.app
+        show_id = app.latestCard["id"]
+        raw_show = app._built_by_id[show_id]
+        key = app.tmdb.cache_key(raw_show)
+        now = int(time.time())
+        app.tmdb._meta["shows"][key] = {
+            "title": "Настоящее шоу", "original_title": "Real Show", "year": 2024,
+            "updated": now, "tmdb_id": 99,
+        }
+        app.tmdb._meta.setdefault("episode_ratings", {})[key] = {
+            "tmdb_id": 99,
+            "seasons": {
+                "1": {"updated": now, "source": "omdb", "stills_checked": True, "titles_checked": True,
+                      "episodes": {"1": {"rating": 9.1, "votes": 5, "source": "IMDb",
+                                          "title": "Настоящая серия"}}},
+                "2": {"updated": now, "source": "omdb", "stills_checked": True, "titles_checked": True,
+                      "episodes": {"1": {"title": "Вторая серия"}}},
+            },
+        }
+        app._rebuild_views_only()
+        app._refresh_player_view()
+        captured = []
+        app.player_manager.set_media_title = lambda path, title: captured.append((path, title)) or True
+        app._sync_media_title(force=True)
+        self.wait_for(lambda: bool(captured))
+        self.assertEqual(captured[-1][0].replace("\\", "/").lower(),
+                         self.raw["path"].replace("\\", "/").lower())
+        self.assertEqual(captured[-1][1], "Настоящее шоу · S01E01 · Настоящая серия")
+        self.assertEqual(app.playerPanel["nextLabel"], "S02E01 · Вторая серия")
+        app.openShow(show_id)
+        QTest.qWait(50)
+        self.find("text", "Настоящая серия")
+        self.assertEqual(app.headerTitle, "Настоящее шоу")
+        self.assertIn("Real Show", app.headerSubtitle)
+        self.assertIn("2024", app.headerSubtitle)
+        self.assertNotIn("Sample 00", app.headerSubtitle)
+        app.navigate("player")
+        QTest.qWait(50)
+        self.assertEqual(app.headerSubtitle, "Настоящее шоу · S01E01 · Настоящая серия")
+        self.find("text", "S01E01 · Настоящая серия")
+        self.find("hint", "Следующая серия · S02E01 · Вторая серия")
+
+    def test_episode_ratings_in_show_and_player(self):
+        app = self.app
+        show_id = app.latestCard["id"]
+        app.openShow(show_id)
+        QTest.qWait(40)
+        raw = app._built_by_id[show_id]
+        key = app.tmdb.cache_key(raw)
+        app.tmdb._meta.setdefault("episode_ratings", {})[key] = {
+            "tmdb_id": 123,
+            "seasons": {"1": {"updated": int(time.time()),
+                              "episodes": {"1": {"rating": 8.7, "votes": 321}}}},
+        }
+        app._rebuild_views_only()
+        QTest.qWait(60)
+        episode = app.selectedEpisode(0, 0)
+        self.assertTrue(episode["hasRating"])
+        self.assertEqual(episode["ratingText"], "8.7")
+        self.assertEqual(episode["ratingVotes"], 321)
+        self.find("text", "8.7")
+
+        app._refresh_player_view()
+        QTest.qWait(50)
+        self.assertTrue(app._player_view["current"]["hasRating"])
+        self.assertEqual(app._player_view["current"]["ratingText"], "8.7")
+        app.navigate("player")
+        QTest.qWait(60)
+        self.find("text", "8.7")

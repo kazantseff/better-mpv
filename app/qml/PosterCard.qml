@@ -17,7 +17,7 @@ Item {
 
     function secondLine() {
         if (!show) return ''
-        if (app.page === 'recent') return show.addedText + '   ·   ' + (show.newestLabel || show.kindLabel)
+        if (app.page === 'recent') return show.addedText + '   ·   ' + ([show.newestLabel, show.newestTitle].filter(Boolean).join(' · ') || show.kindLabel)
         if (pr) return String(pr.cardStatus || '')
         var parts = []
         if (show.hasYear) parts.push(String(show.yearText || ''))

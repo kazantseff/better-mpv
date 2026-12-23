@@ -295,6 +295,49 @@ def build_progress_model(show: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _episode_title(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
+    """Название эпизода из кэша метаданных (TMDB/OMDb), если оно уже загружено."""
+    if tmdb is None or not isinstance(show, dict) or not show:
+        return ""
+    try:
+        return str(tmdb.episode_title(show, season, episode) or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _episode_still_url(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
+    """Ссылка на скачанную миниатюру эпизода (кадр TMDB), если она есть."""
+    if tmdb is None or not isinstance(show, dict) or not show:
+        return ""
+    try:
+        path = tmdb.still_file(show, season, episode)
+    except Exception:  # noqa: BLE001
+        path = None
+    return local_file_url(path) if path is not None else ""
+
+
+def _episode_rating_fields(tmdb: Any, show: Any, season: Any, episode: Any) -> dict[str, Any]:
+    """Оценка эпизода из кэша TMDB (без сетевых запросов)."""
+    info = None
+    if tmdb is not None and isinstance(show, dict) and show:
+        try:
+            info = tmdb.episode_rating(show, season, episode)
+        except Exception:  # noqa: BLE001
+            info = None
+    if not isinstance(info, dict):
+        return {"hasRating": False, "rating": 0.0, "ratingText": "", "ratingVotes": 0, "ratingSource": ""}
+    rating = info.get("rating")
+    if isinstance(rating, bool) or not isinstance(rating, (int, float)) or not (0 < float(rating) <= 10):
+        return {"hasRating": False, "rating": 0.0, "ratingText": "", "ratingVotes": 0, "ratingSource": ""}
+    votes = max(0, int(info.get("votes") or 0))
+    source = str(info.get("source") or "TMDB").strip() or "TMDB"
+    value = round(float(rating), 1)
+    return {
+        "hasRating": True, "rating": value, "ratingText": f"{value:.1f}",
+        "ratingVotes": votes, "ratingSource": source,
+    }
+
+
 def build_episode_view(ep: dict[str, Any], index: int) -> dict[str, Any]:
     pr = ep.get("progress")
     number = int(ep.get("episode") or 0) or (index + 1)
@@ -350,6 +393,13 @@ def build_episode_view(ep: dict[str, Any], index: int) -> dict[str, Any]:
         "progressPercent": progress_percent,
         "progressText": progress_text,
         "green": finished,
+        "hasRating": False,
+        "rating": 0.0,
+        "ratingText": "",
+        "ratingVotes": 0,
+        "ratingSource": "",
+        "stillUrl": "",
+        "episodeTitle": "",
     }
 
 
@@ -387,9 +437,15 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
     backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""
 
     # Серии по сезонам
+    is_movie = show.get("kind") == "movie"
     episode_views: list[dict[str, Any]] = []
     for idx, ep in enumerate(show.get("episodes") or []):
-        episode_views.append(build_episode_view(ep, idx))
+        view = build_episode_view(ep, idx)
+        view.update(_episode_rating_fields(tmdb, show, view["season"], view["episode"]))
+        view["stillUrl"] = _episode_still_url(tmdb, show, view["season"], view["episode"])
+        if not is_movie:
+            view["episodeTitle"] = _episode_title(tmdb, show, view["season"], view["episode"])
+        episode_views.append(view)
 
     seasons: list[dict[str, Any]] = []
     for season_info in show.get("seasons") or []:
@@ -433,6 +489,8 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
                             caption="Просмотрено" if progress["finished"] else progress["caption"],
                             statusLine="Просмотрено" if progress["finished"] else progress["statusLine"])
     newest = max(reversed(show.get("episodes") or []), key=lambda e: e.get("added", 0), default={})
+    newest_view = next((ep for ep in episode_views if newest and ep["path"] == newest.get("path")), None)
+    newest_title = str((newest_view or {}).get("episodeTitle") or "")
     if movie:
         restart_label = progress["restartLabel"] if progress else ""
     episode_count = int(show.get("episode_count") or len(episode_views))
@@ -468,6 +526,7 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "episodeCount": episode_count,
         "added": show.get("added", 0),
         "newestLabel": newest.get("label", ""),
+        "newestTitle": newest_title,
         "addedText": time.strftime("%d.%m.%Y", time.localtime(show["added"])) if show.get("added") else "",
         "episodeCountText": "Фильм" if movie else f"{episode_count} {plural(episode_count, 'серия', 'серии', 'серий')}",
         "seasonCount": season_count,
@@ -601,28 +660,71 @@ def build_player_view(raw: dict[str, Any], episode_index: dict[str, dict[str, An
         "hue": hue_for(path),
         "initials": "",
         "next": None,
+        "hasRating": False,
+        "rating": 0.0,
+        "ratingText": "",
+        "ratingVotes": 0,
+        "ratingSource": "",
+        "stillUrl": "",
+        "episodeTitle": "",
+        "originalTitle": "",
+        "yearText": "",
+        "hasYear": False,
+        "metaAvailable": False,
+        "subtitle": "",
     }
     if hit:
         show = hit["show"]
         ep = hit["episode"]
         next_ep = hit.get("next")
         entry = tmdb.cached(show) if tmdb is not None else None
-        title = (entry or {}).get("title") or show["folder"]
+        meta = entry or {}
+        kind = show.get("kind") or "series"
+        kind_label = {"movie": "Фильм", "anime": "Аниме"}.get(kind, "Сериал")
+        movie = kind == "movie"
+        title = str(meta.get("title") or show["folder"])
+        original_title = str(meta.get("original_title") or "") if entry else ""
+        raw_year = meta.get("year") if entry else None
+        year_text = ""
+        if isinstance(raw_year, (int, float)) and not isinstance(raw_year, bool) and raw_year:
+            year_text = str(int(raw_year))
+        elif isinstance(raw_year, str) and raw_year.strip().isdigit():
+            year_text = raw_year.strip()
+        filename = str(raw.get("filename") or file_basename(path))
+        episode_title = "" if movie else _episode_title(tmdb, show, ep.get("season"), ep.get("episode"))
+        if movie:
+            if entry:
+                subtitle = f"{kind_label} · {year_text}" if year_text else kind_label
+            else:
+                subtitle = f"{kind_label} · {filename}" if filename else kind_label
+        else:
+            parts = [str(ep.get("label") or "")]
+            if episode_title:
+                parts.append(episode_title)
+            elif filename:
+                parts.append(filename)
+            subtitle = " · ".join(p for p in parts if p)
         poster_url = local_file_url(tmdb.poster_file(show)) if tmdb is not None else ""
         backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""
         next_info = None
+        next_full = ""
         if next_ep:
+            next_title = _episode_title(tmdb, show, next_ep.get("season"), next_ep.get("episode"))
+            next_code = str(next_ep.get("label") or "")
+            next_full = (f"{next_code} · {next_title}" if next_title and next_code
+                         else (next_title or next_code))
             next_info = {
                 "path": next_ep["path"],
-                "label": next_ep["label"],
+                "label": next_code,
+                "title": next_title,
                 "filename": next_ep["filename"],
             }
         current.update({
             "showId": show["id"],
             "showTitle": title,
             "folder": show["folder"],
-            "kind": show.get("kind") or "series",
-            "kindLabel": {"movie": "Фильм", "anime": "Аниме"}.get(show.get("kind"), "Сериал"),
+            "kind": kind,
+            "kindLabel": kind_label,
             "label": ep["label"],
             "season": int(ep.get("season") or 0),
             "episodeNumber": int(ep.get("episode") or 0),
@@ -632,23 +734,39 @@ def build_player_view(raw: dict[str, Any], episode_index: dict[str, dict[str, An
             "hue": hue_for(show["id"]),
             "initials": initials(title),
             "next": next_info,
+            "episodeTitle": episode_title,
+            "originalTitle": original_title,
+            "yearText": year_text,
+            "hasYear": bool(year_text),
+            "metaAvailable": bool(entry),
+            "subtitle": subtitle,
         })
+        current.update(_episode_rating_fields(
+            tmdb, show, int(ep.get("season") or 0), int(ep.get("episode") or 0),
+        ))
+        current["stillUrl"] = _episode_still_url(
+            tmdb, show, int(ep.get("season") or 0), int(ep.get("episode") or 0),
+        )
         player["nextAvailable"] = bool(next_info)
-        player["nextLabel"] = next_info["label"] if next_info else ""
+        player["nextLabel"] = next_full if next_info else ""
         player["nextPath"] = next_info["path"] if next_info else ""
     elif not is_url(path):
         info = parse_episode_info(path)
         title = info.get("title") or file_basename(info.get("show_dir") or "")
+        label = episode_label(info, path)
+        filename = str(raw.get("filename") or file_basename(path))
         current.update({
             "showTitle": title,
-            "label": episode_label(info, path),
+            "label": label,
             "season": int(info.get("season") or 0),
             "episodeNumber": int(info.get("episode") or 0),
             "initials": initials(title),
+            "subtitle": " · ".join(p for p in (label, filename) if p),
         })
     else:
         title = raw.get("media_title") or path
-        current.update({"showTitle": title, "initials": initials(title)})
+        subtitle = str(raw.get("filename") or current["filename"] or path)
+        current.update({"showTitle": title, "initials": initials(title), "subtitle": subtitle})
 
     player["current"] = current
     return player

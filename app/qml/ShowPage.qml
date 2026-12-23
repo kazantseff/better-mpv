@@ -137,7 +137,10 @@ ListView {
                     readonly property var modelData: page.seasons[index] || ({})
                     text: (modelData.label || '') + '  ' + (modelData.progressText || '')
                     checked: Number(page.season) === Number(modelData.season)
-                    onClicked: page.season = modelData.season
+                    onClicked: {
+                        page.season = modelData.season
+                        app.requestSeasonRatings(Number(page.season))
+                    }
                 }
             }
         }

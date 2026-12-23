@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 Rectangle {
@@ -9,6 +10,14 @@ Rectangle {
     property bool paused: false
 
     function pathKey(value) { return String(value || '').replace(/\\/g, '/').toLowerCase() }
+    function ratingHint() {
+        if (!root.ep || !root.ep.hasRating) return ''
+        let votes = Number(root.ep.ratingVotes) || 0
+        let suffix = votes > 0 ? ' · ' + votes + ' ' + T.plural(votes, 'голос', 'голоса', 'голосов') : ''
+        let source = String(root.ep.ratingSource || 'TMDB')
+        let label = source === 'IMDb' ? 'Рейтинг IMDb (OMDb)' : 'Рейтинг ' + source
+        return label + ' · ' + String(root.ep.ratingText || '') + suffix
+    }
     readonly property bool isCurrent: currentPath.length > 0 && pathKey(ep.path) === pathKey(currentPath)
     readonly property bool partial: !!ep.partial && !isCurrent
     readonly property bool finished: !!ep.finished && !isCurrent
@@ -25,13 +34,53 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 20
+        anchors.leftMargin: 16
         anchors.rightMargin: 12
         spacing: 14
 
+        Rectangle {
+            id: thumb
+            Layout.preferredWidth: 96
+            Layout.preferredHeight: 54
+            Layout.alignment: Qt.AlignVCenter
+            radius: T.radius
+            color: T.panelAlt
+            clip: true
+
+            Image {
+                id: still
+                anchors.fill: parent
+                source: root.ep && root.ep.stillUrl ? String(root.ep.stillUrl) : ''
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: true
+                smooth: true
+                sourceSize.width: 192
+                sourceSize.height: 108
+                visible: status === Image.Ready
+                opacity: status === Image.Ready ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: T.speedSlow } }
+            }
+            UiIcon {
+                visible: still.status !== Image.Ready
+                anchors.centerIn: parent
+                glyph: 'play_circle'
+                size: 24
+                color: T.faint
+            }
+            Rectangle {
+                visible: root.isCurrent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 3
+                color: T.accent
+            }
+        }
+
         Text {
             textFormat: Text.PlainText
-            Layout.preferredWidth: 68
+            Layout.preferredWidth: 64
             Layout.alignment: Qt.AlignVCenter
             text: root.ep.label || ''
             elide: Text.ElideRight
@@ -44,17 +93,25 @@ Rectangle {
 
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
             spacing: 2
 
             Text {
+                id: titleText
+                readonly property bool hasTitle: !!(root.ep && root.ep.episodeTitle)
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                text: root.ep.filename || ''
-                color: T.ink2
+                text: titleText.hasTitle ? String(root.ep.episodeTitle) : String(root.ep && root.ep.filename || '')
+                color: titleText.hasTitle ? T.ink : T.ink2
                 font.family: T.family
-                font.pixelSize: 14
-                elide: Text.ElideMiddle
+                font.pixelSize: titleText.hasTitle ? 15 : 14
+                font.weight: titleText.hasTitle ? Font.DemiBold : Font.Normal
+                elide: titleText.hasTitle ? Text.ElideRight : Text.ElideMiddle
                 maximumLineCount: 1
+                HoverHandler { id: titleHover }
+                ToolTip.visible: titleHover.hovered && titleText.hasTitle
+                ToolTip.delay: 600
+                ToolTip.text: [root.ep.label, root.ep.episodeTitle, root.ep.filename].filter(Boolean).join(' · ')
             }
             Text {
                 textFormat: Text.PlainText
@@ -73,9 +130,25 @@ Rectangle {
             visible: app.features.marks
             showKey: root.showId
             path: root.ep.path || ''
-            title: root.ep.label || ''
+            title: root.ep.episodeTitle ? [root.ep.label, root.ep.episodeTitle].filter(Boolean).join(' · ') : (root.ep.label || '')
             done: !!root.ep.finished
         }
+        Tag {
+            id: ratingTag
+            visible: !!(root.ep && root.ep.hasRating)
+            Layout.alignment: Qt.AlignVCenter
+            glyph: 'star'
+            text: root.ep ? String(root.ep.ratingText || '') : ''
+            ink: T.gold
+            Accessible.name: visible
+                ? ((root.ep.ratingSource === 'IMDb' ? 'Рейтинг IMDb ' : 'Рейтинг TMDB ') + text)
+                : ''
+            HoverHandler { id: ratingHover }
+            ToolTip.visible: ratingHover.hovered && visible
+            ToolTip.delay: 450
+            ToolTip.text: root.ratingHint()
+        }
+
         Tag {
             Layout.alignment: Qt.AlignVCenter
             text: root.stateText

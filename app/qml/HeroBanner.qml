@@ -23,7 +23,7 @@ Rectangle {
     function kickerText() {
         if (!show || !show.id) return ''
         if (preview && app.page === 'recent')
-            return [show.addedText, show.newestLabel || show.kindLabel].filter(Boolean).join(' · ')
+            return [show.addedText, [show.newestLabel, show.newestTitle].filter(Boolean).join(' · ') || show.kindLabel].filter(Boolean).join(' · ')
         if (preview) return [show.kindLabel, pr && pr.cardStatus].filter(Boolean).join(' · ')
         if (show.kind === 'movie') return 'Фильм'
         if (detail) return show.seasonCountText + ' · ' + show.episodeCountText

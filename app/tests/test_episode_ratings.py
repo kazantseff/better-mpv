@@ -1,0 +1,514 @@
+"""Оценки эпизодов: OMDb (IMDb) с резервным TMDB, кэш, ошибки и поля для QML."""
+import json
+import pathlib
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
+
+import viewmodel as vm
+from media import normalize_key
+from player import default_state
+from tmdb import CACHE_TTL, MetadataService, ProviderError, read_env_value, read_omdb_key
+
+
+def omdb_queries(calls):
+    return [parse_qs(urlparse(u).query) for u in calls if "omdbapi.com" in u]
+
+
+class EpisodeRatingsMetadataTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.settings = {"control_dir": str(self.root / "control_center")}
+        self.meta = MetadataService(self.settings)
+        self.meta._token = lambda: "test-token"
+        self.meta._omdb_key = lambda: "test-omdb-key"
+        self.show = {
+            "folder": "SIGNAL",
+            "episodes": [{"season": 2, "episode": n} for n in range(1, 5)],
+        }
+        self.meta._meta["shows"]["signal"] = {
+            "tmdb_id": 990091, "title": "Девятый сигнал", "original_title": "Signal Nine",
+            "updated": int(time.time()),
+        }
+
+    def wait_idle(self, timeout=3.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self.meta.is_fetching():
+                return
+            time.sleep(0.01)
+        self.fail("ratings worker did not finish")
+
+    @staticmethod
+    def omdb_season(*episodes):
+        return {"Response": "True", "Episodes": list(episodes)}
+
+    def test_prefers_omdb_and_fills_unrated_from_tmdb(self):
+        calls = []
+
+        def fake_http(url, headers=None, timeout=8.0):
+            calls.append(url)
+            if "omdbapi.com" in url:
+                query = parse_qs(urlparse(url).query)
+                self.assertEqual(query.get("apikey"), ["test-omdb-key"])
+                self.assertEqual(query.get("i"), ["tt0000919"])
+                self.assertEqual(query.get("Season"), ["2"])
+                return self.omdb_season(
+                    {"Episode": "1", "Title": "Green Beacon", "imdbRating": "8.6", "imdbID": "tt1"},
+                    {"Episode": "2", "Title": "Second Signal", "imdbRating": "N/A", "imdbID": "tt2"},
+                    {"Episode": "4", "Title": "Garden of Bones", "imdbRating": "9.3"},
+                    "garbage",
+                )
+            if url.endswith("/external_ids"):
+                self.assertEqual(headers["Authorization"], "Bearer test-token")
+                return {"imdb_id": "tt0000919"}
+            if "/season/2" in url:
+                return {"episodes": [
+                    {"episode_number": 2, "name": "Второй сигнал", "vote_average": 8.04, "vote_count": 11},
+                    {"episode_number": 3, "name": "Возвращение на базу", "vote_average": 8.24, "vote_count": 22},
+                    {"episode_number": 4, "name": "Тихая долина"},
+                    {"episode_number": 5, "name": "Старая обсерватория"},
+                ]}
+            self.fail("unexpected request to " + urlparse(url).netloc)
+
+        with patch("tmdb.http_json", side_effect=fake_http):
+            self.assertTrue(self.meta.request_episode_ratings(self.show, [2]))
+            self.wait_idle()
+
+        self.assertEqual(self.meta.episode_rating(self.show, 2, 1), {"rating": 8.6, "votes": 0, "source": "IMDb"})
+        self.assertEqual(self.meta.episode_rating(self.show, 2, 2), {"rating": 8.0, "votes": 11, "source": "TMDB"})
+        self.assertEqual(self.meta.episode_rating(self.show, 2, 3), {"rating": 8.2, "votes": 22, "source": "TMDB"})
+        self.assertEqual(self.meta.episode_rating(self.show, 2, 4), {"rating": 9.3, "votes": 0, "source": "IMDb"})
+        self.assertIsNone(self.meta.episode_rating(self.show, 2, 5))
+        # Названия: русская локализация TMDB важнее английского Title из OMDb.
+        self.assertEqual(self.meta.episode_title(self.show, 2, 1), "Green Beacon")
+        self.assertEqual(self.meta.episode_title(self.show, 2, 2), "Второй сигнал")
+        self.assertEqual(self.meta.episode_title(self.show, 2, 3), "Возвращение на базу")
+        self.assertEqual(self.meta.episode_title(self.show, 2, 4), "Тихая долина")
+        self.assertEqual(self.meta.episode_title(self.show, 2, 5), "Старая обсерватория")
+        self.assertEqual(self.meta.episode_title(self.show, 2, 9), "")
+        self.assertEqual(sum("omdbapi.com" in u for u in calls), 1)
+        self.assertEqual(sum("/season/" in u for u in calls), 1)
+        self.assertEqual(sum(u.endswith("/external_ids") for u in calls), 1)
+
+        data = json.loads(Path(self.meta.meta_path).read_text(encoding="utf-8"))
+        signal = data["episode_ratings"]["signal"]
+        self.assertEqual(signal["imdb_id"], "tt0000919")
+        self.assertEqual(signal["seasons"]["2"]["source"], "omdb")
+        self.assertTrue(signal["seasons"]["2"]["titles_checked"])
+        reloaded = MetadataService(self.settings)
+        self.assertEqual(reloaded.episode_rating(self.show, 2, 1)["source"], "IMDb")
+        self.assertEqual(reloaded.episode_rating(self.show, 2, 2)["source"], "TMDB")
+        self.assertEqual(reloaded.episode_title(self.show, 2, 1), "Green Beacon")
+        self.assertEqual(reloaded.episode_title(self.show, 2, 3), "Возвращение на базу")
+
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(self.show, [2]))
+            http.assert_not_called()
+
+    def test_imdb_id_resolved_via_title_search_and_cached(self):
+        show = {
+            "folder": "SIGNAL",
+            "episodes": [{"season": 2, "episode": 1}, {"season": 3, "episode": 1}],
+        }
+        calls = []
+
+        def fake_http(url, headers=None, timeout=8.0):
+            calls.append(url)
+            if url.endswith("/external_ids"):
+                raise ProviderError("HTTP 500")
+            if "omdbapi.com" in url:
+                query = parse_qs(urlparse(url).query)
+                if query.get("t"):
+                    self.assertEqual(query.get("t"), ["Signal Nine"])
+                    return {"Response": "True", "imdbID": "tt0000919"}
+                if query.get("Season") == ["2"]:
+                    return self.omdb_season({"Episode": "1", "imdbRating": "8.6"})
+                if query.get("Season") == ["3"]:
+                    return self.omdb_season({"Episode": "1", "imdbRating": "9.0"})
+            if "/season/" in url:
+                return {"episodes": [{"episode_number": 1, "still_path": None}]}
+            self.fail("unexpected request to " + urlparse(url).netloc)
+
+        with patch("tmdb.http_json", side_effect=fake_http):
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+            self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 8.6, "votes": 0, "source": "IMDb"})
+            self.assertTrue(self.meta.request_episode_ratings(show, [3]))
+            self.wait_idle()
+        self.assertEqual(self.meta.episode_rating(show, 3, 1), {"rating": 9.0, "votes": 0, "source": "IMDb"})
+        self.assertEqual(sum(u.endswith("/external_ids") for u in calls), 1)
+        self.assertEqual(sum(1 for q in omdb_queries(calls) if q.get("t")), 1)
+        self.assertEqual(sum(1 for q in omdb_queries(calls) if q.get("i") == ["tt0000919"]), 2)
+
+    def test_omdb_failure_uses_tmdb_then_retries_omdb(self):
+        calls = []
+        working = [False]
+
+        def fake_http(url, headers=None, timeout=8.0):
+            calls.append(url)
+            if url.endswith("/external_ids"):
+                return {"imdb_id": "tt0000919"}
+            if "omdbapi.com" in url:
+                if not working[0]:
+                    return {"Response": "False", "Error": "Request limit reached!"}
+                return self.omdb_season({"Episode": "1", "imdbRating": "9.9"})
+            if "/season/2" in url:
+                return {"episodes": [{"episode_number": 1, "vote_average": 8.1, "vote_count": 5}]}
+            self.fail("unexpected request to " + urlparse(url).netloc)
+
+        show = {"folder": "SIGNAL", "episodes": [{"season": 2, "episode": 1}]}
+        with patch("tmdb.http_json", side_effect=fake_http):
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+        self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 8.1, "votes": 5, "source": "TMDB"})
+        season = self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]
+        self.assertEqual(season["source"], "tmdb")
+        self.assertGreater(season["retry_at"], time.time())
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(show, [2]))
+            http.assert_not_called()
+
+        self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]["retry_at"] = 0
+        working[0] = True
+        with patch("tmdb.http_json", side_effect=fake_http):
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+        self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 9.9, "votes": 0, "source": "IMDb"})
+        self.assertEqual(self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]["source"], "omdb")
+        self.assertEqual(sum("omdbapi.com" in u for u in calls), 2)
+
+    def test_stale_keeps_old_rating_and_total_failure_backs_off(self):
+        old = int(time.time()) - CACHE_TTL - 10
+        self.meta._meta["episode_ratings"]["signal"] = {
+            "tmdb_id": 990091, "imdb_id": "tt0000919",
+            "seasons": {"2": {"updated": old, "source": "omdb",
+                              "episodes": {"1": {"rating": 8.0, "votes": 10, "source": "TMDB"}}}},
+        }
+        show = {"folder": "SIGNAL", "episodes": [{"season": 2, "episode": 1}]}
+        calls = []
+
+        def failing(url, headers=None, timeout=8.0):
+            calls.append(url)
+            raise ProviderError("HTTP 503")
+
+        with patch("tmdb.http_json", side_effect=failing):
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+        self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 8.0, "votes": 10, "source": "TMDB"})
+        self.assertIn(("signal", 2), self.meta._rating_failed)
+        self.assertIsNone(self.meta._revisions.get("signal"))
+        count = len(calls)
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(show, [2]))
+            http.assert_not_called()
+
+        self.meta._rating_failed.clear()
+        self.meta.last_error = None
+        ok_payload = self.omdb_season({"Episode": "1", "imdbRating": "9.1"})
+        with patch("tmdb.http_json", return_value=ok_payload):
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+        self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 9.1, "votes": 0, "source": "IMDb"})
+        self.assertEqual(count, len(calls))
+
+    def test_pending_season_waits_for_show_tmdb_id(self):
+        show = {"folder": "New Show", "episodes": [{"season": 1, "episode": 1}]}
+        calls = []
+
+        def fake_http(url, headers=None, timeout=8.0):
+            calls.append(url)
+            if url.endswith("/external_ids"):
+                return {"imdb_id": "tt55"}
+            if "omdbapi.com" in url:
+                return self.omdb_season({"Episode": "1", "imdbRating": "7.8"})
+            if "/season/" in url:
+                return {"episodes": [{"episode_number": 1, "still_path": None}]}
+            self.fail("unexpected request to " + urlparse(url).netloc)
+
+        with patch("tmdb.http_json", side_effect=fake_http) as http:
+            self.assertFalse(self.meta.request_episode_ratings(show, [1]))
+            http.assert_not_called()
+            with patch.object(self.meta, "_fetch_metadata", return_value={
+                "title": "New Show", "original_title": "New Show",
+                "updated": int(time.time()), "tmdb_id": 55,
+            }):
+                self.meta.ensure_show(show)
+            self.wait_idle()
+        self.assertEqual(self.meta.episode_rating(show, 1, 1), {"rating": 7.8, "votes": 0, "source": "IMDb"})
+        self.assertEqual(self.meta._meta["episode_ratings"]["new show"]["imdb_id"], "tt55")
+        self.assertTrue(any(u.endswith("/tv/55/external_ids") for u in calls))
+        self.assertTrue(any(q.get("i") == ["tt55"] and q.get("Season") == ["1"] for q in omdb_queries(calls)))
+
+    def test_missing_season_is_not_cached_as_rating(self):
+        show = {"folder": "SIGNAL", "episodes": [{"season": 99, "episode": 1}]}
+
+        def fake_http(url, headers=None, timeout=8.0):
+            if url.endswith("/external_ids"):
+                return {"imdb_id": "tt0000919"}
+            if "omdbapi.com" in url:
+                return {"Response": "False", "Error": "Series or season not found!"}
+            raise ProviderError("HTTP 404")
+
+        with patch("tmdb.http_json", side_effect=fake_http):
+            self.assertTrue(self.meta.request_episode_ratings(show, [99]))
+            self.wait_idle()
+        self.assertIsNone(self.meta.episode_rating(show, 99, 1))
+        self.assertIn(("signal", 99), self.meta._rating_failed)
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(show, [99]))
+            http.assert_not_called()
+
+    def test_no_credentials_does_not_start_worker(self):
+        self.meta._token = lambda: ""
+        self.meta._omdb_key = lambda: ""
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(self.show, [1]))
+            http.assert_not_called()
+        self.assertFalse(self.meta.is_fetching())
+
+    def test_clear_cache_drops_ratings_and_discards_inflight_result(self):
+        started, release = threading.Event(), threading.Event()
+        show = {"folder": "SIGNAL", "episodes": [{"season": 3, "episode": 1}]}
+
+        def stalled(url, headers=None, timeout=8.0):
+            if url.endswith("/external_ids"):
+                return {"imdb_id": "tt0000919"}
+            started.set()
+            release.wait(2)
+            return self.omdb_season({"Episode": "1", "imdbRating": "9.0"})
+
+        with patch("tmdb.http_json", side_effect=stalled):
+            self.assertTrue(self.meta.request_episode_ratings(show, [3]))
+            self.assertTrue(started.wait(1))
+            self.meta.clear_cache()
+            release.set()
+            self.wait_idle()
+        self.assertIsNone(self.meta.episode_rating(show, 3, 1))
+        self.assertEqual(self.meta._meta.get("episode_ratings"), {})
+        self.assertFalse(Path(self.meta.meta_path).exists())
+
+    def test_stills_downloaded_and_cached(self):
+        show = {"folder": "SIGNAL", "episodes": [{"season": 2, "episode": 1}, {"season": 2, "episode": 2}]}
+        downloads = []
+
+        def fake_http(url, headers=None, timeout=8.0):
+            if url.endswith("/external_ids"):
+                return {"imdb_id": "tt0000919"}
+            if "omdbapi.com" in url:
+                return self.omdb_season({"Episode": "1", "imdbRating": "8.5"}, {"Episode": "2", "imdbRating": "8.0"})
+            if "/season/2" in url:
+                return {"episodes": [
+                    {"episode_number": 1, "still_path": "/one.jpg", "vote_average": 8.0, "vote_count": 10},
+                    {"episode_number": 2, "still_path": "/two.jpg"},
+                    {"episode_number": 3, "still_path": None},
+                ]}
+            self.fail("unexpected request to " + urlparse(url).netloc)
+
+        def fake_download(url, filename, epoch):
+            downloads.append((url, filename))
+            target = self.meta.image_dir / filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"jpeg")
+            return True
+
+        with patch("tmdb.http_json", side_effect=fake_http), \
+                patch.object(self.meta, "_download_image", side_effect=fake_download):
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+        self.assertEqual(len(downloads), 2)
+        self.assertTrue(all("/w300/" in url for url, _ in downloads))
+        first = self.meta.still_file(show, 2, 1)
+        second = self.meta.still_file(show, 2, 2)
+        self.assertTrue(first and first.is_file())
+        self.assertTrue(second and second.is_file())
+        self.assertIsNone(self.meta.still_file(show, 2, 3))
+        self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 8.5, "votes": 0, "source": "IMDb"})
+        season = self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]
+        self.assertTrue(season["stills_checked"])
+        self.assertEqual(season["episodes"]["1"]["still"], "still_990091_2_1.jpg")
+        reloaded = MetadataService(self.settings)
+        self.assertEqual(reloaded.still_file(show, 2, 1), first)
+        first.unlink()
+        self.assertIsNone(self.meta.still_file(show, 2, 1))
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(show, [2]))
+            http.assert_not_called()
+
+    def test_english_title_fallback_and_old_cache_gets_titles(self):
+        show = {"folder": "SIGNAL", "episodes": [{"season": 1, "episode": 1}, {"season": 1, "episode": 2}]}
+        now = int(time.time())
+        # Старый кэш: оценки и кадры есть, названий и флага titles_checked нет.
+        self.meta._meta["episode_ratings"]["signal"] = {
+            "tmdb_id": 990091, "imdb_id": "tt0000919",
+            "seasons": {"1": {"updated": now, "source": "omdb", "stills_checked": True, "episodes": {
+                "1": {"rating": 9.0, "votes": 0, "source": "IMDb"},
+                "2": {"rating": 8.5, "votes": 0, "source": "IMDb"},
+            }}},
+        }
+        calls = []
+
+        def fake_http(url, headers=None, timeout=8.0):
+            calls.append(url)
+            if "omdbapi.com" in url:
+                return self.omdb_season(
+                    {"Episode": "1", "Title": "Orbit Seven", "imdbRating": "9.0"},
+                    {"Episode": "2", "Title": "Cloud Maps", "imdbRating": "8.5"},
+                )
+            if "/season/1" in url:
+                if "language=en-US" in url:
+                    return {"episodes": [{"episode_number": 2, "name": "Cloud Maps"}]}
+                return {"episodes": [
+                    {"episode_number": 1, "name": "Новая орбита"},
+                    {"episode_number": 2, "name": ""},
+                ]}
+            if url.endswith("/external_ids"):
+                return {"imdb_id": "tt0000919"}
+            self.fail("unexpected request " + url)
+
+        with patch("tmdb.http_json", side_effect=fake_http):
+            self.assertTrue(self.meta.request_episode_ratings(show, [1]))
+            self.wait_idle()
+        self.assertEqual(self.meta.episode_title(show, 1, 1), "Новая орбита")
+        self.assertEqual(self.meta.episode_title(show, 1, 2), "Cloud Maps")
+        self.assertEqual(self.meta.episode_rating(show, 1, 1), {"rating": 9.0, "votes": 0, "source": "IMDb"})
+        season = self.meta._meta["episode_ratings"]["signal"]["seasons"]["1"]
+        self.assertTrue(season["titles_checked"])
+        self.assertEqual(sum("/season/1" in u for u in calls), 2)
+        self.assertTrue(any("language=ru-RU" in u for u in calls if "/season/1" in u))
+        self.assertTrue(any("language=en-US" in u for u in calls if "/season/1" in u))
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(show, [1]))
+            http.assert_not_called()
+
+    def test_offline_mode_stops_rating_and_still_requests(self):
+        self.meta.allow_downloads(False)
+        with patch("tmdb.http_json") as http:
+            self.assertFalse(self.meta.request_episode_ratings(self.show, [2]))
+            http.assert_not_called()
+        self.assertFalse(self.meta.is_fetching())
+
+    def test_env_reader_returns_omdb_key_without_logging(self):
+        env = self.root / ".env"
+        env.write_text('TMDB_BEARER_TOKEN="tmdb-test"\nOMDB_API_KEY=omdb-test\n', encoding="utf-8")
+        self.assertEqual(read_env_value(str(env), "TMDB_BEARER_TOKEN"), "tmdb-test")
+        self.assertEqual(read_omdb_key(str(env)), "omdb-test")
+
+
+class EpisodeRatingsViewModelTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.meta = MetadataService({"control_dir": temp.name})
+        self.meta._token = lambda: ""
+        self.meta._omdb_key = lambda: ""
+        now = int(time.time())
+        self.meta._meta["shows"]["signal"] = {
+            "tmdb_id": 990091, "title": "Девятый сигнал", "updated": now,
+            "year": 2011, "genres": ["Драма"], "rating": 8.5,
+        }
+        image_dir = pathlib.Path(temp.name) / "cache" / "images"
+        image_dir.mkdir(parents=True, exist_ok=True)
+        (image_dir / "still_990091_2_1.jpg").write_bytes(b"jpeg")
+        self.meta._meta["episode_ratings"]["signal"] = {
+            "tmdb_id": 990091, "imdb_id": "tt0000919",
+            "seasons": {"2": {"updated": now, "source": "omdb", "stills_checked": True,
+                              "titles_checked": True, "episodes": {
+                "1": {"rating": 8.4, "votes": 0, "source": "IMDb", "still": "still_990091_2_1.jpg",
+                      "title": "Первый спутник"},
+                "2": {"title": "Старая обсерватория"},
+            }}},
+        }
+        self.show = {
+            "id": "signal", "folder": "SIGNAL", "kind": "series",
+            "episodes": [
+                {"id": "e1", "path": "D:/Series/SIGNAL/S02E01.mkv", "filename": "SIGNAL.S02E01.mkv",
+                 "label": "S02E01", "season": 2, "episode": 1},
+                {"id": "e2", "path": "D:/Series/SIGNAL/S02E02.mkv", "filename": "SIGNAL.S02E02.mkv",
+                 "label": "S02E02", "season": 2, "episode": 2},
+            ],
+            "seasons": [{"season": 2, "label": "Сезон 2", "episode_count": 2, "watched_count": 0}],
+            "episode_count": 2,
+        }
+
+    def test_show_view_episode_rating_fields(self):
+        view = vm.build_show_view(self.show, self.meta)
+        episodes = view["seasons"][0]["episodes"]
+        self.assertEqual(
+            {k: episodes[0][k] for k in ("hasRating", "rating", "ratingText", "ratingVotes", "ratingSource")},
+            {"hasRating": True, "rating": 8.4, "ratingText": "8.4", "ratingVotes": 0, "ratingSource": "IMDb"},
+        )
+        self.assertTrue(episodes[0]["stillUrl"].startswith("file:///"))
+        self.assertIn("still_990091_2_1.jpg", episodes[0]["stillUrl"])
+        self.assertEqual(episodes[0]["episodeTitle"], "Первый спутник")
+        self.assertEqual(episodes[1]["episodeTitle"], "Старая обсерватория")
+        self.assertEqual(
+            {k: episodes[1][k] for k in ("hasRating", "rating", "ratingText", "ratingVotes", "ratingSource", "stillUrl")},
+            {"hasRating": False, "rating": 0.0, "ratingText": "", "ratingVotes": 0, "ratingSource": "", "stillUrl": ""},
+        )
+
+    def test_player_current_rating_fields(self):
+        ep = self.show["episodes"][0]
+        ep2 = self.show["episodes"][1]
+        index = {
+            normalize_key(ep["path"]): {"show": self.show, "episode": ep, "next": ep2},
+            normalize_key(ep2["path"]): {"show": self.show, "episode": ep2, "next": None},
+        }
+        raw = dict(default_state(), running=True, connected=True, idle=False,
+                   path=ep["path"], duration=900, position=10, volume=50)
+        view = vm.build_player_view(raw, index, self.meta)
+        self.assertEqual(
+            {k: view["current"][k] for k in ("hasRating", "rating", "ratingText", "ratingVotes", "ratingSource")},
+            {"hasRating": True, "rating": 8.4, "ratingText": "8.4", "ratingVotes": 0, "ratingSource": "IMDb"},
+        )
+        self.assertTrue(view["current"]["stillUrl"].startswith("file:///"))
+        self.assertIn("still_990091_2_1.jpg", view["current"]["stillUrl"])
+        self.assertEqual(view["current"]["episodeTitle"], "Первый спутник")
+        self.assertEqual(view["current"]["subtitle"], "S02E01 · Первый спутник")
+        self.assertEqual(view["nextLabel"], "S02E02 · Старая обсерватория")
+        self.assertEqual(view["current"]["next"]["title"], "Старая обсерватория")
+        raw2 = dict(raw, path="D:/Series/SIGNAL/S02E02.mkv")
+        second = vm.build_player_view(raw2, index, self.meta)
+        self.assertFalse(second["current"]["hasRating"])
+        self.assertEqual(second["current"]["ratingText"], "")
+        self.assertEqual(second["current"]["subtitle"], "S02E02 · Старая обсерватория")
+        external = vm.build_player_view(dict(raw, path="D:/Other/clip.mkv"), index, self.meta)
+        self.assertFalse(external["current"]["hasRating"])
+        self.assertEqual(external["current"]["subtitle"], "clip · clip.mkv")
+
+    def test_movie_view_and_player_use_real_title(self):
+        movie_show = {
+            "id": "movie-1", "folder": "Movie.2024.1080p", "kind": "movie",
+            "episodes": [{"id": "m1", "path": "D:/Films/Movie.2024.1080p.mkv",
+                          "filename": "Movie.2024.1080p.mkv", "label": "Фильм",
+                          "season": 0, "episode": 0}],
+            "seasons": [{"season": 0, "label": "Фильм", "episode_count": 1, "watched_count": 0}],
+            "episode_count": 1,
+        }
+        self.meta._meta["shows"]["movie:movie 2024 1080p"] = {
+            "title": "Настоящее кино", "original_title": "Real Movie", "year": 2024,
+            "updated": int(time.time()),
+        }
+        view = vm.build_show_view(movie_show, self.meta)
+        self.assertEqual(view["displayTitle"], "Настоящее кино")
+        self.assertEqual(view["seasons"][0]["episodes"][0]["episodeTitle"], "")
+        ep = movie_show["episodes"][0]
+        index = {normalize_key(ep["path"]): {"show": movie_show, "episode": ep, "next": None}}
+        raw = dict(default_state(), running=True, connected=True, idle=False,
+                   path=ep["path"], filename=ep["filename"], duration=6000, position=10, volume=50)
+        player = vm.build_player_view(raw, index, self.meta)
+        current = player["current"]
+        self.assertEqual(current["showTitle"], "Настоящее кино")
+        self.assertEqual(current["episodeTitle"], "")
+        self.assertEqual(current["subtitle"], "Фильм · 2024")
+        self.assertTrue(current["metaAvailable"])
+
+
+if __name__ == "__main__":
+    unittest.main()

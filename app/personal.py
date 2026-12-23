@@ -236,7 +236,19 @@ class PersonalBridge(QObject):
                 target = None
         target = target or {}
         dest = target.get("path", "")
-        plan = dict(current=path, path=dest, label=target.get("label", ""),
+        label = target.get("label", "")
+        if target:
+            title = ""
+            tmdb = getattr(self, "tmdb", None)
+            if tmdb is not None and hit is not None:
+                try:
+                    title = str(tmdb.episode_title(
+                        hit["show"], target.get("season"), target.get("episode")) or "")
+                except Exception:  # noqa: BLE001
+                    title = ""
+            if title and title != label:
+                label = f"{label} · {title}" if label else title
+        plan = dict(current=path, path=dest, label=label,
                     position=self.resume_start(self._resume_target(dest)[0]) if dest else 0)
         if plan != self._plan:
             self._plan = plan
