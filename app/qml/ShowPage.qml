@@ -87,9 +87,9 @@ ListView {
             Layout.fillWidth: true
             Layout.topMargin: 16
             iconName: 'error_outline'
-            title: 'Сериал не найден'
-            text: 'Возможно, библиотека изменилась. Вернитесь к списку.'
-            actions: [{ label: 'Назад', glyph: 'arrow_back', primary: true, action: 'back' }]
+            title: T.t('Сериал не найден')
+            text: T.t('Возможно, библиотека изменилась. Вернитесь к списку.')
+            actions: [{ label: T.t('Назад'), glyph: 'arrow_back', primary: true, action: 'back' }]
             onActionTriggered: function (action) { if (action === 'back') app.goBack() }
         }
 
@@ -105,7 +105,7 @@ ListView {
             Layout.fillWidth: true
             UiButton {
                 visible: app.features.collections
-                text: 'Коллекции'; glyph: 'collections_bookmark'
+                text: T.t('Коллекции'); glyph: 'collections_bookmark'
                 onClicked: groups.open()
             }
             UiButton {
@@ -116,12 +116,12 @@ ListView {
             Item { Layout.fillWidth: true }
             MarkButton {
                 visible: app.features.marks
-                title: page.movie ? 'Прогресс' : 'Весь сериал'; showKey: page.show.id || ''
+                title: page.movie ? T.t('Прогресс') : T.t('Весь сериал'); showKey: page.show.id || ''
                 done: page.show.watchedCount === page.show.episodeCount
             }
             MarkButton {
                 visible: app.features.marks && !page.movie
-                title: page.currentSeason.label || 'Сезон'; showKey: page.show.id || ''
+                title: page.currentSeason.label || T.t('Сезон'); showKey: page.show.id || ''
                 season: page.season
                 done: page.currentSeason.watchedCount === page.currentSeason.episodeCount
             }
@@ -166,7 +166,7 @@ ListView {
         height: visible ? 64 : 0
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        text: 'В этом сезоне нет серий.'
+        text: T.t('В этом сезоне нет серий.')
         color: T.muted
         font.family: T.family
         font.pixelSize: 15

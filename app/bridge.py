@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from i18n import tr
 from collections import deque
 import logging
 from pathlib import Path
@@ -166,8 +167,8 @@ class ControlBridge(PersonalBridge):
         self._nav_section = self._return_page = self._page
         self._search = ""
         self._selected_id = ""
-        self._header_title = "Продолжить просмотр" if self._page == "continue" else "Вся библиотека"
-        self._header_subtitle = "Загрузка библиотеки…"
+        self._header_title = tr("Продолжить просмотр") if self._page == "continue" else tr("Вся библиотека")
+        self._header_subtitle = tr("Загрузка библиотеки…")
 
         # Данные
         self._built: dict[str, Any] | None = None
@@ -407,9 +408,9 @@ class ControlBridge(PersonalBridge):
     def _deletion_snapshot(self, key):
         show = self._built_by_id.get(key)
         if self._page != "storage" or not show or self._player_busy or self._rescan_busy:
-            raise ValueError("Обновите библиотеку и повторите попытку")
+            raise ValueError(tr("Обновите библиотеку и повторите попытку"))
         if not self.features.get("storage"):
-            raise ValueError("Хранилище отключено")
+            raise ValueError(tr("Хранилище отключено"))
         roots = tuple(Path(root) for root in self.settings["library_roots"])
         state = self.player_manager.state()
         active = state.get("path") if state.get("running") and not state.get("idle") else None
@@ -443,17 +444,17 @@ class ControlBridge(PersonalBridge):
         try:
             # Recheck the entire selection before deleting even the first file.
             if self._deletion_snapshot(key) != (roots, files):
-                raise ValueError("Список файлов изменился. Проверьте его снова.")
+                raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
             for file in files:
                 if storage_delete.inspect_video(file.path, roots) != file:
-                    raise ValueError("Файл изменился. Проверьте список снова.")
+                    raise ValueError(tr("Файл изменился. Проверьте список снова."))
                 file.path.unlink()
                 deleted += 1
         except (OSError, RuntimeError, ValueError) as exc:
-            message = f"Удалено файлов: {deleted} из {len(files)}. {exc}"
+            message = tr('Удалено файлов: {} из {}. {}').format(deleted, len(files), exc)
             kind = "error"
         else:
-            message, kind = f"Удалено видеофайлов: {deleted}", "success"
+            message, kind = tr('Удалено видеофайлов: {}').format(deleted), "success"
         if self._async_scans:
             self._request_scan("deletion")
         else:
@@ -492,15 +493,15 @@ class ControlBridge(PersonalBridge):
     @Slot("QVariantList", result=str)
     def saveLibraryFolders(self, folders: list[dict[str, str]]) -> str:
         if self._scan_active:
-            return "Дождитесь завершения сканирования."
+            return tr("Дождитесь завершения сканирования.")
         try:
             save_library_folders(self.settings, folders)
         except UnicodeError:
-            return "Не удалось прочитать или записать resume_last.conf в кодировке UTF-8."
+            return tr("Не удалось прочитать или записать resume_last.conf в кодировке UTF-8.")
         except ValueError as exc:
             return str(exc)
         except OSError as exc:
-            return f"Не удалось сохранить resume_last.conf. {exc.strerror or exc}"
+            return tr('Не удалось сохранить resume_last.conf. {}').format(exc.strerror or exc)
         self.rescan()
         return ""
 
@@ -717,7 +718,7 @@ class ControlBridge(PersonalBridge):
             mtime = self._file_mtime()
             if "folders" in reasons:
                 self.library.expire_scan()
-            built = self.library.build(force_scan=bool(reasons & {"initial", "rescan", "deletion"}))
+            built = self.library.build(force_scan=bool(reasons & {"initial", "rescan", "deletion", "language"}))
             if not self._closing and self.features["online"]:
                 shows = built.get("shows") or []
                 if reasons == {"folders"}:
@@ -735,7 +736,7 @@ class ControlBridge(PersonalBridge):
             result = built, views, mtime, generation, self._index_shows(built)
         except Exception as exc:
             self.logger.exception("library scan failed")
-            error = str(exc) or "Ошибка загрузки библиотеки"
+            error = str(exc) or tr("Ошибка загрузки библиотеки")
         if not self._closing:
             self._scanFinished.emit(reasons, result, error)
 
@@ -779,7 +780,7 @@ class ControlBridge(PersonalBridge):
                 self._rescan_busy = False
             self._emit_busy()
             if not error:
-                message = "Библиотека пересканирована" if "rescan" in reasons else "Данные обновлены"
+                message = tr("Библиотека пересканирована") if "rescan" in reasons else tr("Данные обновлены")
                 self.toast.emit(message, "success")
         self._scan_active = False
         if self._scan_pending:
@@ -795,7 +796,7 @@ class ControlBridge(PersonalBridge):
             built = self.library.build(force_scan=force_scan)
         except Exception as exc:  # noqa: BLE001
             self.logger.exception("library build failed")
-            self._library_error = str(exc) or "Ошибка загрузки библиотеки"
+            self._library_error = str(exc) or tr("Ошибка загрузки библиотеки")
             self._loading = False
             self.loadingChanged.emit()
             self.libraryErrorChanged.emit()
@@ -840,6 +841,22 @@ class ControlBridge(PersonalBridge):
         if fetching_now != self._meta_fetching:
             self._meta_fetching = fetching_now
             self.metaChanged.emit()
+
+    def _language_changed(self) -> None:
+        if self._player_raw.get("connected"):
+            self._command("language")
+        self._view_sources = {}
+        self._update_header(force=True)
+        self._refresh_player_view()
+        self.activityChanged.emit()
+        self.storageChanged.emit()
+        if self._status or self._status_active:
+            self._refresh_status()
+        # A fresh scan also regenerates season names and cached movie labels.
+        if self._async_scans:
+            self._request_scan("language")
+        else:
+            self._reload_library(force_scan=True)
 
     def _finish_library_reload(self, initial: bool) -> None:
         self._rebuild_views_only()
@@ -1227,52 +1244,52 @@ class ControlBridge(PersonalBridge):
             episodes = sum(v["episodeCount"] for v in views if v["kind"] == self._page)
 
         if self._page == "continue":
-            title = "Продолжить просмотр"
+            title = tr("Продолжить просмотр")
             if built is None:
-                subtitle = "Загрузка библиотеки…"
+                subtitle = tr("Загрузка библиотеки…")
                 if self._library_error and not self._loading:
-                    subtitle = "Ошибка загрузки библиотеки"
+                    subtitle = tr("Ошибка загрузки библиотеки")
             else:
                 n = len(self._continue_views)
-                subtitle = f"Начато: {n} · В библиотеке: {total}"
+                subtitle = tr('Начато: {} · В библиотеке: {}').format(n, total)
         elif self._page == "series":
-            title = "Сериалы"
+            title = tr("Сериалы")
             query = self._search.strip()
             if query:
-                subtitle = f"Поиск «{query}» · найдено {len(self._library_views)}"
+                subtitle = tr('Поиск «{}» · найдено {}').format(query, len(self._library_views))
             else:
-                subtitle = f"{self._counts['series']} {vm.plural(self._counts['series'], 'сериал', 'сериала', 'сериалов')} · {episodes} {vm.plural(episodes, 'серия', 'серии', 'серий')} в библиотеке"
+                subtitle = tr('{} {} · {} {} в библиотеке').format(self._counts['series'], vm.plural(self._counts['series'], tr('сериал'), tr('сериала'), tr('сериалов')), episodes, vm.plural(episodes, tr('серия'), tr('серии'), tr('серий')))
         elif self._page == "anime":
-            title = "Аниме"
+            title = tr("Аниме")
             query = self._search.strip()
             if query:
-                subtitle = f"Поиск «{query}» · найдено {len(self._library_views)}"
+                subtitle = tr('Поиск «{}» · найдено {}').format(query, len(self._library_views))
             else:
-                subtitle = f"{self._counts['anime']} {vm.plural(self._counts['anime'], 'сериал', 'сериала', 'сериалов')} · {episodes} {vm.plural(episodes, 'серия', 'серии', 'серий')} в библиотеке"
+                subtitle = tr('{} {} · {} {} в библиотеке').format(self._counts['anime'], vm.plural(self._counts['anime'], tr('сериал'), tr('сериала'), tr('сериалов')), episodes, vm.plural(episodes, tr('серия'), tr('серии'), tr('серий')))
         elif self._page == "movie":
-            title, subtitle = "Фильмы", f"В библиотеке: {self._counts['movie']}"
+            title, subtitle = tr("Фильмы"), tr('В библиотеке: {}').format(self._counts['movie'])
         elif self._page == "recent":
-            title, subtitle = "Недавно добавлено", "По дате добавления фильма или последней серии"
+            title, subtitle = tr("Недавно добавлено"), tr("По дате добавления фильма или последней серии")
         elif self._page == "settings":
-            title, subtitle = "Настройки", "Изменения сохраняются на этом устройстве"
+            title, subtitle = tr("Настройки"), tr("Изменения сохраняются на этом устройстве")
         elif self._page == "storage":
-            title, subtitle = "Хранилище", "Размер видео в доступных папках библиотеки"
+            title, subtitle = tr("Хранилище"), tr("Размер видео в доступных папках библиотеки")
         elif self._page == "library":
-            title = "Вся библиотека"
+            title = tr("Вся библиотека")
             query = self._search.strip()
             if query:
-                subtitle = f"Поиск «{query}» · найдено {len(self._library_views)}"
+                subtitle = tr('Поиск «{}» · найдено {}').format(query, len(self._library_views))
             else:
-                subtitle = f"В библиотеке: {total}  ·  Видеофайлов: {episodes}"
+                subtitle = tr('В библиотеке: {}  ·  Видеофайлов: {}').format(total, episodes)
         elif self._page == "history":
-            title, subtitle = "История просмотра", "Сеансы на этом устройстве"
+            title, subtitle = tr("История просмотра"), tr("Сеансы на этом устройстве")
         elif self._page == "stats":
-            title, subtitle = "Статистика", "Время просмотра без пауз и перемоток"
+            title, subtitle = tr("Статистика"), tr("Время просмотра без пауз и перемоток")
         elif self._page == "show":
             selected = self._selected_view
             if selected:
-                title = selected.get("displayTitle") or selected.get("folder") or "Сериал"
-                parts = [selected.get("kindLabel") or "Сериал"]
+                title = selected.get("displayTitle") or selected.get("folder") or tr("Сериал")
+                parts = [selected.get("kindLabel") or tr("Сериал")]
                 original = str(selected.get("originalTitle") or "").strip()
                 if original and original != title:
                     parts.append(original)
@@ -1281,10 +1298,10 @@ class ControlBridge(PersonalBridge):
                     parts.append(year)
                 subtitle = " · ".join(p for p in parts if p)
             else:
-                title = "Сериал"
+                title = tr("Сериал")
                 subtitle = ""
         elif self._page == "player":
-            title = "Сейчас в плеере"
+            title = tr("Сейчас в плеере")
             p = self._player_view
             current = p.get("current")
             if p.get("playerState") == "playing" and current:
@@ -1294,15 +1311,15 @@ class ControlBridge(PersonalBridge):
                     sub = str(current.get("filename") or "").strip()
                 subtitle = f"{show} · {sub}".strip(" ·") if sub and sub != show else show
             elif p.get("running"):
-                subtitle = "mpv запущен, файл не открыт"
+                subtitle = tr("mpv запущен, файл не открыт")
             else:
-                subtitle = "mpv не запущен"
+                subtitle = tr("mpv не запущен")
         elif self._page == "status":
-            title = "Статус и кэш"
-            subtitle = "Библиотека, доступность API, постеры и таймкоды Intro Skip"
+            title = tr("Статус и кэш")
+            subtitle = tr("Библиотека, доступность API, постеры и таймкоды Intro Skip")
 
         if self._filters and self._page in ("series", "anime", "movie", "recent", "library"):
-            subtitle = f"Найдено: {len(self._library_views)}"
+            subtitle = tr('Найдено: {}').format(len(self._library_views))
         if force or title != self._header_title or subtitle != self._header_subtitle:
             self._header_title = title
             self._header_subtitle = subtitle
@@ -1473,7 +1490,7 @@ class ControlBridge(PersonalBridge):
             self.logger.exception("cannot open tracker search in browser")
             opened = False
         if not opened:
-            self.toast.emit("Не удалось открыть браузер", "error")
+            self.toast.emit(tr("Не удалось открыть браузер"), "error")
         return bool(opened)
 
     @Slot(str, result=bool)
@@ -1529,7 +1546,7 @@ class ControlBridge(PersonalBridge):
         self._emit_busy()
         if self._library_error:
             return
-        self.toast.emit("Данные обновлены", "success")
+        self.toast.emit(tr("Данные обновлены"), "success")
 
     @Slot()
     def rescan(self) -> None:
@@ -1546,7 +1563,7 @@ class ControlBridge(PersonalBridge):
         self._emit_busy()
         if self._library_error:
             return
-        self.toast.emit("Библиотека пересканирована", "success")
+        self.toast.emit(tr("Библиотека пересканирована"), "success")
 
     @Slot(str)
     def clearCache(self, target: str) -> None:
@@ -1569,7 +1586,7 @@ class ControlBridge(PersonalBridge):
             removed = self._remove_cache_files(target)
         except Exception:
             self.logger.exception("cache cleanup failed")
-            error = "Не удалось очистить кэш. Проверьте права доступа и занятость файлов."
+            error = tr("Не удалось очистить кэш. Проверьте права доступа и занятость файлов.")
         if not self._closing:
             self._cacheFinished.emit(target, error, removed)
 
@@ -1609,11 +1626,11 @@ class ControlBridge(PersonalBridge):
 
     def _cache_success(self, target: str) -> None:
         if target == "intro_skip":
-            self.toast.emit("Кэш Intro Skip очищен", "success")
+            self.toast.emit(tr("Кэш Intro Skip очищен"), "success")
         elif target == "posters":
-            self.toast.emit("Кэш постеров и метаданных очищен", "success")
+            self.toast.emit(tr("Кэш постеров и метаданных очищен"), "success")
         else:
-            self.toast.emit("Кэши очищены", "success")
+            self.toast.emit(tr("Кэши очищены"), "success")
 
     @Slot()
     def checkApis(self) -> None:
@@ -1641,9 +1658,9 @@ class ControlBridge(PersonalBridge):
         providers = (result or {}).get("providers") or {}
         all_ok = bool(providers) and all(bool(item.get("ok")) for item in providers.values() if isinstance(item, dict))
         if all_ok:
-            self.toast.emit("Все API доступны", "success")
+            self.toast.emit(tr("Все API доступны"), "success")
         else:
-            self.toast.emit("Проверка завершена — есть замечания", "info")
+            self.toast.emit(tr("Проверка завершена — есть замечания"), "info")
 
     # ------------------------------------------------------------------
     # Статус
@@ -1692,7 +1709,7 @@ class ControlBridge(PersonalBridge):
             self._status_pending = False
             self._refresh_status()
         if status is None:
-            self.toast.emit("Не удалось прочитать статус и кэш", "error")
+            self.toast.emit(tr("Не удалось прочитать статус и кэш"), "error")
             return
         self._status = status
         self.statusChanged.emit()
@@ -1719,14 +1736,14 @@ class ControlBridge(PersonalBridge):
     def _validate_play(self, path: str, show_id: str | None) -> tuple[str, float, str] | None:
         path = str(path or "")
         if not path:
-            self.toast.emit("Не указан видеофайл", "error")
+            self.toast.emit(tr("Не указан видеофайл"), "error")
             return None
         hit = self._episode_index.get(normalize_key(path))
         if not hit:
-            self.toast.emit("Видео не найдено в библиотеке", "error")
+            self.toast.emit(tr("Видео не найдено в библиотеке"), "error")
             return None
         if show_id and hit["show"]["id"] != show_id:
-            self.toast.emit("Файл не относится к выбранному видео", "error")
+            self.toast.emit(tr("Файл не относится к выбранному видео"), "error")
             return None
         actual = hit["episode"]["path"]
         position, _ = self._resume_target(actual)
@@ -1737,7 +1754,7 @@ class ControlBridge(PersonalBridge):
             return
         self._player_busy = True
         self._style_path = self._level_path = ""
-        self._player_busy_text = "Открываю видео…"
+        self._player_busy_text = tr("Открываю видео…")
         self._emit_busy()
         self._selected_id = ""
         self._selected_view = {}
@@ -1760,7 +1777,7 @@ class ControlBridge(PersonalBridge):
             self.logger.exception("play failed")
             if self._closing:
                 return
-            self.playFinished.emit(False, str(exc) or "Не удалось открыть видео")
+            self.playFinished.emit(False, str(exc) or tr("Не удалось открыть видео"))
 
     @Slot(bool, str)
     def _on_play_finished(self, ok: bool, message: str) -> None:
@@ -1770,7 +1787,7 @@ class ControlBridge(PersonalBridge):
         self._sync_player()
         self._sync_media_title(force=True)
         if not ok:
-            self.toast.emit(message or "Не удалось открыть видео", "error")
+            self.toast.emit(message or tr("Не удалось открыть видео"), "error")
         self._schedule_library_reload(650)
         if self._page == "status":
             self._refresh_status()
@@ -1824,7 +1841,7 @@ class ControlBridge(PersonalBridge):
         if self._player_busy:
             return
         self._player_busy = True
-        self._player_busy_text = "Запускаю mpv…"
+        self._player_busy_text = tr("Запускаю mpv…")
         self._emit_busy()
         threading.Thread(target=self._launch_worker, name="native-player-launch", daemon=True).start()
 
@@ -1838,14 +1855,14 @@ class ControlBridge(PersonalBridge):
             self.logger.exception("launch failed")
             if self._closing:
                 return
-            self.playFinished.emit(False, str(exc) or "Не удалось запустить mpv")
+            self.playFinished.emit(False, str(exc) or tr("Не удалось запустить mpv"))
 
     @Slot()
     def quitMpv(self) -> None:
         if self._player_busy:
             return
         self._player_busy = True
-        self._player_busy_text = "Закрываю mpv…"
+        self._player_busy_text = tr("Закрываю mpv…")
         self._emit_busy()
         threading.Thread(target=self._quit_worker, name="native-player-quit", daemon=True).start()
 
@@ -1866,9 +1883,9 @@ class ControlBridge(PersonalBridge):
         self._emit_busy()
         self._sync_player()
         if self._quit_failed or self._player_raw.get("running"):
-            self.toast.emit("Не удалось закрыть mpv", "error")
+            self.toast.emit(tr("Не удалось закрыть mpv"), "error")
             return
-        self.toast.emit("mpv закрыт", "success")
+        self.toast.emit(tr("mpv закрыт"), "success")
         if self._page == "player":
             # QML перерисует страницу по playerState; заголовок обновляем сразу.
             self._update_header()
@@ -1913,7 +1930,7 @@ class ControlBridge(PersonalBridge):
             self.player_manager.command(action, params, expected_path=expected_path)
         except Exception as exc:
             self.logger.exception("player command failed: %s", action)
-            error = str(exc) or "Команда не выполнена"
+            error = str(exc) or tr("Команда не выполнена")
         if not self._closing:
             self._commandFinished.emit(action, error)
 
@@ -1941,11 +1958,11 @@ class ControlBridge(PersonalBridge):
         try:
             self.player_manager.command(action, params or {}, expected_path=self._command_path(action))
         except PlayerError as exc:
-            self.toast.emit(str(exc) or "Команда не выполнена", "error")
+            self.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
             return
         except Exception as exc:  # noqa: BLE001
             self.logger.exception("player command failed: %s", action)
-            self.toast.emit(str(exc) or "Команда не выполнена", "error")
+            self.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
             return
         self._sync_player()
         if action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):

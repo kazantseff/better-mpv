@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from i18n import tr
 import json
 import math
 import os
@@ -213,21 +214,21 @@ def _folder_options(settings: dict[str, Any], folders: list[dict[str, str]]) -> 
         root = str(folder.get("path") or "")
         kind = folder.get("kind")
         if kind not in ("series", "anime", "movie") or not root:
-            raise ValueError("Выберите папку и раздел библиотеки.")
+            raise ValueError(tr("Выберите папку и раздел библиотеки."))
         if any(c in root for c in ",;\r\n\0"):
-            raise ValueError("В пути к папке нельзя использовать запятую или точку с запятой.")
+            raise ValueError(tr("В пути к папке нельзя использовать запятую или точку с запятой."))
         root = os.path.normpath(root)
         if root not in existing and not Path(root).is_absolute():
-            raise ValueError("Выберите полный путь к папке.")
+            raise ValueError(tr("Выберите полный путь к папке."))
         key = os.path.normcase(root)
         if key in seen:
-            raise ValueError("Эта папка уже есть в списке.")
+            raise ValueError(tr("Эта папка уже есть в списке."))
         seen.add(key)
         kinds[root] = kind
         items.append(existing.get(root, Path(root).as_posix()))
     value = ",".join(items)
     if parse_roots(value, config_dir, state_dir) != list(kinds):
-        raise ValueError("Не удалось сохранить путь без изменений. Выберите другую папку.")
+        raise ValueError(tr("Не удалось сохранить путь без изменений. Выберите другую папку."))
     return value, kinds
 
 
@@ -242,7 +243,7 @@ def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]
     raw = original.decode("utf-8-sig")
     current = with_defaults(RESUME_DEFAULTS, _parse_conf(raw))
     if any(current.get(key) != settings["resume"].get(key) for key in ("library_roots", _KINDS_COMMENT)):
-        raise ValueError("Папки изменены вне приложения. Перезапустите центр управления.")
+        raise ValueError(tr("Папки изменены вне приложения. Перезапустите центр управления."))
 
     metadata = json.dumps(kinds, ensure_ascii=False, separators=(",", ":"))
     newline = "\r\n" if "\r\n" in raw else "\n"

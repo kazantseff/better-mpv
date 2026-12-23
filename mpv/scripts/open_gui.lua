@@ -5,6 +5,11 @@
 -- script-opts/open_gui.conf (установщик прописывает pythonw из .venv проекта).
 
 local mp = require "mp"
+
+local function tr(ru, en)
+    return mp.get_property("user-data/better_mpv/language") == "en" and en or ru
+end
+
 local utils = require "mp.utils"
 
 local options = {
@@ -33,6 +38,16 @@ local function expand_path(path)
     return path
 end
 
+-- Standalone mpv can show localized messages before BetterMPV connects.
+local language_file = io.open(expand_path("~~state/control_center/language.txt"), "r")
+if language_file then
+    local language = language_file:read("*l")
+    language_file:close()
+    if language == "en" or language == "ru" then
+        mp.set_property_native("user-data/better_mpv/language", language)
+    end
+end
+
 local function ensure_ipc()
     -- Центр управления подключается к уже запущенному вручную mpv по общему
     -- IPC-каналу. Если mpv запущен без --input-ipc-server (в mpv.conf его нет),
@@ -57,7 +72,7 @@ local function notify_launch()
         return
     end
     -- ВАЖНО: mp.osd_message() принимает длительность в СЕКУНДАХ (не в мс).
-    mp.osd_message("Центр управления: открываю…", 1.5)
+    mp.osd_message(tr("Центр управления: открываю…", "Opening BetterMPV…"), 1.5)
     mp.add_timeout(1.6, function()
         local ok, now_paused = pcall(mp.get_property_native, "pause")
         if ok and now_paused then
@@ -75,7 +90,7 @@ local function launch_gui()
     local info = utils.file_info(script)
     if type(info) ~= "table" or not info.is_file then
         mp.msg.error("open_gui: main.py not found: " .. tostring(script))
-        mp.osd_message("Центр управления не установлен: нет gui/main.py", 3)
+        mp.osd_message(tr("Центр управления не установлен: нет gui/main.py", "BetterMPV is not installed. main.py is missing."), 3)
         return
     end
 
@@ -96,13 +111,13 @@ local function launch_gui()
     })
     if not result then
         mp.msg.error("open_gui: failed to start control center: " .. tostring(err))
-        mp.osd_message("Центр управления: не удалось запустить", 2.5)
+        mp.osd_message(tr("Центр управления: не удалось запустить", "Couldn’t start BetterMPV"), 2.5)
         return
     end
     if type(result) == "table" and result.status and result.status ~= 0 then
         local detail = trim(result.stderr or "")
         mp.msg.error("open_gui: launcher exited with status " .. tostring(result.status) .. ": " .. detail)
-        mp.osd_message("Центр управления: ошибка запуска (проверьте open_gui.conf)", 3)
+        mp.osd_message(tr("Центр управления: ошибка запуска (проверьте open_gui.conf)", "Couldn’t start BetterMPV. Check open_gui.conf."), 3)
     end
 end
 

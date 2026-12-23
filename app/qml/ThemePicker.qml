@@ -8,7 +8,7 @@ ColumnLayout {
     spacing: 16
     Text {
         Layout.topMargin: 14
-        text: 'Тема оформления'
+        text: T.t('Тема оформления')
         font.family: T.family
         font.pixelSize: 22
         font.bold: true
@@ -19,8 +19,8 @@ ColumnLayout {
         spacing: 18
         Repeater {
             model: [
-                { id: 'light', name: 'Светлая', icon: 'light_mode', colors: Style.light },
-                { id: 'dark', name: 'Тёмная', icon: 'dark_mode', colors: Style.dark }
+                { id: 'light', name: T.t('Светлая'), icon: 'light_mode', colors: Style.light },
+                { id: 'dark', name: T.t('Тёмная'), icon: 'dark_mode', colors: Style.dark }
             ]
             delegate: Button {
                 id: card
@@ -89,7 +89,7 @@ ColumnLayout {
                                 size: 20
                             }
                             Text {
-                                text: card.active ? 'Выбрана' : 'Выбрать'
+                                text: card.active ? T.t('Выбрана') : T.t('Выбрать')
                                 color: card.swatch.accent
                                 font.family: T.family
                                 font.pixelSize: 15

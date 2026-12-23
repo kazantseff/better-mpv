@@ -39,6 +39,9 @@ from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuick import QQuickWindow  # noqa: E402
 from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
 
+import i18n
+from i18n import tr
+from config import default_state_dir
 from bridge import ControlBridge  # noqa: E402
 from player import EXTERNAL_IPC_PIPE  # noqa: E402
 
@@ -74,11 +77,11 @@ def load_window_icon() -> QIcon:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="BetterMPV — центр управления")
-    parser.add_argument("--config-dir", default=None, help="папка конфигурации mpv (по умолчанию %%APPDATA%%\\mpv)")
-    parser.add_argument("--state-dir", default=None, help="папка состояния mpv (по умолчанию %%LOCALAPPDATA%%\\mpv)")
-    parser.add_argument("--mpv-exe", default=None, help="путь к mpv.exe")
-    parser.add_argument("--mpv-arg", action="append", default=[], help="дополнительный аргумент запуска mpv (можно несколько)")
+    parser = argparse.ArgumentParser(description=tr("BetterMPV — центр управления"))
+    parser.add_argument("--config-dir", default=None, help=tr("папка конфигурации mpv (по умолчанию %%APPDATA%%\\mpv)"))
+    parser.add_argument("--state-dir", default=None, help=tr("папка состояния mpv (по умолчанию %%LOCALAPPDATA%%\\mpv)"))
+    parser.add_argument("--mpv-exe", default=None, help=tr("путь к mpv.exe"))
+    parser.add_argument("--mpv-arg", action="append", default=[], help=tr("дополнительный аргумент запуска mpv (можно несколько)"))
     return parser.parse_args(argv)
 
 
@@ -209,7 +212,12 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
     window = roots[0]
     if isinstance(window, QQuickWindow):
         try:
-            window.setTitle(APP_DISPLAY_NAME)
+            def update_app_name():
+                QLocale.setDefault(QLocale(bridge.languageId))
+                app.setApplicationDisplayName(tr(APP_DISPLAY_NAME))
+
+            bridge.languageChanged.connect(update_app_name)
+            update_app_name()
             icon = load_window_icon()
             if not icon.isNull():
                 window.setIcon(icon)
@@ -260,7 +268,10 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
 
 
 def main(argv: list[str] | None = None) -> int:
+    i18n.set_language(i18n.read_preference(default_state_dir() / "control_center"))
     args = parse_args(argv)
+    if args.state_dir:
+        i18n.set_language(i18n.read_preference(Path(args.state_dir) / "control_center"))
     # F9 and Desktop shortcuts bypass the batch launcher.
     local_mpv = HERE.parent / "mpv.local"
     if not (args.mpv_exe or os.getenv("BETTER_MPV_MPV_EXE") or os.getenv("MPV_EXE")) and local_mpv.is_file():
@@ -272,14 +283,14 @@ def main(argv: list[str] | None = None) -> int:
     QQuickStyle.setStyle("Basic")
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     try:
-        QLocale.setDefault(QLocale(QLocale.Language.Russian, QLocale.Country.Russia))
+        QLocale.setDefault(QLocale(i18n.language()))
     except Exception:  # noqa: BLE001
         pass
 
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(APP_NAME)
-    app.setApplicationDisplayName(APP_DISPLAY_NAME)
+    app.setApplicationDisplayName(tr(APP_DISPLAY_NAME))
     try:
         app.setDesktopFileName(APP_NAME)
     except Exception:  # noqa: BLE001

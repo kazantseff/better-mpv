@@ -22,10 +22,10 @@ ColumnLayout {
             spacing: 16
             Repeater {
                 model: [
-                    ['За всё время', page.dataSet.total],
-                    ['В этом году', page.dataSet.year],
-                    ['В этом месяце', page.dataSet.month],
-                    ['Дней с просмотром', page.dataSet.days]
+                    [T.t('За всё время'), page.dataSet.total],
+                    [T.t('В этом году'), page.dataSet.year],
+                    [T.t('В этом месяце'), page.dataSet.month],
+                    [T.t('Дней с просмотром'), page.dataSet.days]
                 ]
                 RowLayout {
                     id: metric
@@ -70,7 +70,7 @@ ColumnLayout {
             anchors.fill: parent; anchors.margins: 23; spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Copy { text: 'Календарь просмотра'; font.pixelSize: 21; font.weight: Font.DemiBold }
+                Copy { text: T.t('Календарь просмотра'); font.pixelSize: 21; font.weight: Font.DemiBold }
                 Item { Layout.fillWidth: true }
                 Copy { text: page.dataSet.start + '  —  ' + page.dataSet.end; color: T.muted }
             }
@@ -78,7 +78,7 @@ ColumnLayout {
                 Layout.fillWidth: true; spacing: 7
                 Column {
                     Repeater {
-                        model: ['Пн','','Ср','','Пт','','Вс']
+                        model: [T.t('Пн'),'',T.t('Ср'),'',T.t('Пт'),'',T.t('Вс')]
                         Copy {
                             required property string modelData
                             text: modelData; color: T.muted; font.pixelSize: 13; height: 22
@@ -114,10 +114,10 @@ ColumnLayout {
                 }
             }
             RowLayout {
-                Copy { text: 'Досмотрено фильмов и серий   ' + page.dataSet.completed; color: T.ink2 }
+                Copy { text: T.t('Досмотрено фильмов и серий   ') + page.dataSet.completed; color: T.ink2 }
                 Item { Layout.fillWidth: true }
                 Repeater {
-                    model: ['Нет просмотров','До часа','Час и больше']
+                    model: [T.t('Нет просмотров'),T.t('До часа'),T.t('Час и больше')]
                     Row {
                         required property string modelData
                         required property int index
@@ -133,7 +133,7 @@ ColumnLayout {
         }
     }
     Copy {
-        text: page.dataSet.days ? 'Больше всего времени' : 'Запустите видео из библиотеки, чтобы увидеть статистику.'
+        text: page.dataSet.days ? T.t('Больше всего времени') : T.t('Запустите видео из библиотеки, чтобы увидеть статистику.')
         font.pixelSize: page.dataSet.days ? 21 : 16; font.weight: Font.DemiBold
     }
     Repeater {

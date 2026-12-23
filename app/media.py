@@ -6,6 +6,7 @@ mpv/scripts/resume_last.lua, чтобы центр управления и пл�
 """
 from __future__ import annotations
 
+from i18n import tr
 import threading
 import hashlib
 import json
@@ -238,9 +239,9 @@ def _movie(path, root, info, previous):
     filename = file_basename(path)
     title = os.path.splitext(filename)[0]
     episode = dict(id=episode_id_for(path), path=path, filename=filename, season=0,
-                   episode=0, label="Фильм", bytes=size, created=created)
+                   episode=0, label=tr("Фильм"), bytes=size, created=created)
     return dict(id=show_id_for(path), folder=title, show_dir=path, root=root, kind="movie",
-                episodes=[episode], episode_count=1, seasons=[dict(season=0, label="Фильм",
+                episodes=[episode], episode_count=1, seasons=[dict(season=0, label=tr("Фильм"),
                 episode_count=1, watched_count=0, started_count=0)])
 
 
@@ -324,7 +325,7 @@ def scan_show(show_dir: str, previous: list[dict[str, Any]] | None = None, *,
 
 
 def _season_label(season: int) -> str:
-    return f"Сезон {season}" if season > 0 else "Эпизоды"
+    return tr('Сезон {}').format(season) if season > 0 else tr("Эпизоды")
 
 
 def library_kind(root: str, kinds: dict[str, str]) -> str:
@@ -933,11 +934,11 @@ class MediaLibrary:
 
 def _interval_kind_label(kind: str) -> str:
     return {
-        "opening": "Опенинг",
-        "recap": "Рекап",
-        "ending": "Титры",
-        "preview": "Превью",
-    }.get(kind, kind or "Фрагмент")
+        "opening": tr("Опенинг"),
+        "recap": tr("Рекап"),
+        "ending": tr("Титры"),
+        "preview": tr("Превью"),
+    }.get(kind, kind or tr("Фрагмент"))
 
 
 def read_intro_skip_cache(path: str) -> dict[str, Any]:

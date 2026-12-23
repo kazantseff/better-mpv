@@ -47,6 +47,11 @@ QtObject {
     readonly property int speed: Style.speed
     readonly property int speedSlow: Style.speedSlow
     readonly property color gold: app.themeId === 'dark' ? '#ffd488' : '#825109'
-    function plural(n, one, few, many) { return Style.plural(n, one, few, many) }
+    readonly property var catalog: app.translations
+    function t(source) { return catalog[source] ?? source }
+    function plural(n, one, few, many) {
+        if (app.languageId === 'en') return Math.abs(n) === 1 ? one : many
+        return Style.plural(n, one, few, many)
+    }
     function time(seconds) { return Style.time(seconds) }
 }

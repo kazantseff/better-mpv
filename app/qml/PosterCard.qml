@@ -9,7 +9,7 @@ Item {
     readonly property string artPath: show ? String(show.posterUrl || '') : ''
     readonly property bool isAnime: show ? show.kind === 'anime' : false
     readonly property bool isFinished: !!show && show.episodeCount > 0 && show.watchedCount === show.episodeCount
-    readonly property string topRightText: isAnime ? 'Аниме' : (isFinished ? 'Просмотрено' : '')
+    readonly property string topRightText: isAnime ? T.t('Аниме') : (isFinished ? T.t('Просмотрено') : '')
     readonly property color topRightInk: isAnime ? T.ink : T.green
 
     implicitHeight: art.height + 64

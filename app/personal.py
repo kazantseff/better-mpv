@@ -1,4 +1,6 @@
 """Qt bindings for the local journal, library facets and episode transitions."""
+import i18n
+from i18n import tr
 import re
 import shutil
 import sqlite3
@@ -17,6 +19,7 @@ from media import normalize_key
 class PersonalBridge(QObject):
     _qualityResult = Signal(object)
     themeChanged = Signal()
+    languageChanged = Signal()
     optionsChanged = Signal()
     filtersChanged = Signal()
     probeChanged = Signal()
@@ -27,6 +30,8 @@ class PersonalBridge(QObject):
     def _init_personal(self):
         self.journal = Journal(self.settings["control_dir"], self.settings.get("watch_time_file"))
         self.library.journal = self.journal
+        self.settings["language"] = i18n.read_preference(self.settings["control_dir"])
+        i18n.set_language(self.languageId)
         self._ledger_poll = 0.0
         self._level_path = ""
         self._defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True, online=True,
@@ -55,10 +60,41 @@ class PersonalBridge(QObject):
         try:
             self.journal.save(name, value)
         except sqlite3.Error as exc:
-            self.toast.emit(f"Не удалось сохранить изменения: {exc}", "error")
+            self.toast.emit(tr('Не удалось сохранить изменения: {}').format(exc), "error")
             return False
         self.optionsChanged.emit()
         return True
+
+    @Property(str, notify=languageChanged)
+    def languageId(self):
+        return self.settings["language"]
+
+    @Property("QVariantMap", notify=languageChanged)
+    def translations(self):
+        return i18n.ENGLISH if self.languageId == "en" else {}
+
+    @Slot(str)
+    def setLanguage(self, code):
+        if code not in ("ru", "en") or code == self.languageId:
+            return
+        try:
+            i18n.save_preference(self.settings["control_dir"], code)
+        except OSError as exc:
+            self.toast.emit(tr("Не удалось сохранить изменения: {}").format(exc), "error")
+            return
+        statuses = ("Не начато", "В процессе", "Просмотрено")
+        status = next((s for s in statuses if tr(s) == self._filters.get("status")), None)
+        i18n.set_language(code)
+        self.settings["language"] = code
+        if status:
+            self._filters["status"] = tr(status)
+        # TMDB genre names are language-specific. A stale selection hides results.
+        self._filters.pop("genre", None)
+        self.filtersChanged.emit()
+        self.filterSelectionChanged.emit()
+        self.tmdb.set_language(code)
+        self.languageChanged.emit()
+        self._language_changed()
 
     @Property(str, notify=themeChanged)
     def themeId(self):
@@ -108,7 +144,7 @@ class PersonalBridge(QObject):
             self._level_path = ""
             self._sync_levels(self._player_raw)
         if key == "intro" and self._player_raw.get("running"):
-            self.toast.emit("Настройка вступит в силу после перезапуска mpv", "info")
+            self.toast.emit(tr("Настройка вступит в силу после перезапуска mpv"), "info")
 
     def _resolve_watch_time(self, key, event):
         hit = self._episode_index.get(key)
@@ -330,7 +366,7 @@ class PersonalBridge(QObject):
     @Slot(str)
     def forgetTracks(self, key):
         if key and self._save("tracks/" + key, {}):
-            self.toast.emit("Выбор дорожек сброшен для следующих серий", "success")
+            self.toast.emit(tr("Выбор дорожек сброшен для следующих серий"), "success")
 
     @Property("QVariantMap", notify=activityChanged)
     def history(self):
@@ -360,7 +396,7 @@ class PersonalBridge(QObject):
             self.toast.emit(str(exc), "error")
             return
         self._reload_library()
-        self.toast.emit("Отмечено как просмотренное" if watched else "Прогресс сброшен", "success")
+        self.toast.emit(tr("Отмечено как просмотренное") if watched else tr("Прогресс сброшен"), "success")
 
     @Property("QVariantMap", notify=optionsChanged)
     def collections(self):
@@ -373,7 +409,7 @@ class PersonalBridge(QObject):
         if operation in ("create", "rename"):
             if not value or len(value) > 60 or any(k.casefold() == value.casefold()
                                                    for k in groups if k != name):
-                self.toast.emit("Введите уникальное название коллекции", "error")
+                self.toast.emit(tr("Введите уникальное название коллекции"), "error")
                 return False
             if operation == "rename" and name not in groups:
                 return False
@@ -471,8 +507,8 @@ class PersonalBridge(QObject):
         self._probe_missing(views)
         group = set(self.collections.get(f.get("collection"), []))
         def matches(v):
-            status = "Просмотрено" if v["watchedCount"] == v["episodeCount"] else (
-                "В процессе" if v["hasProgress"] else "Не начато")
+            status = tr("Просмотрено") if v["watchedCount"] == v["episodeCount"] else (
+                tr("В процессе") if v["hasProgress"] else tr("Не начато"))
             qualities = v["qualities"]
             if "quality" in f and not qualities and v["seasons"] and v["seasons"][0]["episodes"]:
                 qualities = [self._qualities.get(v["seasons"][0]["episodes"][0]["path"])]

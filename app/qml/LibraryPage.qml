@@ -70,9 +70,9 @@ Column {
             visible: !app.loading && !root.hasShows && root.filtered
             width: root.width; y: 0
             iconName: 'filter_list'
-            title: app.probing ? 'Проверяю разрешение видео…' : 'Нет совпадений'
-            text: app.probing ? 'Результаты появятся по мере проверки файлов.' : app.filters.collection ? 'Добавляйте фильмы и сериалы через их карточки или измените фильтры.' : 'Измените фильтры или поисковый запрос.'
-            actions: [{label:'Сбросить фильтры', glyph:'close', primary:true, action:'clear'}]
+            title: app.probing ? T.t('Проверяю разрешение видео…') : T.t('Нет совпадений')
+            text: app.probing ? T.t('Результаты появятся по мере проверки файлов.') : app.filters.collection ? T.t('Добавляйте фильмы и сериалы через их карточки или измените фильтры.') : T.t('Измените фильтры или поисковый запрос.')
+            actions: [{label:T.t('Сбросить фильтры'), glyph:'close', primary:true, action:'clear'}]
             onActionTriggered: app.setFilter('', '')
         }
 
@@ -81,11 +81,11 @@ Column {
             width: root.width
             y: 0
             iconName: 'search'
-            title: 'Ничего не найдено'
-            text: 'По запросу «' + app.search.trim() + '» ничего не найдено.'
+            title: T.t('Ничего не найдено')
+            text: T.t('По запросу «') + app.search.trim() + T.t('» ничего не найдено.')
             actions: [
-                { label: 'Искать на The Pirate Bay', glyph: 'open_in_new', primary: true, action: 'tracker' },
-                { label: 'Сбросить поиск', glyph: 'close', action: 'clear' }
+                { label: T.t('Искать на The Pirate Bay'), glyph: 'open_in_new', primary: true, action: 'tracker' },
+                { label: T.t('Сбросить поиск'), glyph: 'close', action: 'clear' }
             ]
             onActionTriggered: function (action) { if (action === 'tracker') app.openTrackerSearch(app.search); else if (action === 'clear') app.clearSearch() }
         }
@@ -95,11 +95,11 @@ Column {
             width: root.width
             y: 0
             iconName: app.page === 'anime' ? 'auto_awesome' : 'video_library'
-            title: app.page === 'movie' ? 'Нет фильмов' : app.page === 'anime' ? 'Аниме пока не найдено' : (app.page === 'series' ? 'Сериалов пока не найдено' : 'Библиотека пуста')
-            text: 'Укажите папки с видео. Если вы уже добавили файлы в выбранные папки, пересканируйте библиотеку.'
+            title: app.page === 'movie' ? T.t('Нет фильмов') : app.page === 'anime' ? T.t('Аниме пока не найдено') : (app.page === 'series' ? T.t('Сериалов пока не найдено') : T.t('Библиотека пуста'))
+            text: T.t('Укажите папки с видео. Если вы уже добавили файлы в выбранные папки, пересканируйте библиотеку.')
             actions: [
-                { label: 'Выбрать папки', glyph: 'folder_open', primary: true, action: 'folders' },
-                { label: 'Пересканировать', glyph: 'refresh', action: 'rescan' },
+                { label: T.t('Выбрать папки'), glyph: 'folder_open', primary: true, action: 'folders' },
+                { label: T.t('Пересканировать'), glyph: 'refresh', action: 'rescan' },
                 { label: 'The Pirate Bay', glyph: 'open_in_new', action: 'tracker' }
             ]
             onActionTriggered: function (action) {

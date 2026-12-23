@@ -17,9 +17,9 @@ ListView {
     ScrollBar.vertical: ScrollBar {}
     EmptyState {
         visible: !list.count; width: list.width
-        title: 'История пока пуста'; iconName: 'schedule'
-        text: 'Здесь появятся сеансы просмотра из библиотеки. Ручные отметки в историю не попадают.'
-        actions: [{label:'Открыть библиотеку', glyph:'video_library', primary:true, action:'open'}]
+        title: T.t('История пока пуста'); iconName: 'schedule'
+        text: T.t('Здесь появятся сеансы просмотра из библиотеки. Ручные отметки в историю не попадают.')
+        actions: [{label:T.t('Открыть библиотеку'), glyph:'video_library', primary:true, action:'open'}]
         onActionTriggered: app.navigate('library')
     }
     delegate: Item {
@@ -67,16 +67,16 @@ ListView {
                         }
                         Text {
                             Layout.fillWidth: true; textFormat: Text.PlainText
-                            text: entry.modelData.label + (card.enabled ? '' : '   ·   Нет в библиотеке')
+                            text: entry.modelData.label + (card.enabled ? '' : T.t('   ·   Нет в библиотеке'))
                             color: T.muted; font.family: T.family; font.pixelSize: 14; elide: Text.ElideRight
                         }
                     }
-                    Tag { visible: entry.modelData.finished; text: 'Досмотрено'; ink: T.green }
+                    Tag { visible: entry.modelData.finished; text: T.t('Досмотрено'); ink: T.green }
                     Text { text: entry.modelData.duration; color: T.ink2; font.family: T.family; font.pixelSize: 16 }
                     UiIcon { Layout.rightMargin: 16; glyph: card.enabled ? 'chevron_right' : ''; color: T.muted }
                 }
             }
         }
     }
-    footer: UiButton { visible: list.log.more; text: 'Показать ещё'; onClicked: app.moreHistory() }
+    footer: UiButton { visible: list.log.more; text: T.t('Показать ещё'); onClicked: app.moreHistory() }
 }

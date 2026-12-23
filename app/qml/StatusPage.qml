@@ -15,11 +15,11 @@ ListView {
     readonly property var roots: lib.roots || []
 
     readonly property var stats: [
-        { label: 'Сериалы', value: String(lib.seriesCount !== undefined ? lib.seriesCount : 0) },
-        { label: 'Фильмы', value: String(lib.movieCount || 0) },
-        { label: 'Аниме', value: String(lib.animeCount !== undefined ? lib.animeCount : 0) },
-        { label: 'Серии', value: String(lib.episodeCount !== undefined ? lib.episodeCount : 0) },
-        { label: 'В Intro Skip', value: String(intro.entriesCount !== undefined ? intro.entriesCount : 0) }
+        { label: T.t('Сериалы'), value: String(lib.seriesCount !== undefined ? lib.seriesCount : 0) },
+        { label: T.t('Фильмы'), value: String(lib.movieCount || 0) },
+        { label: T.t('Аниме'), value: String(lib.animeCount !== undefined ? lib.animeCount : 0) },
+        { label: T.t('Серии'), value: String(lib.episodeCount !== undefined ? lib.episodeCount : 0) },
+        { label: T.t('В Intro Skip'), value: String(intro.entriesCount !== undefined ? intro.entriesCount : 0) }
     ]
 
     function toneColor(kind) {
@@ -36,8 +36,8 @@ ListView {
             if (page.providers[i].checked) anyChecked = true
             if (!page.providers[i].ok) allOk = false
         }
-        if (!anyChecked) return 'API не проверен'
-        let text = allOk ? 'Все API доступны' : 'Проверка завершена — есть замечания'
+        if (!anyChecked) return T.t('API не проверен')
+        let text = allOk ? T.t('Все API доступны') : T.t('Проверка завершена — есть замечания')
         if (page.st.checksCheckedText) text += ' · ' + page.st.checksCheckedText
         return text
     }
@@ -55,7 +55,7 @@ ListView {
         let parts = []
         if (page.meta.metadataText) parts.push(String(page.meta.metadataText))
         if (page.meta.imagesText) parts.push(String(page.meta.imagesText))
-        if (Number(page.meta.pending || 0) > 0) parts.push('ожидают: ' + String(page.meta.pendingText || page.meta.pending))
+        if (Number(page.meta.pending || 0) > 0) parts.push(T.t('ожидают: ') + String(page.meta.pendingText || page.meta.pending))
         return parts.join(' · ')
     }
 
@@ -142,7 +142,7 @@ ListView {
             UiButton {
                 spinning: app.checksBusy
                 glyph: app.checksBusy ? 'autorenew' : 'cloud'
-                text: app.checksBusy ? 'Проверяю…' : 'Проверить API'
+                text: app.checksBusy ? T.t('Проверяю…') : T.t('Проверить API')
                 enabled: !app.checksBusy
                 onClicked: app.checkApis()
             }
@@ -162,7 +162,7 @@ ListView {
                 primary: true
                 spinning: app.rescanBusy
                 glyph: app.rescanBusy ? 'autorenew' : 'refresh'
-                text: app.rescanBusy ? 'Сканирую…' : 'Пересканировать'
+                text: app.rescanBusy ? T.t('Сканирую…') : T.t('Пересканировать')
                 enabled: !app.rescanBusy
                 onClicked: app.rescan()
             }
@@ -245,7 +245,7 @@ ListView {
             textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.topMargin: 4
-            text: 'Кэш Intro Skip'
+            text: T.t('Кэш Intro Skip')
             color: T.ink
             font.family: T.family
             font.pixelSize: 22
@@ -267,11 +267,11 @@ ListView {
                 anchors.rightMargin: 16
                 spacing: 14
 
-                Text { Layout.preferredWidth: 100; Layout.alignment: Qt.AlignVCenter; text: 'ИСТОЧНИК'; color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
-                Text { Layout.preferredWidth: 76; Layout.alignment: Qt.AlignVCenter; text: 'ЭПИЗОД'; color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
-                Text { Layout.preferredWidth: 104; Layout.alignment: Qt.AlignVCenter; text: 'СТАТУС'; color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
-                Text { Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter; text: 'ИНТЕРВАЛЫ'; color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
-                Text { Layout.preferredWidth: 96; Layout.alignment: Qt.AlignVCenter; horizontalAlignment: Text.AlignRight; text: 'ОБНОВЛЕНО'; color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
+                Text { Layout.preferredWidth: 100; Layout.alignment: Qt.AlignVCenter; text: T.t('ИСТОЧНИК'); color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
+                Text { Layout.preferredWidth: 76; Layout.alignment: Qt.AlignVCenter; text: T.t('ЭПИЗОД'); color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
+                Text { Layout.preferredWidth: 104; Layout.alignment: Qt.AlignVCenter; text: T.t('СТАТУС'); color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
+                Text { Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter; text: T.t('ИНТЕРВАЛЫ'); color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
+                Text { Layout.preferredWidth: 96; Layout.alignment: Qt.AlignVCenter; horizontalAlignment: Text.AlignRight; text: T.t('ОБНОВЛЕНО'); color: T.ink2; font.family: T.mono; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.1 }
             }
         }
         Item { Layout.preferredHeight: 0 }
@@ -367,7 +367,7 @@ ListView {
                 width: parent.width - 40
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: 'Кэш пуст. Intro Skip заполнит его при первом просмотре серии с известным ID.'
+                text: T.t('Кэш пуст. Intro Skip заполнит его при первом просмотре серии с известным ID.')
                 color: T.muted
                 font.family: T.family
                 font.pixelSize: 14
@@ -381,13 +381,13 @@ ListView {
 
             UiButton {
                 glyph: 'delete_outline'
-                text: app.cacheBusy === 'intro_skip' ? 'Очищаю…' : 'Очистить Intro Skip'
+                text: app.cacheBusy === 'intro_skip' ? T.t('Очищаю…') : T.t('Очистить Intro Skip')
                 enabled: !app.cacheBusy && (!!page.intro.exists || Number(page.intro.entriesCount || 0) > 0)
                 onClicked: app.clearCache('intro_skip')
             }
             UiButton {
                 glyph: 'delete_outline'
-                text: app.cacheBusy === 'posters' ? 'Очищаю…' : 'Очистить постеры'
+                text: app.cacheBusy === 'posters' ? T.t('Очищаю…') : T.t('Очистить постеры')
                 enabled: !app.cacheBusy && (Number(page.meta.metadataEntries || 0) > 0 || Number(page.meta.imageFiles || 0) > 0)
                 onClicked: app.clearCache('posters')
             }
@@ -395,7 +395,7 @@ ListView {
             Text {
                 textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignVCenter
-                text: (page.intro.modeLabel || '').replace('auto', 'Автоматически').replace('prompt', 'По запросу')
+                text: (page.intro.modeLabel || '').replace('auto', T.t('Автоматически')).replace('prompt', T.t('По запросу'))
                 color: T.muted
                 font.family: T.family
                 font.pixelSize: 13
@@ -409,7 +409,7 @@ ListView {
             Layout.topMargin: 4
             Text {
                 Layout.fillWidth: true
-                text: 'Хранилище и метаданные'
+                text: T.t('Хранилище и метаданные')
                 color: T.ink
                 font.family: T.family
                 font.pixelSize: 22
@@ -417,7 +417,7 @@ ListView {
                 font.letterSpacing: -0.4
             }
             UiButton {
-                text: 'Изменить папки'
+                text: T.t('Изменить папки')
                 glyph: 'folder_open'
                 onClicked: page.Window.window.openLibraryFolders()
             }
@@ -462,7 +462,7 @@ ListView {
                         }
                         Tag {
                             Layout.alignment: Qt.AlignVCenter
-                            text: modelData.exists ? 'найдено' : 'нет папки'
+                            text: modelData.exists ? T.t('найдено') : T.t('нет папки')
                             ink: modelData.exists ? T.green : T.danger
                         }
                     }
@@ -475,7 +475,7 @@ ListView {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
-                        text: (page.lib.progressText || '').replace('источник: none', 'история пуста').replace('watch_progress', 'история просмотра').replace('legacy', 'старая история')
+                        text: (page.lib.progressText || '').replace(T.t('источник: none'), T.t('история пуста')).replace('watch_progress', T.t('история просмотра')).replace('legacy', T.t('старая история'))
                         color: T.muted
                         font.family: T.family
                         font.pixelSize: 13
@@ -511,7 +511,7 @@ ListView {
                     }
                     Tag {
                         Layout.alignment: Qt.AlignVCenter
-                        text: page.meta.tokenPresent ? 'токен найден' : 'нет токена'
+                        text: page.meta.tokenPresent ? T.t('токен найден') : T.t('нет токена')
                         ink: page.meta.tokenPresent ? T.green : T.accent
                     }
                 }
@@ -553,14 +553,14 @@ ListView {
                     }
                     Tag {
                         Layout.alignment: Qt.AlignVCenter
-                        text: page.st.player ? ((page.st.player.label || 'mpv не запущен').replace('idle', 'без файла')) : 'mpv не запущен'
+                        text: page.st.player ? ((page.st.player.label || T.t('mpv не запущен')).replace('idle', T.t('без файла'))) : T.t('mpv не запущен')
                         ink: page.st.player && page.st.player.ok ? T.green : T.muted
                     }
                 }
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    text: 'Конфигурация mpv: ' + (page.info.configDir || '') + '\nСостояние: ' + (page.info.stateDir || '')
+                    text: T.t('Конфигурация mpv: ') + (page.info.configDir || '') + T.t('\nСостояние: ') + (page.info.stateDir || '')
                     color: T.faint
                     font.family: T.family
                     font.pixelSize: 12

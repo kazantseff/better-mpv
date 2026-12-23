@@ -27,19 +27,19 @@ ColumnLayout {
         spacing: 12
         UiButton {
             glyph: app.autoplay ? 'check_circle' : 'radio_button_unchecked'
-            text: 'Автопереход'
+            text: T.t('Автопереход')
             checked: app.autoplay
             onClicked: app.setAutoplay(!app.autoplay)
         }
         Text {
             Layout.fillWidth: true; font.family: T.family; color: T.muted; font.pixelSize: 14
-            text: app.autoplay ? 'После серии — 8 секунд на отмену. Таймер сна отключает переход.' : 'Плеер остановится после серии.'
+            text: app.autoplay ? T.t('После серии — 8 секунд на отмену. Таймер сна отключает переход.') : T.t('Плеер остановится после серии.')
             wrapMode: Text.Wrap
         }
         UiButton {
             visible: app.features.tracks && !!(page.cur && page.cur.showId)
             flatStyle: true
-            text: 'Сбросить выбор дорожек'
+            text: T.t('Сбросить выбор дорожек')
             onClicked: app.forgetTracks(page.cur.showId)
         }
     }
@@ -49,13 +49,13 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
         UiButton {
-            glyph: 'subtitles'; text: 'Стиль субтитров'
+            glyph: 'subtitles'; text: T.t('Стиль субтитров')
             onClicked: subtitleEditor.open()
         }
         Subtitles { id: subtitleEditor }
         Text {
             visible: app.features.resume
-            text: 'При продолжении вернуться на'
+            text: T.t('При продолжении вернуться на')
             font.family: T.family; color: T.muted; font.pixelSize: 14
             Layout.fillWidth: true; horizontalAlignment: Text.AlignRight
         }
@@ -63,7 +63,7 @@ ColumnLayout {
             model: app.features.resume ? [0,5,7,10,15] : []
             UiButton {
                 required property int modelData
-                text: modelData ? modelData + ' с' : 'Выкл.'
+                text: modelData ? modelData + T.t(' с') : T.t('Выкл.')
                 implicitWidth: modelData ? 59 : 76; implicitHeight: 36
                 checked: app.rewindSeconds === modelData
                 onClicked: app.setRewind(modelData)
@@ -73,10 +73,10 @@ ColumnLayout {
 
     function standbyActions() {
         let actions = []
-        if (best) actions.push({ label: 'Продолжить: ' + bestShortTitle, glyph: 'play_arrow', primary: true, action: 'play' })
-        if (pState === 'idle') actions.push({ label: 'Закрыть mpv', glyph: 'close', action: 'quit' })
-        else if (pState === 'stopped') actions.push({ label: 'Запустить mpv', glyph: 'live_tv', primary: !best, action: 'launch' })
-        if (!best) actions.push({ label: 'Открыть библиотеку', glyph: 'video_library', action: 'library' })
+        if (best) actions.push({ label: T.t('Продолжить: ') + bestShortTitle, glyph: 'play_arrow', primary: true, action: 'play' })
+        if (pState === 'idle') actions.push({ label: T.t('Закрыть mpv'), glyph: 'close', action: 'quit' })
+        else if (pState === 'stopped') actions.push({ label: T.t('Запустить mpv'), glyph: 'live_tv', primary: !best, action: 'launch' })
+        if (!best) actions.push({ label: T.t('Открыть библиотеку'), glyph: 'video_library', action: 'library' })
         return actions
     }
 
@@ -87,7 +87,7 @@ ColumnLayout {
             let t = tracks[i]
             list.push({
                 value: String(t.id),
-                label: String(t.langLabel || '—') + ' · ' + String(t.name || ('Дорожка ' + (i + 1))),
+                label: String(t.langLabel || '—') + ' · ' + String(t.name || (T.t('Дорожка ') + (i + 1))),
                 selected: !!t.selected
             })
         }
@@ -95,13 +95,13 @@ ColumnLayout {
     }
 
     function subOptions() {
-        let list = [{ value: 'no', label: 'Выкл', selected: !(page.p && page.p.subsAnySelected) }]
+        let list = [{ value: 'no', label: T.t('Выкл'), selected: !(page.p && page.p.subsAnySelected) }]
         let tracks = (page.p && page.p.subTracks) ? page.p.subTracks : []
         for (let i = 0; i < tracks.length; i++) {
             let t = tracks[i]
             list.push({
                 value: String(t.id),
-                label: String(t.langLabel || '—') + ' · ' + String(t.name || ('Субтитры ' + (i + 1))),
+                label: String(t.langLabel || '—') + ' · ' + String(t.name || (T.t('Субтитры ') + (i + 1))),
                 selected: !!t.selected
             })
         }
@@ -109,9 +109,9 @@ ColumnLayout {
     }
 
     function footInfo() {
-        let parts = ['mpv PID ' + (page.p.pid || '—'), page.p.connected ? 'IPC подключён' : 'нет связи']
+        let parts = ['mpv PID ' + (page.p.pid || '—'), page.p.connected ? T.t('IPC подключён') : T.t('нет связи')]
         if (Number(page.p.playlistCount) > 1)
-            parts.push('плейлист ' + (Number(page.p.playlistPos) + 1) + '/' + page.p.playlistCount)
+            parts.push(T.t('плейлист ') + (Number(page.p.playlistPos) + 1) + '/' + page.p.playlistCount)
         return parts.join(' · ')
     }
 
@@ -125,12 +125,12 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 12
         iconName: page.pState === 'idle' ? 'info' : 'live_tv'
-        title: page.pState === 'idle' ? 'mpv запущен, но файл не открыт' : 'mpv ещё не запущен'
+        title: page.pState === 'idle' ? T.t('mpv запущен, но файл не открыт') : T.t('mpv ещё не запущен')
         text: page.pState === 'idle'
-              ? 'Выберите видео в библиотеке или продолжите последнюю — управление появится сразу после загрузки файла.'
-              : 'Откройте видео из библиотеки. Здесь появятся видео, перемотка и выбор дорожек.'
+              ? T.t('Выберите видео в библиотеке или продолжите последнюю — управление появится сразу после загрузки файла.')
+              : T.t('Откройте видео из библиотеки. Здесь появятся видео, перемотка и выбор дорожек.')
         actions: page.standbyActions()
-        hint: page.pState === 'stopped' ? 'Если установлены скрипты BetterMPV, нажмите F9 в окне mpv, чтобы подключить плеер.' : ''
+        hint: page.pState === 'stopped' ? T.t('Если установлены скрипты BetterMPV, нажмите F9 в окне mpv, чтобы подключить плеер.') : ''
         onActionTriggered: function (action) {
             if (action === 'play' && page.best) app.playShow(page.best.id)
             else if (action === 'launch') app.launchPlayer()
@@ -191,7 +191,7 @@ ColumnLayout {
 
                     Text {
                         textFormat: Text.PlainText
-                        text: page.p.paused ? 'ПАУЗА' : 'ВОСПРОИЗВОДИТСЯ'
+                        text: page.p.paused ? T.t('ПАУЗА') : T.t('ВОСПРОИЗВОДИТСЯ')
                         color: T.accent
                         font.family: T.mono
                         font.pixelSize: 13
@@ -201,7 +201,7 @@ ColumnLayout {
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: page.cur ? String(page.cur.showTitle || page.cur.filename || 'Видео') : 'Видео'
+                        text: page.cur ? String(page.cur.showTitle || page.cur.filename || T.t('Видео')) : T.t('Видео')
                         color: T.ink
                         font.family: T.display
                         font.pixelSize: 30
@@ -241,7 +241,7 @@ ColumnLayout {
                             visible: !!(page.cur && page.cur.showId)
                             Layout.alignment: Qt.AlignTop
                             glyph: 'tv'
-                            text: page.cur && page.cur.kind === 'movie' ? 'К фильму' : 'К сериалу'
+                            text: page.cur && page.cur.kind === 'movie' ? T.t('К фильму') : T.t('К сериалу')
                             onClicked: app.openCurrentShow()
                         }
                     }
@@ -271,9 +271,9 @@ ColumnLayout {
             Layout.preferredWidth: 1
             Layout.alignment: Qt.AlignTop
             Layout.fillHeight: true
-            title: 'Аудио'
+            title: T.t('Аудио')
             options: page.audioOptions()
-            emptyText: 'Аудиодорожки не найдены'
+            emptyText: T.t('Аудиодорожки не найдены')
             onPicked: function (value) { app.selectAudio(Number(value)) }
         }
 
@@ -281,13 +281,13 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
             Layout.alignment: Qt.AlignTop
-            title: 'Субтитры'
+            title: T.t('Субтитры')
             options: page.subOptions()
             actionGlyph: page.p.subVisibility ? 'subtitles' : 'subtitles_off'
-            actionHint: page.p.subVisibility ? 'Скрыть субтитры' : 'Показать субтитры'
+            actionHint: page.p.subVisibility ? T.t('Скрыть субтитры') : T.t('Показать субтитры')
             actionChecked: !!page.p.subVisibility
             actionEnabled: (page.p.subTracks || []).length > 0
-            emptyText: 'Дорожек субтитров нет'
+            emptyText: T.t('Дорожек субтитров нет')
             onPicked: function (value) { app.selectSubtitle(String(value)) }
             onActionClicked: app.toggleSubtitles()
         }
@@ -305,34 +305,34 @@ ColumnLayout {
         ActionTile {
             visible: app.features.blur || !!page.p.blurOn
             glyph: 'blur_on'
-            text: page.p.blurOn ? 'Блюр · вкл' : 'Блюр'
+            text: page.p.blurOn ? T.t('Блюр · вкл') : T.t('Блюр')
             checked: !!page.p.blurOn
             onClicked: app.playerAction('blur')
         }
         ActionTile {
             visible: app.features.night || !!page.p.nightOn
             glyph: 'mode_night'
-            text: page.p.nightOn ? 'Ночной режим · вкл' : 'Ночной режим'
+            text: page.p.nightOn ? T.t('Ночной режим · вкл') : T.t('Ночной режим')
             checked: !!page.p.nightOn
             enabled: !page.p.levelsOn
             ToolTip.visible: hovered
-            ToolTip.text: 'Ночной режим и нормализация работают по отдельности'
+            ToolTip.text: T.t('Ночной режим и нормализация работают по отдельности')
             onClicked: app.playerAction('night')
         }
         ActionTile {
             visible: app.features.shortcuts || page.p.levelsOn
             glyph: 'graphic_eq'
-            text: 'Нормализация'
+            text: T.t('Нормализация')
             checked: !!page.p.levelsOn
             enabled: !page.p.nightOn && (!!page.p.levelsOn || !!(page.p.audioTracks && page.p.audioTracks.length))
             ToolTip.visible: hovered
-            ToolTip.text: 'Выравнивает тихие и громкие фрагменты. Используйте отдельно от ночного режима.'
+            ToolTip.text: T.t('Выравнивает тихие и громкие фрагменты. Используйте отдельно от ночного режима.')
             onClicked: app.normalizeAudio(!page.p.levelsOn)
         }
         ActionTile {
             visible: app.features.sleep || !!page.p.sleepActive
             glyph: 'timer'
-            text: page.p.sleepActive ? 'Сон-таймер · ' + page.p.sleepText : 'Сон-таймер'
+            text: page.p.sleepActive ? T.t('Сон-таймер · ') + page.p.sleepText : T.t('Сон-таймер')
             checked: !!page.p.sleepActive
             onClicked: app.playerAction('sleep')
         }
@@ -363,8 +363,8 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: page.p.skipActive
-                      ? 'Intro Skip · ' + (page.p.skipText || 'Найден фрагмент — пропустить?')
-                      : 'Intro Skip · сейчас нет активного фрагмента'
+                      ? 'Intro Skip · ' + (page.p.skipText || T.t('Найден фрагмент — пропустить?'))
+                      : T.t('Intro Skip · сейчас нет активного фрагмента')
                 color: page.p.skipActive ? T.ink : T.muted
                 font.family: T.family
                 font.pixelSize: 15
@@ -376,12 +376,12 @@ ColumnLayout {
                 visible: !!page.p.skipActive
                 primary: true
                 glyph: 'skip_next'
-                text: 'Пропустить'
+                text: T.t('Пропустить')
                 onClicked: app.skipAccept()
             }
             UiButton {
                 visible: !!page.p.skipActive
-                text: 'Оставить'
+                text: T.t('Оставить')
                 onClicked: app.skipCancel()
             }
         }
@@ -399,7 +399,7 @@ ColumnLayout {
 
         UiButton {
             glyph: 'close'
-            text: 'Закрыть mpv'
+            text: T.t('Закрыть mpv')
             onClicked: app.quitMpv()
         }
         Text {

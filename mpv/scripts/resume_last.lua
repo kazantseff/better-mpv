@@ -7,6 +7,11 @@
 -- импортируется автоматически).
 
 local mp = require "mp"
+
+local function tr(ru, en)
+    return mp.get_property("user-data/better_mpv/language") == "en" and en or ru
+end
+
 local utils = require "mp.utils"
 
 local options = {
@@ -745,11 +750,11 @@ local function play_next_episode(from_path)
     end
     local next_path = find_next_episode(source)
     if not next_path then
-        mp.osd_message("Следующей серии нет", 2000)
+        mp.osd_message(tr("Следующей серии нет", "No next episode"), 2000)
         return false
     end
     local pos, dur = target_for_path(next_path)
-    return load_episode(next_path, pos, dur, "Следующая серия: " .. episode_label(next_path))
+    return load_episode(next_path, pos, dur, tr("Следующая серия: ", "Next episode: ") .. episode_label(next_path))
 end
 
 -- ============================================================
@@ -897,7 +902,7 @@ local function build_menu_items()
                         updated = 0,
                     }
                     if group.title == "" then
-                        group.title = "Видео"
+                        group.title = tr("Видео", "Video")
                     end
                     groups[gkey] = group
                 end
@@ -977,13 +982,13 @@ local function draw_menu()
     end
 
     local lines = {
-        "ПРОДОЛЖИТЬ ПРОСМОТР",
-        "↑/↓ — выбор   Enter — смотреть   → — следующая серия   Del — убрать   Esc — закрыть",
+        tr("ПРОДОЛЖИТЬ ПРОСМОТР", "CONTINUE WATCHING"),
+        tr("↑/↓ — выбор   Enter — смотреть   → — следующая серия   Del — убрать   Esc — закрыть", "↑/↓ Select   Enter Play   → Next episode   Del Remove   Esc Close"),
         "----------------------------------------------------------------",
     }
 
     if #menu.items == 0 then
-        lines[#lines + 1] = "История просмотров пока пуста."
+        lines[#lines + 1] = tr("История просмотров пока пуста.", "No viewing history yet.")
     else
         for index, item in ipairs(menu.items) do
             local entry = item.active
@@ -994,9 +999,9 @@ local function draw_menu()
             local row
             if entry.finished then
                 if item.next_path then
-                    row = string.format("%s%s — %s досмотрен → %s", marker, item.title, label, episode_label(item.next_path))
+                    row = string.format(tr("%s%s — %s досмотрен → %s", "%s%s — %s finished → %s"), marker, item.title, label, episode_label(item.next_path))
                 else
-                    row = string.format("%s%s — %s досмотрен", marker, item.title, label)
+                    row = string.format(tr("%s%s — %s досмотрен", "%s%s — %s finished"), marker, item.title, label)
                 end
             else
                 local ratio = dur > 0 and math.max(0, math.min(1, pos / dur)) or 0
@@ -1010,9 +1015,9 @@ local function draw_menu()
         local item = menu.items[menu.selected]
         if item then
             local entry = item.active
-            lines[#lines + 1] = string.format("Файл: %s", file_basename(entry.path))
+            lines[#lines + 1] = string.format(tr("Файл: %s", "File: %s"), file_basename(entry.path))
             if item.next_path then
-                lines[#lines + 1] = string.format("Следующая серия: %s", file_basename(item.next_path))
+                lines[#lines + 1] = string.format(tr("Следующая серия: %s", "Next episode: %s"), file_basename(item.next_path))
             end
         end
     end
@@ -1115,7 +1120,7 @@ menu_actions = {
         end
         local next_path = item.next_path or find_next_episode(item.active.path)
         if not next_path then
-            mp.osd_message("Следующей серии нет", 2000)
+            mp.osd_message(tr("Следующей серии нет", "No next episode"), 2000)
             return
         end
         local npos, ndur = target_for_path(next_path)
@@ -1259,7 +1264,7 @@ mp.register_event("end-file", function(event)
                 position = pos or 0,
                 duration = dur or 0,
             }
-            mp.osd_message("Следующая серия: " .. episode_label(queued), 2500)
+            mp.osd_message(tr("Следующая серия: ", "Next episode: ") .. episode_label(queued), 2500)
         end
         switching_files = true
         return

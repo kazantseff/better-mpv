@@ -9,7 +9,7 @@ Rectangle {
     property string actionHint: ''
     property bool actionChecked: false
     property bool actionEnabled: true
-    property string emptyText: 'Нет доступных дорожек'
+    property string emptyText: T.t('Нет доступных дорожек')
 
     signal picked(var value)
     signal actionClicked()

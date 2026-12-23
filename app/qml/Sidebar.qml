@@ -149,21 +149,21 @@ Rectangle {
                 Text { id: ver; anchors.centerIn: parent; text: app.version; font.family: T.mono; font.pixelSize: 11; color: T.ink }
             }
         }
-        GroupTitle { label: 'МЕДИАТЕКА' }
-        Entry { section: 'continue'; glyph: 'history'; text: 'Продолжить просмотр'; count: app.counts.continue }
-        Entry { section: 'recent'; glyph: 'new_releases'; text: 'Недавно добавлено' }
-        Entry { section: 'movie'; glyph: 'movie'; text: 'Фильмы'; count: app.counts.movie }
-        Entry { section: 'series'; glyph: 'tv'; text: 'Сериалы'; count: app.counts.series }
-        Entry { section: 'anime'; glyph: 'auto_awesome'; text: 'Аниме'; count: app.counts.anime }
-        Entry { section: 'library'; glyph: 'video_library'; text: 'Вся библиотека'; count: app.counts.all }
-        GroupTitle { label: 'ПРОСМОТР'; visible: app.features.history !== false || app.features.stats !== false }
-        Entry { section: 'history'; glyph: 'schedule'; text: 'История' }
-        Entry { section: 'stats'; glyph: 'bar_chart'; text: 'Статистика' }
-        GroupTitle { label: 'УПРАВЛЕНИЕ' }
-        Entry { section: 'player'; glyph: 'live_tv'; text: 'Сейчас в плеере' }
-        Entry { section: 'storage'; glyph: 'pie_chart'; text: 'Хранилище' }
-        Entry { section: 'status'; glyph: 'storage'; text: 'Статус и кэш' }
-        Entry { section: 'settings'; glyph: 'settings'; text: 'Настройки' }
+        GroupTitle { label: T.t('МЕДИАТЕКА') }
+        Entry { section: 'continue'; glyph: 'history'; text: T.t('Продолжить просмотр'); count: app.counts.continue }
+        Entry { section: 'recent'; glyph: 'new_releases'; text: T.t('Недавно добавлено') }
+        Entry { section: 'movie'; glyph: 'movie'; text: T.t('Фильмы'); count: app.counts.movie }
+        Entry { section: 'series'; glyph: 'tv'; text: T.t('Сериалы'); count: app.counts.series }
+        Entry { section: 'anime'; glyph: 'auto_awesome'; text: T.t('Аниме'); count: app.counts.anime }
+        Entry { section: 'library'; glyph: 'video_library'; text: T.t('Вся библиотека'); count: app.counts.all }
+        GroupTitle { label: T.t('ПРОСМОТР'); visible: app.features.history !== false || app.features.stats !== false }
+        Entry { section: 'history'; glyph: 'schedule'; text: T.t('История') }
+        Entry { section: 'stats'; glyph: 'bar_chart'; text: T.t('Статистика') }
+        GroupTitle { label: T.t('УПРАВЛЕНИЕ') }
+        Entry { section: 'player'; glyph: 'live_tv'; text: T.t('Сейчас в плеере') }
+        Entry { section: 'storage'; glyph: 'pie_chart'; text: T.t('Хранилище') }
+        Entry { section: 'status'; glyph: 'storage'; text: T.t('Статус и кэш') }
+        Entry { section: 'settings'; glyph: 'settings'; text: T.t('Настройки') }
 
         Item { Layout.fillHeight: true }
         Rectangle { Layout.fillWidth: true; height: 1; color: T.line }
@@ -175,10 +175,10 @@ Rectangle {
             glyph: 'fiber_manual_record'
             ink: rail.playback.connected ? T.green : T.muted
             hint: {
-                if (!rail.playback.running) return 'mpv не запущен'
-                if (!rail.playback.connected) return 'mpv без связи'
-                if (rail.playback.idle) return 'mpv без файла'
-                return rail.playback.paused ? 'mpv на паузе' : 'mpv подключён'
+                if (!rail.playback.running) return T.t('mpv не запущен')
+                if (!rail.playback.connected) return T.t('mpv без связи')
+                if (rail.playback.idle) return T.t('mpv без файла')
+                return rail.playback.paused ? T.t('mpv на паузе') : T.t('mpv подключён')
             }
             text: rail.compact ? '' : hint
             onClicked: app.navigate('player')

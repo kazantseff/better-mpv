@@ -1,5 +1,10 @@
 -- Loaded only in the player launched by the control center.
 local mp = require 'mp'
+
+local function tr(ru, en)
+    return mp.get_property("user-data/better_mpv/language") == "en" and en or ru
+end
+
 local utils = require 'mp.utils'
 local plan, pending, timer
 local remaining = 0
@@ -29,7 +34,7 @@ local function play()
     cancel()
     if not item or not mp.get_property_bool('idle-active') then return end
     if not utils.file_info(item.path) then
-        mp.osd_message('Файл следующей серии недоступен')
+        mp.osd_message(tr('Файл следующей серии недоступен', 'Next episode file unavailable'))
         return
     end
     mp.command_native({name='loadfile', url=item.path, flags='replace',
@@ -39,8 +44,8 @@ end
 
 local function display()
     publish()
-    mp.osd_message('Далее   ' .. pending.label .. '   ·   ' .. remaining ..
-                   ' с\nEnter   Смотреть сейчас       Esc   Отмена', 1.1)
+    mp.osd_message(tr('Далее   ', 'Up next   ') .. pending.label .. '   ·   ' .. remaining ..
+                   tr(' с\nEnter   Смотреть сейчас       Esc   Отмена', ' s\nEnter   Play now       Esc   Cancel'), 1.1)
 end
 
 mp.register_script_message('night-plan', function(current, path, label, position)

@@ -15,7 +15,7 @@ Rectangle {
         if (!pr) return ''
         if (Number(pr.remainingSeconds || 0) > 0) {
             let mins = Math.max(1, Math.ceil(Number(pr.remainingSeconds) / 60))
-            return mins + ' мин'
+            return mins + T.t(' мин')
         }
         return String(pr.remainingLabel || '')
     }
@@ -129,7 +129,7 @@ Rectangle {
 
         IconButton {
             glyph: 'info'
-            hint: 'Подробнее'
+            hint: T.t('Подробнее')
             flatStyle: true
             onClicked: app.openShow(root.show.id)
         }

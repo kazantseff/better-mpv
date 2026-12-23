@@ -161,6 +161,7 @@ class MetadataService:
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
         self.settings = settings
         self.timeout = timeout
+        self.language = "en" if settings.get("language") == "en" else "ru"
         self.control_dir = Path(settings["control_dir"])
         self.cache_dir = self.control_dir / "cache"
         self.image_dir = self.cache_dir / "images"
@@ -215,10 +216,22 @@ class MetadataService:
     def _token(self) -> str:
         return read_token_file(self.token_file)
 
-    @staticmethod
-    def cache_key(show: dict[str, Any]) -> str:
+    def set_language(self, code: str) -> None:
+        with self._lock:
+            if self.language != code:
+                self.language = code
+                self._invalidate_requests()
+
+    @property
+    def locale(self) -> str:
+        return "en-US" if self.language == "en" else "ru-RU"
+
+    def cache_key(self, show: dict[str, Any]) -> str:
         key = normalize_title(show.get("folder") or show.get("title") or "")
-        return "movie:" + key if key and show.get("kind") == "movie" else key
+        if key and show.get("kind") == "movie":
+            key = "movie:" + key
+        # Unprefixed keys preserve the original Russian cache.
+        return "en:" + key if key and self.language == "en" else key
 
     # ---------- привязки ----------
 
@@ -335,11 +348,19 @@ class MetadataService:
 
     # ---------- публичное чтение ----------
 
+    @staticmethod
+    def _other_language_key(key: str) -> str:
+        return key[3:] if key.startswith("en:") else "en:" + key
+
+    def _other_language_entry(self, key: str) -> dict[str, Any]:
+        entry = self._meta["shows"].get(self._other_language_key(key))
+        return entry if isinstance(entry, dict) else {}
+
     def cached(self, show: dict[str, Any]) -> dict[str, Any] | None:
         key = self.cache_key(show)
         with self._lock:
-            entry = self._meta["shows"].get(key)
-            if not isinstance(entry, dict):
+            entry = self._meta["shows"].get(key) or self._other_language_entry(key)
+            if not isinstance(entry, dict) or not entry:
                 return None
             data = dict(entry)
         year = str(data.get("year") or "")
@@ -478,7 +499,8 @@ class MetadataService:
         if season_number < 0 or episode_number <= 0:
             return None
         with self._lock:
-            item = self._rating_season_locked(key, season_number)
+            item = (self._rating_season_locked(key, season_number)
+                    or self._rating_season_locked(self._other_language_key(key), season_number))
             episodes = item.get("episodes") if isinstance(item, dict) else None
             raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
             if not isinstance(raw, dict):
@@ -504,7 +526,8 @@ class MetadataService:
         if season_number < 0 or episode_number <= 0:
             return ""
         with self._lock:
-            item = self._rating_season_locked(key, season_number)
+            item = (self._rating_season_locked(key, season_number)
+                    or self._rating_season_locked(self._other_language_key(key), season_number))
             episodes = item.get("episodes") if isinstance(item, dict) else None
             raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
             title = raw.get("title") if isinstance(raw, dict) else ""
@@ -524,7 +547,8 @@ class MetadataService:
         if season_number < 0 or episode_number <= 0:
             return None
         with self._lock:
-            item = self._rating_season_locked(key, season_number)
+            item = (self._rating_season_locked(key, season_number)
+                    or self._rating_season_locked(self._other_language_key(key), season_number))
             episodes = item.get("episodes") if isinstance(item, dict) else None
             raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
             filename = os.path.basename(str(raw.get("still") or "")) if isinstance(raw, dict) else ""
@@ -760,7 +784,7 @@ class MetadataService:
         if not token:
             self.last_error = "no_token"
             return None
-        params = urllib.parse.urlencode({"language": "ru-RU"})
+        params = urllib.parse.urlencode({"language": self.locale})
         url = f"{TMDB_BASE}/tv/{int(tmdb_id)}/season/{int(season)}?{params}"
         try:
             data = http_json(url, {"Authorization": "Bearer " + token}, timeout=self.timeout)
@@ -795,7 +819,7 @@ class MetadataService:
             if number > 0 and "name" in item and not _clean_title(item.get("name"))
             and not titles.get(number)
         }
-        if missing:
+        if missing and self.language == "ru":
             # В русской локализации имя может быть пустым — берём английское.
             en_params = urllib.parse.urlencode({"language": "en-US"})
             try:
@@ -1033,11 +1057,7 @@ class MetadataService:
                 year = match.group()
                 title = title[:match.start()].strip(" ([")
             folder = re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web-dl)\b", title, flags=re.I)[0].strip(" -[(") or folder
-        attempts = ["ru-RU"]
-        if not has_cyrillic(folder):
-            attempts.append("en-US")
-        else:
-            attempts.append("en-US")
+        attempts = [self.locale, "ru-RU" if self.language == "en" else "en-US"]
         for language in attempts:
             params = urllib.parse.urlencode({"query": folder, "language": language, "include_adult": "false"})
             if year:
@@ -1065,7 +1085,7 @@ class MetadataService:
 
     def _fetch_details(self, tmdb_id: int, token: str, category="tv") -> dict[str, Any] | None:
         headers = {"Authorization": "Bearer " + token}
-        for language in ("ru-RU", "en-US"):
+        for language in (["en-US"] if self.language == "en" else ["ru-RU", "en-US"]):
             try:
                 data = http_json(f"{TMDB_BASE}/{category}/{tmdb_id}?language={language}", headers, timeout=self.timeout)
             except ProviderError:
@@ -1099,6 +1119,10 @@ class MetadataService:
         mapping = {} if movie else self._mapping_for(show) or {}
         tmdb_id = parse_int(mapping.get("tmdb_id"), 0)
         source = "mapping" if tmdb_id > 0 else "search"
+        if tmdb_id <= 0:
+            with self._lock:
+                existing = self._other_language_entry(self.cache_key(show))
+                tmdb_id = parse_int(existing.get("tmdb_id"), 0)
 
         if tmdb_id <= 0:
             tmdb_id = self._search_show(show.get("folder") or "", token, category) or 0
@@ -1113,6 +1137,8 @@ class MetadataService:
 
         self.image_dir.mkdir(parents=True, exist_ok=True)
         media_id = f"movie_{tmdb_id}" if movie else str(tmdb_id)
+        if self.language == "en":
+            media_id = "en_" + media_id
         poster_file = f"poster_{media_id}.jpg"
         backdrop_file = f"backdrop_{media_id}.jpg"
         poster_path = str(details.get("poster_path") or "")
@@ -1203,20 +1229,23 @@ class MetadataService:
 
     # ---------- очистка и статистика ----------
 
+    def _invalidate_requests(self) -> None:
+        self._epoch += 1
+        self.generation += 1
+        self._queued.clear()
+        self._revisions.clear()
+        self._failed.clear()
+        self._rating_queue.clear()
+        self._rating_fetching.clear()
+        self._rating_failed.clear()
+        self._rating_pending.clear()
+
     def clear_cache(self) -> None:
         with self._disk_lock:
             # Публикуем пустой снимок и его поколение одновременно.
             self.meta_path.unlink(missing_ok=True)
             with self._lock:
-                self._epoch += 1
-                self.generation += 1
-                self._queued.clear()
-                self._revisions.clear()
-                self._failed.clear()
-                self._rating_queue.clear()
-                self._rating_fetching.clear()
-                self._rating_failed.clear()
-                self._rating_pending.clear()
+                self._invalidate_requests()
                 self._meta = {"version": 1, "shows": {}, "episode_ratings": {}}
             try:
                 shutil.rmtree(self.image_dir)

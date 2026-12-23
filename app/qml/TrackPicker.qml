@@ -39,7 +39,7 @@ Rectangle {
             Text {
                 visible: !choices.tracks.length
                 x: 10; y: 8
-                text: 'Аудиодорожки не найдены'
+                text: T.t('Аудиодорожки не найдены')
                 font.family: T.family
                 font.pixelSize: 13
                 color: T.muted
@@ -55,7 +55,7 @@ Rectangle {
                 height: 36
                 padding: 10
                 hoverEnabled: true
-                text: off ? 'Выкл' : [modelData.langLabel, modelData.name].filter(Boolean).join(' · ')
+                text: off ? T.t('Выкл') : [modelData.langLabel, modelData.name].filter(Boolean).join(' · ')
                 Accessible.name: text
                 Accessible.checked: selected
                 background: Rectangle {
@@ -91,14 +91,14 @@ Rectangle {
         spacing: 8
         Choices {
             id: audio
-            heading: 'Аудио'
+            heading: T.t('Аудио')
             subtitles: false
             tracks: picker.panel.audioTracks || []
         }
         Rectangle { Layout.fillHeight: true; width: 1; color: T.line }
         Choices {
             id: subs
-            heading: 'Субтитры'
+            heading: T.t('Субтитры')
             subtitles: true
             tracks: [{ id: 'no' }].concat(picker.panel.subTracks || [])
         }

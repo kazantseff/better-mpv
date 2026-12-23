@@ -37,7 +37,7 @@ ListView {
             spacing: 16
             RowLayout {
                 UiIcon { glyph: 'delete_forever'; color: T.danger; size: 28 }
-                Copy { text: 'Удалить с устройства?'; font.bold: true; font.pixelSize: 22 }
+                Copy { text: T.t('Удалить с устройства?'); font.bold: true; font.pixelSize: 22 }
             }
             Copy {
                 Layout.fillWidth: true
@@ -45,7 +45,7 @@ ListView {
                 font.bold: true; font.pixelSize: 18; wrapMode: Text.Wrap; maximumLineCount: 3
             }
             Copy {
-                text: 'Видеофайлов: ' + (removal.selection.files?.length || 0) + '   ·   ' + (removal.selection.amount || '')
+                text: T.t('Видеофайлов: ') + (removal.selection.files?.length || 0) + '   ·   ' + (removal.selection.amount || '')
                 color: T.muted
             }
             ListView {
@@ -64,15 +64,15 @@ ListView {
             }
             Copy {
                 Layout.fillWidth: true
-                text: 'Эти видео будут удалены навсегда, без корзины. Остальные файлы и папки останутся на диске.'
+                text: T.t('Эти видео будут удалены навсегда, без корзины. Остальные файлы и папки останутся на диске.')
                 wrapMode: Text.Wrap; color: T.danger
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 spacing: 12
-                UiButton { id: cancel; text: 'Отмена'; objectName: 'cancel-delete'; onClicked: removal.close() }
+                UiButton { id: cancel; text: T.t('Отмена'); objectName: 'cancel-delete'; onClicked: removal.close() }
                 UiButton {
-                    text: 'Удалить навсегда'; glyph: 'delete_forever'; ink: T.danger
+                    text: T.t('Удалить навсегда'); glyph: 'delete_forever'; ink: T.danger
                     objectName: 'confirm-delete'
                     enabled: !!removal.selection.token && !app.playerBusy && !app.rescanBusy
                     onClicked: {
@@ -90,13 +90,13 @@ ListView {
             ColumnLayout {
                 Copy { text: page.report.total; font.family: T.display; font.pixelSize: 49; color: T.accent; font.weight: Font.Bold }
                 Copy {
-                    text: 'Видеофайлов: ' + page.report.files + (page.report.unavailable ? '   ·   Размер неизвестен: ' + page.report.unavailable : '')
+                    text: T.t('Видеофайлов: ') + page.report.files + (page.report.unavailable ? T.t('   ·   Размер неизвестен: ') + page.report.unavailable : '')
                     color: T.muted
                 }
             }
             Item { Layout.fillWidth: true }
-            UiButton { text: 'По разделам'; checked: !page.byQuality; onClicked: page.byQuality = false }
-            UiButton { text: 'По разрешению'; checked: page.byQuality; onClicked: page.byQuality = true }
+            UiButton { text: T.t('По разделам'); checked: !page.byQuality; onClicked: page.byQuality = false }
+            UiButton { text: T.t('По разрешению'); checked: page.byQuality; onClicked: page.byQuality = true }
         }
         Rectangle {
             Layout.fillWidth: true; height: 34; radius: 8; color: T.panel
@@ -130,11 +130,11 @@ ListView {
         }
         Copy {
             visible: page.byQuality; color: T.muted; font.pixelSize: 13
-            text: 'Разрешение по меткам в названиях файлов и папок'
+            text: T.t('Разрешение по меткам в названиях файлов и папок')
         }
         Copy {
             Layout.topMargin: 12; Layout.bottomMargin: 7
-            text: page.count ? 'Больше всего места' : 'Добавьте папку с видео в библиотеку'
+            text: page.count ? T.t('Больше всего места') : T.t('Добавьте папку с видео в библиотеку')
             font.pixelSize: 22; font.weight: Font.DemiBold
         }
     }
@@ -159,7 +159,7 @@ ListView {
                     Copy { Layout.fillWidth: true; text: item.modelData.title; font.pixelSize: 17; font.weight: Font.DemiBold }
                     Copy {
                         Layout.fillWidth: true; color: T.muted; font.pixelSize: 13
-                        text: item.modelData.kind === 'movie' ? 'Фильм' : item.modelData.label + '   ·   Файлов: ' + item.modelData.count
+                        text: item.modelData.kind === 'movie' ? T.t('Фильм') : item.modelData.label + T.t('   ·   Файлов: ') + item.modelData.count
                     }
                 }
                 Rectangle {
@@ -170,12 +170,12 @@ ListView {
                 IconButton {
                     glyph: item.opened ? 'expand_less' : 'expand_more'; flatStyle: true
                     opacity: item.modelData.seasons.length ? 1 : 0
-                    enabled: !!item.modelData.seasons.length; hint: 'Размер по сезонам'
+                    enabled: !!item.modelData.seasons.length; hint: T.t('Размер по сезонам')
                     onClicked: page.expanded = item.opened ? '' : item.modelData.key
                 }
                 IconButton {
                     objectName: 'delete-' + item.modelData.key
-                    hint: 'Удалить с устройства · ' + item.modelData.title
+                    hint: T.t('Удалить с устройства · ') + item.modelData.title
                     glyph: 'delete_outline'; ink: T.danger; flatStyle: true
                     enabled: !app.rescanBusy && !app.playerBusy
                     onClicked: {
@@ -183,7 +183,7 @@ ListView {
                         if (removal.selection.token) removal.open()
                     }
                 }
-                IconButton { glyph: 'chevron_right'; hint: 'Открыть'; flatStyle: true; onClicked: app.openShow(item.modelData.key) }
+                IconButton { glyph: 'chevron_right'; hint: T.t('Открыть'); flatStyle: true; onClicked: app.openShow(item.modelData.key) }
             }
             Flow {
                 Layout.fillWidth: true; Layout.leftMargin: 58; spacing: 18

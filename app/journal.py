@@ -1,4 +1,5 @@
 """Local viewing sessions and library preferences, separate from mpv's files."""
+from i18n import tr
 from collections import Counter
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
@@ -17,8 +18,8 @@ _SESSION_ID = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
 def elapsed(seconds):
     hours, minutes = divmod(int(seconds) // 60, 60)
     if hours:
-        return f"{hours} ч {minutes:02} мин"
-    return f"{minutes} мин" if minutes else f"{int(seconds)} с"
+        return tr('{} ч {:02} мин').format(hours, minutes)
+    return tr('{} мин').format(minutes) if minutes else tr('{} с').format(int(seconds))
 
 
 def _finite(value, default=0.0):

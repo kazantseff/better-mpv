@@ -25,10 +25,10 @@ Rectangle {
         if (preview && app.page === 'recent')
             return [show.addedText, [show.newestLabel, show.newestTitle].filter(Boolean).join(' · ') || show.kindLabel].filter(Boolean).join(' · ')
         if (preview) return [show.kindLabel, pr && pr.cardStatus].filter(Boolean).join(' · ')
-        if (show.kind === 'movie') return 'Фильм'
+        if (show.kind === 'movie') return T.t('Фильм')
         if (detail) return show.seasonCountText + ' · ' + show.episodeCountText
-        if (pr && pr.activeLabel) return String(pr.activeLabel) + ' · ' + String(show.kindLabel || 'Сериал')
-        return String(show.kindLabel || 'Сериал')
+        if (pr && pr.activeLabel) return String(pr.activeLabel) + ' · ' + String(show.kindLabel || T.t('Сериал'))
+        return String(show.kindLabel || T.t('Сериал'))
     }
 
     readonly property int baseHeight: detail && show && show.kind !== 'movie' ? 338 :
@@ -177,7 +177,7 @@ Rectangle {
                 if (!root.show) return ''
                 var ov = String(root.show.overview || '')
                 if (ov.length > 0) return ov
-                if (app.metaFetching && !root.show.metaAvailable) return 'Загружаем описание и постер…'
+                if (app.metaFetching && !root.show.metaAvailable) return T.t('Загружаем описание и постер…')
                 return ''
             }
             color: T.ink2
@@ -237,7 +237,7 @@ Rectangle {
                 visible: !root.preview
                 primary: true
                 glyph: 'play_arrow'
-                text: !app.features.resume && root.pr && root.pr.resumeKind === 'continue' ? 'Сначала' : root.pr ? (root.pr.primaryLabel || 'Смотреть') : (root.show ? (root.show.primaryLabel || 'Смотреть') : 'Смотреть')
+                text: !app.features.resume && root.pr && root.pr.resumeKind === 'continue' ? T.t('Сначала') : root.pr ? (root.pr.primaryLabel || T.t('Смотреть')) : (root.show ? (root.show.primaryLabel || T.t('Смотреть')) : T.t('Смотреть'))
                 enabled: !!(root.show && (root.pr ? root.pr.primaryPath : root.show.primaryPath))
                 onClicked: app.playShow(root.show.id)
             }
@@ -245,7 +245,7 @@ Rectangle {
                 width: Math.min(implicitWidth, parent.width)
                 visible: !root.preview && !!(root.pr && root.pr.showNext)
                 glyph: 'skip_next'
-                text: root.width >= 970 && root.pr && root.pr.nextLabel ? 'Следующая серия · ' + root.pr.nextLabel : 'Следующая серия'
+                text: root.width >= 970 && root.pr && root.pr.nextLabel ? T.t('Следующая серия · ') + root.pr.nextLabel : T.t('Следующая серия')
                 onClicked: app.playShowNext(root.show.id)
             }
             UiButton {
@@ -260,7 +260,7 @@ Rectangle {
                 visible: !root.detail
                 primary: root.preview
                 glyph: root.preview ? 'arrow_forward' : 'info'
-                text: 'Подробнее'
+                text: T.t('Подробнее')
                 onClicked: app.openShow(root.show.id)
             }
         }

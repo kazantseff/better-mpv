@@ -23,10 +23,10 @@ ColumnLayout {
         visible: !app.loading && app.libraryError.length > 0 && !page.hasShows
         Layout.fillWidth: true
         iconName: 'error_outline'
-        title: 'Не удалось загрузить библиотеку'
+        title: T.t('Не удалось загрузить библиотеку')
         text: app.libraryError
-        hint: 'Проверьте пути в разделе «Папки библиотеки».'
-        actions: [{ label: 'Повторить', glyph: 'refresh', primary: true, action: 'retry' }]
+        hint: T.t('Проверьте пути в разделе «Папки библиотеки».')
+        actions: [{ label: T.t('Повторить'), glyph: 'refresh', primary: true, action: 'retry' }]
         onActionTriggered: function (action) { if (action === 'retry') app.manualRefresh() }
     }
 
@@ -35,13 +35,13 @@ ColumnLayout {
         visible: !app.loading && app.libraryError.length === 0 && !page.hasShows
         Layout.fillWidth: true
         iconName: 'history'
-        title: app.counts.all > 0 ? 'Пока нечего продолжить' : 'Библиотека пуста'
+        title: app.counts.all > 0 ? T.t('Пока нечего продолжить') : T.t('Библиотека пуста')
         text: app.counts.all > 0
-              ? 'Запустите видео из библиотеки или откройте файл в mpv — прогресс появится здесь автоматически.'
-              : 'Проверьте папки с видео. Когда начнёте просмотр, здесь появится кнопка «Продолжить».'
+              ? T.t('Запустите видео из библиотеки или откройте файл в mpv — прогресс появится здесь автоматически.')
+              : T.t('Проверьте папки с видео. Когда начнёте просмотр, здесь появится кнопка «Продолжить».')
         actions: [
-            { label: 'Открыть библиотеку', glyph: 'video_library', primary: app.counts.all > 0, action: 'library' },
-            { label: 'Выбрать папки', glyph: 'folder_open', primary: !app.counts.all, action: 'folders' }
+            { label: T.t('Открыть библиотеку'), glyph: 'video_library', primary: app.counts.all > 0, action: 'library' },
+            { label: T.t('Выбрать папки'), glyph: 'folder_open', primary: !app.counts.all, action: 'folders' }
         ]
         onActionTriggered: function (action) {
             if (action === 'library') app.navigate('library')
@@ -69,7 +69,7 @@ ColumnLayout {
 
             Text {
                 Layout.fillWidth: true
-                text: 'Ещё смотрите'
+                text: T.t('Ещё смотрите')
                 color: T.ink
                 font.family: T.display
                 font.capitalization: Font.AllUppercase
@@ -80,7 +80,7 @@ ColumnLayout {
             IconButton {
                 visible: page.otherCount > 3
                 glyph: 'chevron_left'
-                hint: 'Назад'
+                hint: T.t('Назад')
                 flatStyle: true
                 enabled: page.offset > 0
                 onClicked: page.offset = Math.max(0, page.offset - 1)
@@ -88,7 +88,7 @@ ColumnLayout {
             IconButton {
                 visible: page.otherCount > 3
                 glyph: 'chevron_right'
-                hint: 'Далее'
+                hint: T.t('Далее')
                 flatStyle: true
                 enabled: page.offset + 3 < page.otherCount
                 onClicked: page.offset = page.offset + 1

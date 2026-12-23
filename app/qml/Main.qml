@@ -9,7 +9,7 @@ ApplicationWindow {
     height: 900
     minimumWidth: 1020
     minimumHeight: 700
-    title: 'BetterMPV — Центр управления'
+    title: T.t('BetterMPV — Центр управления')
     color: T.bg
     palette.highlight: T.accent
     palette.highlightedText: T.accentInk
@@ -246,14 +246,14 @@ ApplicationWindow {
                 ColumnLayout {
                     spacing: 3
                     Text {
-                        text: app.busyText || 'Подождите…'
+                        text: app.busyText || T.t('Подождите…')
                         color: T.ink
                         font.family: T.family
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
                     }
                     Text {
-                        text: (app.busyText || '').indexOf('Закрываю') >= 0 ? 'Закрытие mpv' : 'Подготовка видео'
+                        text: (app.busyText || '').indexOf(T.t('Закрываю')) >= 0 ? T.t('Закрытие mpv') : T.t('Подготовка видео')
                         color: T.muted
                         font.family: T.family
                         font.pixelSize: 12
@@ -278,11 +278,11 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 color: T.ink; font.family: T.family; font.pixelSize: 17; font.bold: true
-                text: 'Далее  ' + (app.countdown.label || '') + '   ·   ' + (app.countdown.seconds || 0) + ' с'
+                text: T.t('Далее  ') + (app.countdown.label || '') + '   ·   ' + (app.countdown.seconds || 0) + T.t(' с')
                 textFormat: Text.PlainText; elide: Text.ElideRight
             }
-            UiButton { text: 'Отмена'; onClicked: app.countdownAction(false) }
-            UiButton { text: 'Смотреть сейчас'; primary: true; onClicked: app.countdownAction(true) }
+            UiButton { text: T.t('Отмена'); onClicked: app.countdownAction(false) }
+            UiButton { text: T.t('Смотреть сейчас'); primary: true; onClicked: app.countdownAction(true) }
         }
     }
 

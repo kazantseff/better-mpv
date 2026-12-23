@@ -148,7 +148,7 @@ Item {
                     ColumnLayout {
                         spacing: 1
                         Text {
-                            text: folder.modelData.kind === 'movie' ? 'Фильмы' : folder.modelData.kind === 'anime' ? 'Аниме' : 'Сериалы'
+                            text: folder.modelData.kind === 'movie' ? T.t('Фильмы') : folder.modelData.kind === 'anime' ? T.t('Аниме') : T.t('Сериалы')
                             color: T.ink
                             font.family: T.family
                             font.weight: Font.DemiBold
@@ -165,7 +165,7 @@ Item {
                         }
                     }
                     Text {
-                        text: folder.modelData.exists ? 'Найдено' : 'Нет папки'
+                        text: folder.modelData.exists ? T.t('Найдено') : T.t('Нет папки')
                         color: folder.modelData.exists ? T.green : T.danger
                         font.family: T.family
                         font.pixelSize: 13

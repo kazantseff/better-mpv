@@ -49,6 +49,29 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
     def omdb_season(*episodes):
         return {"Response": "True", "Episodes": list(episodes)}
 
+    def test_language_switch_uses_localized_metadata_without_replacing_russian_cache(self):
+        meta = self.meta
+        original = meta.cached(self.show)["title"]
+        epoch = meta.cache_epoch
+        meta.set_language("en")
+        self.assertNotEqual(epoch, meta.cache_epoch)
+        self.assertEqual(meta.cached(self.show)["title"], original)
+        with patch("tmdb.http_json", side_effect=[
+            {"id": 990091, "name": "Signal Nine", "overview": "An evening at the station."},
+            {"episodes": [{"episode_number": 1, "name": "The Arrival"}]},
+        ]) as fetch:
+            meta.ensure_show(self.show)
+            episode = meta._fetch_episode_ratings(990091, 2, meta.cache_epoch)
+            self.assertEqual(episode["episodes"]["1"]["title"], "The Arrival")
+            self.assertEqual(fetch.call_count, 2)
+            for call in fetch.call_args_list:
+                self.assertIn("language=en-US", call.args[0])
+        self.assertEqual(meta.cached(self.show)["title"], "Signal Nine")
+        meta.set_language("ru")
+        self.assertEqual(meta.cached(self.show)["title"], original)
+        meta.set_language("en")
+        self.assertEqual(meta.cached(self.show)["title"], "Signal Nine")
+
     def test_prefers_omdb_and_fills_unrated_from_tmdb(self):
         calls = []
 

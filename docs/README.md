@@ -1,8 +1,14 @@
 # better-mpv
 
-A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse movies, series and anime, resume an episode, change tracks and subtitles, and see your viewing history. The interface is in Russian.
+A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse movies, series and anime, resume an episode, change tracks and subtitles, and see your viewing history. The interface is available in English and Russian.
 
 ![better-mpv home screen with an empty library](preview.png)
+
+## Language
+
+Open **Настройки** (Settings) and select **English** or **Русский** at the top. The interface switches immediately. Each profile saves its own choice in `control_center/language.txt` under the mpv state directory. New profiles start in Russian. Updating the app does not change your choice.
+
+The language also controls BetterMPV playback messages and TMDB metadata requests. Already cached titles can appear while translations load or when offline. Filenames, custom names and your audio and subtitle selections stay unchanged. Update the bundled mpv scripts with `setup.bat --install` if your installation predates language support.
 
 ## Get started on Windows
 

@@ -18,8 +18,8 @@ Item {
         return ''
     }
     readonly property string trackerHintText: trackerQueryText.length > 0
-        ? 'Искать «' + trackerQueryText + '» на The Pirate Bay'
-        : 'Открыть поиск на The Pirate Bay'
+        ? T.t('Искать «') + trackerQueryText + T.t('» на The Pirate Bay')
+        : T.t('Открыть поиск на The Pirate Bay')
 
     function openTracker() {
         if (app.search.trim().length > 0) {
@@ -55,7 +55,7 @@ Item {
         IconButton {
             visible: app.page === 'show'
             glyph: 'arrow_back'
-            hint: 'Назад'
+            hint: T.t('Назад')
             flatStyle: true
             onClicked: app.goBack()
         }
@@ -68,7 +68,7 @@ Item {
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                text: app.page === 'library' && app.search.trim().length > 0 ? 'Поиск' : app.headerTitle
+                text: app.page === 'library' && app.search.trim().length > 0 ? T.t('Поиск') : app.headerTitle
                 color: T.ink
                 font.family: T.display
                 font.capitalization: Font.AllUppercase
@@ -95,7 +95,7 @@ Item {
         UiButton {
             visible: ['library', 'recent', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
             glyph: 'folder_open'
-            text: 'Папки библиотеки'
+            text: T.t('Папки библиотеки')
             implicitHeight: 42
             onClicked: root.foldersRequested()
         }
@@ -135,7 +135,7 @@ Item {
                     bottomPadding: 0
                     background: Item {}
                     color: T.ink
-                    placeholderText: 'Поиск по библиотеке'
+                    placeholderText: T.t('Поиск по библиотеке')
                     placeholderTextColor: T.muted
                     font.family: T.family
                     font.pixelSize: 14
@@ -158,7 +158,7 @@ Item {
                     implicitWidth: 34
                     implicitHeight: 34
                     glyph: 'close'
-                    hint: 'Очистить поиск'
+                    hint: T.t('Очистить поиск')
                     flatStyle: true
                     onClicked: app.clearSearch()
                 }
@@ -180,7 +180,7 @@ Item {
         IconButton {
             spinning: app.refreshBusy
             glyph: app.refreshBusy ? 'autorenew' : 'refresh'
-            hint: app.refreshBusy ? 'Обновляю…' : 'Обновить данные'
+            hint: app.refreshBusy ? T.t('Обновляю…') : T.t('Обновить данные')
             enabled: !app.refreshBusy
             onClicked: app.manualRefresh()
         }
@@ -188,7 +188,7 @@ Item {
             objectName: 'theme-toggle'
             readonly property bool dark: app.themeId === 'dark'
             glyph: dark ? 'light_mode' : 'dark_mode'
-            hint: dark ? 'Включить светлую тему' : 'Включить тёмную тему'
+            hint: dark ? T.t('Включить светлую тему') : T.t('Включить тёмную тему')
             ink: T.accent
             onClicked: app.setTheme(dark ? 'light' : 'dark')
         }

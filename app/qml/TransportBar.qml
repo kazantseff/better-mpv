@@ -82,25 +82,25 @@ RowLayout {
 
     TransportButton {
         glyph: 'replay_10'
-        hint: 'Назад на 10 с'
+        hint: T.t('Назад на 10 с')
         onClicked: app.seekBy(-10)
     }
     TransportButton {
         glyph: bar.panel.paused ? 'play_arrow' : 'pause'
         iconSize: 24
         ink: T.accent
-        hint: bar.panel.paused ? 'Продолжить' : 'Пауза'
+        hint: bar.panel.paused ? T.t('Продолжить') : T.t('Пауза')
         onClicked: app.togglePause()
     }
     TransportButton {
         glyph: 'forward_10'
-        hint: 'Вперёд на 10 с'
+        hint: T.t('Вперёд на 10 с')
         onClicked: app.seekBy(10)
     }
     TransportButton {
         visible: !!bar.current && bar.current.kind !== 'movie'
         glyph: 'skip_next'
-        hint: bar.panel.nextLabel ? 'Следующая серия · ' + bar.panel.nextLabel : 'Следующая серия'
+        hint: bar.panel.nextLabel ? T.t('Следующая серия · ') + bar.panel.nextLabel : T.t('Следующая серия')
         enabled: !!bar.panel.nextAvailable
         onClicked: app.nextEpisode()
     }
@@ -114,7 +114,7 @@ RowLayout {
     Rail {
         id: seekSlider
         Layout.fillWidth: true
-        Accessible.name: 'Перемотка'
+        Accessible.name: T.t('Перемотка')
         from: 0
         to: bar.panel.duration > 0 ? Number(bar.panel.duration) : 1
         onToChanged: bar.syncSliders()
@@ -144,13 +144,13 @@ RowLayout {
 
     TransportButton {
         glyph: bar.panel.mute ? 'volume_off' : 'volume_up'
-        hint: bar.panel.mute ? 'Включить звук' : 'Выключить звук'
+        hint: bar.panel.mute ? T.t('Включить звук') : T.t('Выключить звук')
         onClicked: app.toggleMute()
     }
     Rail {
         id: volumeSlider
         Layout.preferredWidth: bar.width < 900 ? 76 : 96
-        Accessible.name: 'Громкость'
+        Accessible.name: T.t('Громкость')
         from: 0
         to: Math.max(100, Number(bar.panel.volumeInt) || 0)
         onToChanged: bar.syncSliders()
@@ -168,7 +168,7 @@ RowLayout {
         objectName: 'video-tracks'
         visible: bar.expanded
         glyph: 'subtitles'
-        hint: 'Аудио и субтитры'
+        hint: T.t('Аудио и субтитры')
         ink: bar.host && bar.host.tracksOpen ? T.accent : T.ink
         onClicked: bar.host.tracksOpen = !bar.host.tracksOpen
     }
@@ -176,7 +176,7 @@ RowLayout {
         objectName: 'video-fullscreen'
         visible: app.embeddedVideo
         glyph: bar.expanded ? 'fullscreen_exit' : 'fullscreen'
-        hint: bar.expanded ? 'Выйти из полноэкранного режима (Esc)' : 'На весь экран (F)'
+        hint: bar.expanded ? T.t('Выйти из полноэкранного режима (Esc)') : T.t('На весь экран (F)')
         onClicked: bar.host.setCinema(!bar.expanded)
     }
 }

@@ -96,6 +96,46 @@ class WindowTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             QTest.qWait(10)
 
+    def test_language_updates_open_settings_and_persists_per_profile(self):
+        import i18n
+        import viewmodel as vm
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        app.enable_async_scans()
+        app.navigate("settings")
+        QTest.qWait(50)
+        self.assertEqual(app.languageId, "ru")
+        self.click(self.find("objectName", "language-en"))
+        self.wait_for(lambda: not app.scanActive)
+        self.assertEqual(app.headerTitle, "Settings")
+        self.assertEqual(self.window.title(), "BetterMPV — Control center")
+        self.find("text", "App language")
+        self.find("text", "Playback")
+        self.find("text", "Remember tracks")
+        self.assertEqual(vm.plural(21, "hour", "hours", "hours"), "hours")
+        self.assertEqual(vm.fmt_bytes(2048), "2.0 KB")
+        self.assertEqual(app.storage["rows"][0]["seasons"][0].split("   ")[0], "Season 1")
+        self.assertEqual(app.playerPanel["current"]["kindLabel"], "TV show")
+        app.navigate("storage")
+        QTest.qWait(60)
+        key = app.storage["rows"][0]["key"]
+        message = []
+        app.toast.connect(lambda text, kind: message.append(text))
+        self.assertFalse(app.prepareDeletion(key))
+        self.assertIn("Close this video in the player first", message)
+        other = ControlBridge(app.settings["config_dir"], app.settings["state_dir"],
+                              logger=logging.getLogger("test"))
+        self.assertEqual(other.languageId, "en")
+        with tempfile.TemporaryDirectory() as separate:
+            self.assertEqual(i18n.read_preference(separate), "ru")
+        app.navigate("settings")
+        QTest.qWait(50)
+        self.click(self.find("objectName", "language-ru"))
+        self.wait_for(lambda: not app.scanActive)
+        self.assertEqual(app.headerTitle, "Настройки")
+        self.find("text", "Воспроизведение")
+        self.assertEqual(i18n.read_preference(app.settings["control_dir"]), "ru")
+
     def test_theme_shortcut_keeps_page_and_syncs_with_picker(self):
         self.app.navigate("library")
         self.app.setSearch("Sample 01")
