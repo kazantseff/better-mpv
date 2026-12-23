@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import 'theme.js' as T
 
 ApplicationWindow {
     id: win
@@ -15,6 +14,14 @@ ApplicationWindow {
     palette.highlight: T.accent
     palette.highlightedText: T.accentInk
     palette.mid: T.muted
+    palette.window: T.bg
+    palette.windowText: T.ink
+    palette.base: T.panel
+    palette.text: T.ink
+    palette.button: T.raised
+    palette.buttonText: T.ink
+    palette.toolTipBase: T.panelAlt
+    palette.toolTipText: T.ink
 
     FontLoader { source: Qt.resolvedUrl('media/manrope.ttf') }
     FontLoader { source: Qt.resolvedUrl('media/oswald.ttf') }

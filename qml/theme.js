@@ -1,39 +1,32 @@
 .pragma library
 
-// Бумага, типографская краска и синий акцент Illustration Studio.
-var bg = '#f9f6ef'
-var side = bg
-var panel = '#fffcf6'
-var panelAlt = '#f0ede5'
-var raised = '#e4dfd5'
-var raisedHover = '#d1ccc1'
-var line = '#c9c4bb'
-var ink = '#1d1b19'
-var ink2 = '#45433e'
-var muted = '#68645e'
-var accent = '#3745a4'
-var accentHover = '#253281'
-var green = '#226749'
-var danger = '#a93622'
-var hover = '#e5e6f4'
-var faint = muted
-var tagBg = '#eeebe3'
-var track = '#d7d3ca'
-var accentInk = '#ffffff'
-var selected = ink
-var selectedBorder = ink
-var info = accent
-var tint = '#e4e6f5'
-var accentBorder = '#979fd2'
-var greenTint = '#e3efe5'
-var greenBorder = '#82ad94'
-var dangerTint = '#f9e3da'
-var dangerBorder = '#d88c7a'
-var infoTint = tint
-var infoBorder = accentBorder
-var tintSoft = '#f0f0f8'
-var veil = '#801a1917'
-var chart = [accent, '#419481', '#cd684e', '#97a1de', '#a25b87', '#d2a443', muted]
+// Illustration Studio: бумажная и ночная палитры для приложения и превью.
+var light = {
+    bg: '#f9f6ef', side: '#f9f6ef', panel: '#fffcf6', panelAlt: '#f0ede5',
+    raised: '#e4dfd5', raisedHover: '#d1ccc1', line: '#c9c4bb',
+    ink: '#1d1b19', ink2: '#45433e', muted: '#68645e',
+    accent: '#3745a4', accentHover: '#253281', accentInk: '#ffffff',
+    accentBorder: '#979fd2', hover: '#e5e6f4', tint: '#e4e6f5',
+    green: '#226749', greenBorder: '#82ad94', danger: '#a93622', dangerBorder: '#d88c7a',
+    tagBg: '#eeebe3', track: '#d7d3ca', veil: '#801a1917',
+    film: '#1d1b19', sprocket: '#f9f6ef', art: 'media/cinema.png',
+    posterInks: ['#3745a4', '#1d1b19', '#226749', '#253281'],
+    posterText: '#f9f6ef',
+    chart: ['#419481', '#cd684e', '#97a1de', '#a25b87', '#d2a443']
+}
+var dark = {
+    bg: '#14151b', side: '#101116', panel: '#1d1f28', panelAlt: '#232631',
+    raised: '#30333f', raisedHover: '#595e70', line: '#454956',
+    ink: '#f6f1e7', ink2: '#d3d1cf', muted: '#abaebb',
+    accent: '#a9b5ff', accentHover: '#c7ceff', accentInk: '#10132a',
+    accentBorder: '#737fc8', hover: '#2a304b', tint: '#292f50',
+    green: '#89d8af', greenBorder: '#518e73', danger: '#ff9988', dangerBorder: '#af635a',
+    tagBg: '#303340', track: '#424553', veil: '#ae070810',
+    film: '#090a10', sprocket: '#9299b6', art: 'media/cinema-dark.png',
+    posterInks: ['#303f93', '#423d52', '#205154', '#25316b'],
+    posterText: '#f6f1e7',
+    chart: ['#67bfaa', '#f59378', '#7786cf', '#ce90b6', '#e3b862']
+}
 var family = 'Manrope'
 var display = 'Oswald'
 var mono = 'Consolas'

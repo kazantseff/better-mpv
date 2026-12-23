@@ -95,6 +95,44 @@ class WindowTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             QTest.qWait(10)
 
+    def test_theme_shortcut_keeps_page_and_syncs_with_picker(self):
+        self.app.navigate("library")
+        self.app.setSearch("Sample 01")
+        toggle = self.find("objectName", "theme-toggle")
+        self.assertEqual(toggle.property("glyph"), "dark_mode")
+        self.click(toggle)
+        self.assertEqual(self.app.themeId, "dark")
+        self.assertEqual(toggle.property("glyph"), "light_mode")
+        self.assertEqual(self.app.page, "library")
+        self.assertEqual(self.app.search, "Sample 01")
+        self.app.clearSearch()
+        self.click(self.find("section", "settings"))
+        self.click(self.find("text", "Оформление"))
+        self.assertTrue(self.find("objectName", "theme-dark").property("active"))
+        self.click(toggle)
+        self.assertTrue(self.find("objectName", "theme-light").property("active"))
+        self.assertEqual(self.commands, [])
+
+    def test_theme_picker_updates_live_and_persists(self):
+        app = self.app
+        self.assertEqual(app.themeId, "light")
+        original = self.window.color()
+        self.click(self.find("section", "settings"))
+        self.click(self.find("text", "Оформление"))
+        self.click(self.find("objectName", "theme-dark"))
+        self.assertEqual(app.themeId, "dark")
+        self.assertLess(self.window.color().lightness(), original.lightness())
+        self.assertTrue(self.find("objectName", "theme-dark").property("active"))
+        app.setTheme("unknown")
+        self.assertEqual(app.themeId, "dark")
+        other = ControlBridge(app.settings["config_dir"], app.settings["state_dir"],
+                              logger=logging.getLogger("test"))
+        self.assertEqual(other.themeId, "dark")
+        self.click(self.find("objectName", "theme-light"))
+        self.assertEqual(self.window.color(), original)
+        self.assertEqual(app.themeId, "light")
+        self.assertEqual(self.commands, [])
+
     def test_settings_toggles_and_subtitle_preview(self):
         app = self.app
         self.click(self.find("section", "settings"))

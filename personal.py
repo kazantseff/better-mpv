@@ -16,6 +16,7 @@ from media import normalize_key
 
 class PersonalBridge(QObject):
     _qualityResult = Signal(object)
+    themeChanged = Signal()
     optionsChanged = Signal()
     filtersChanged = Signal()
     probeChanged = Signal()
@@ -57,6 +58,16 @@ class PersonalBridge(QObject):
             return False
         self.optionsChanged.emit()
         return True
+
+    @Property(str, notify=themeChanged)
+    def themeId(self):
+        return "dark" if self.journal.options.get("theme") == "dark" else "light"
+
+    @Slot(str)
+    def setTheme(self, theme_id):
+        if theme_id in ("light", "dark") and theme_id != self.themeId:
+            if self._save("theme", theme_id):
+                self.themeChanged.emit()
 
     @Property("QVariantMap", notify=optionsChanged)
     def features(self):

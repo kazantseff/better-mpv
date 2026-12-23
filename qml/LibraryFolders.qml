@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
-import 'theme.js' as T
 
 Popup {
     id: editor

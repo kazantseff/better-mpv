@@ -1,5 +1,4 @@
 import QtQuick
-import 'theme.js' as T
 
 Rectangle {
     id: box
@@ -8,7 +7,7 @@ Rectangle {
     property bool showTitle: true
     property int hue: 0
     readonly property bool typographic: showTitle && title.length > 0 && width > 96 && photo.status !== Image.Ready
-    readonly property color printInk: [T.accent, T.ink, T.green, T.accentHover][hue % 4]
+    readonly property color printInk: T.colors.posterInks[hue % T.colors.posterInks.length]
     property real imageRadius: 0
 
     radius: imageRadius
@@ -29,7 +28,7 @@ Rectangle {
                 x: -parent.width * 0.3
                 height: parent.height * (0.012 + index * 0.012)
                 y: parent.height * (0.74 + index * 0.09)
-                color: T.bg
+                color: T.colors.posterText
             }
         }
         Rectangle {
@@ -38,7 +37,7 @@ Rectangle {
             x: parent.width * ((box.hue % 11) / 10 - 0.42)
             y: -height * 0.55
             border.width: Math.max(2, width * 0.09)
-            border.color: T.bg
+            border.color: T.colors.posterText
             color: T.transparent
         }
     }
@@ -47,7 +46,7 @@ Rectangle {
         visible: box.showTitle && photo.status !== Image.Ready && box.title.length > 0
         width: Math.max(0, parent.width - 28)
         anchors.centerIn: parent
-        color: box.typographic ? T.bg : T.ink
+        color: box.typographic ? T.colors.posterText : T.ink
         font.capitalization: Font.AllUppercase
         font.bold: true
         font.family: T.display

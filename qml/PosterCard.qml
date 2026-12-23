@@ -1,5 +1,4 @@
 import QtQuick
-import 'theme.js' as T
 
 Item {
     id: card

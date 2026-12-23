@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import 'theme.js' as T
 
 Item {
     id: root
@@ -142,6 +141,14 @@ Item {
             hint: app.refreshBusy ? 'Обновляю…' : 'Обновить данные'
             enabled: !app.refreshBusy
             onClicked: app.manualRefresh()
+        }
+        IconButton {
+            objectName: 'theme-toggle'
+            readonly property bool dark: app.themeId === 'dark'
+            glyph: dark ? 'light_mode' : 'dark_mode'
+            hint: dark ? 'Включить светлую тему' : 'Включить тёмную тему'
+            ink: T.accent
+            onClicked: app.setTheme(dark ? 'light' : 'dark')
         }
     }
 

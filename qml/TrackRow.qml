@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import 'theme.js' as T
 
 Rectangle {
     id: root

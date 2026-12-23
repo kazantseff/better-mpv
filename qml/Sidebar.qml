@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import 'theme.js' as T
 
 Rectangle {
     id: rail
@@ -114,10 +113,12 @@ Rectangle {
             Canvas {
                 width: 43; height: 36
                 anchors.verticalCenter: parent.verticalCenter
+                readonly property color logoColor: T.accent
+                onLogoColorChanged: requestPaint()
                 onPaint: {
                     const c = getContext('2d')
                     c.reset()
-                    c.fillStyle = T.accent
+                    c.fillStyle = logoColor
                     for (let i = 0; i < 2; ++i) {
                         const x = i * 10
                         c.beginPath()

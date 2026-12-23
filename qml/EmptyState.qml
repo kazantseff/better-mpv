@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import 'theme.js' as T
 
 Item {
     id: root
@@ -34,7 +33,7 @@ Item {
             fillMode: Image.PreserveAspectCrop
             clip: true
             asynchronous: true
-            source: root.illustrated && root.visible ? Qt.resolvedUrl('media/cinema.png') : ''
+            source: root.illustrated && root.visible ? T.artwork : ''
         }
         FilmEdge { anchors.right: art.left; height: parent.height }
     }

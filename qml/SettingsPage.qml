@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import 'theme.js' as T
 
 ColumnLayout {
     id: page
@@ -46,7 +45,7 @@ ColumnLayout {
     RowLayout {
         spacing: 8
         Repeater {
-            model: ['Воспроизведение','Данные','Интерфейс']
+            model: ['Воспроизведение','Данные','Интерфейс','Оформление']
             UiButton {
                 required property int index
                 required property string modelData
@@ -57,10 +56,16 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         UiButton { visible: page.tab === 0; glyph: 'subtitles'; text: 'Стиль субтитров'; onClicked: editor.open() }
     }
+    ThemePicker {
+        visible: page.tab === 3
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+    }
     ListView {
         id: list
+        visible: page.tab !== 3
         Layout.fillWidth: true; Layout.fillHeight: true; clip: true
-        model: page.sections[page.tab]
+        model: page.sections[page.tab] || []
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
         bottomMargin: 20; spacing: 3

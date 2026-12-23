@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import 'theme.js' as T
 
 Rectangle {
     id: root
@@ -44,7 +43,7 @@ Rectangle {
         width: parent.width - root.copyWidth
         height: parent.height
         clip: true
-        Rectangle { anchors.fill: parent; color: T.ink }
+        Rectangle { anchors.fill: parent; color: T.film }
         Image {
             id: still
             anchors.fill: parent
@@ -56,7 +55,7 @@ Rectangle {
         }
         Image {
             anchors.fill: parent
-            source: root.visible && (!root.bgPath || still.status === Image.Error) ? Qt.resolvedUrl('media/cinema.png') : ''
+            source: root.visible && (!root.bgPath || still.status === Image.Error) ? T.artwork : ''
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
         }

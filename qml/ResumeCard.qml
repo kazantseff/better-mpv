@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import 'theme.js' as T
 
 Rectangle {
     id: root
@@ -58,7 +57,7 @@ Rectangle {
         visible: artMouse.containsMouse
         glyph: 'play_circle'
         size: 56
-        color: T.accentInk
+        color: 'white'
     }
 
     ProgressLine {

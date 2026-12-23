@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import 'theme.js' as T
 
 Button {
     id: ctl
