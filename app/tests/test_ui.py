@@ -46,7 +46,9 @@ class WindowTests(unittest.TestCase):
         app.tmdb._token = lambda: ""
         app.tmdb._omdb_key = lambda: ""
         app.player_manager.try_reconnect = lambda: False
-        folder = Path(tmp.name) / "Series"
+        # Windows runners may expose TEMP through an 8.3 alias. The storage
+        # guard expects canonical paths and rejects redirected files.
+        folder = Path(tmp.name).resolve(strict=True) / "Series"
         app.settings["library_roots"] = [str(folder)]
         for i in range(18):
             show = folder / f"Sample {i:02}"
