@@ -1,6 +1,6 @@
 # Working on better-mpv
 
-These instructions apply to the whole repository. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the code map and [README.md](README.md) for Windows setup.
+These instructions apply to the whole repository. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the code map and [README.md](docs/README.md) for Windows setup.
 
 ## Start each task
 
@@ -11,14 +11,14 @@ These instructions apply to the whole repository. Read [CONTRIBUTING.md](CONTRIB
 ## Preserve the shared app
 
 - Keep changes focused. Preserve existing behavior, Russian UI labels, keyboard controls, settings, watch progress and history unless the task explicitly changes them.
-- When bringing in another copy's features, compare files side by side and port one feature at a time. Follow the Python logic through the Qt bridge and QML controls. Never replace the shared checkout or the entire `qml/` folder with an older copy.
-- Reuse components in `qml/` and design tokens in `qml/theme.js`. Keep unrelated visual changes out of playback and library fixes.
+- When bringing in another copy's features, compare files side by side and port one feature at a time. Follow the Python logic through the Qt bridge and QML controls. Never replace the shared checkout or the entire `app/qml/` folder with an older copy.
+- Reuse components in `app/qml/` and design tokens in `app/qml/theme.js`. Keep unrelated visual changes out of playback and library fixes.
 - Read paths, titles and user preferences from configuration, library data or the appropriate runtime source. Never hardcode a contributor's values in application logic or fallbacks.
 
 ## Verify changes
 
 - Use `setup.bat` for a new checkout or changed dependencies. Use synthetic media and temporary configuration and state directories for tests. Keep real libraries, credentials and viewing databases untouched.
-- Add regression coverage for behavior changes. Run focused tests while editing and `check.bat --ci` before submitting. It runs the offline Windows suite, startup check and named-pipe test. Report any failures or skipped checks.
+- Add regression coverage for behavior changes. Run focused tests while editing and `tools/check.bat --ci` before submitting. It runs the offline Windows suite, startup check and named-pipe test. Report any failures or skipped checks.
 - For UI changes, check empty and populated screens at 1020×700 and 1400×900, including long Russian titles. For playback changes, report separately whether you exercised real mpv. If live verification remains, give a short test plan and explain what the offline checks cannot establish.
 
 ## Publish safely

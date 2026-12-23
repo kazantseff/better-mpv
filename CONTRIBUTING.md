@@ -21,7 +21,7 @@ Create a branch from the latest `main`. Keep your old installation in a separate
 
 ```powershell
 git switch -c feature/track-selection
-git diff --no-index -- .\player.py ..\previous-copy\player.py
+git diff --no-index -- .\app\player.py ..\previous-copy\player.py
 ```
 
 The comparison only shows differences. Exit code 1 means the files differ. Check the relevant Python methods, bridge calls and QML controls together. Preserve unrelated layout changes in the shared version. Include a regression test with synthetic data. Avoid copying your old installation over the checkout.
@@ -36,11 +36,11 @@ The comparison only shows differences. Exit code 1 means the files differ. Check
    git switch -c fix/subtitle-preview
    ```
 
-2. Edit the code and run **check.bat**. It runs offline tests, a startup check and a Windows named-pipe test. Test real playback separately if your change affects mpv.
+2. Edit the code and run **tools/check.bat**. It runs offline tests, a startup check and a Windows named-pipe test. Test real playback separately if your change affects mpv.
 3. Check **Changes** in GitHub Desktop. Select just the files that belong to the change, commit, then **Publish branch** and **Create pull request**. The command-line equivalent for a change to the subtitle preview is below.
 
    ```powershell
-   git add -- qml/Subtitles.qml tests/test_ui.py
+   git add -- app/qml/Subtitles.qml app/tests/test_ui.py
    git diff --cached
    git commit -m "Keep subtitle preview readable"
    git push -u origin HEAD
@@ -54,6 +54,8 @@ The comparison only shows differences. Exit code 1 means the files differ. Check
 Every pushed branch is public. Review the diff before pushing. Keep tokens, personal paths, media, downloaded posters, logs, database files and screenshots of real libraries out of commits, issues and pull requests. Use a temporary test library for screenshots.
 
 ## Where to make changes
+
+Application paths below are relative to `app/`. The installer and icon builder are in `tools/`, the mpv scripts in `mpv/` and the [setup guide](docs/README.md) in `docs/`.
 
 | Area | Files |
 |---|---|

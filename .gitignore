@@ -64,5 +64,12 @@ portable_config/
 *.png
 *.webp
 *.gif
-!/qml/media/cinema.png
+!/app/qml/media/cinema.png
+!/app/qml/media/cinema-dark.png
 !/docs/preview.png
+
+/docs/local/
+!/app/assets/better-mpv-256.png
+!/mpv/intro_skip/
+!/mpv/script-opts/
+!/mpv/script-opts/watch_time.conf

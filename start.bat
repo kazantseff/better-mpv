@@ -7,7 +7,7 @@ for %%D in (".venv" "..\.venv" "..\..\.venv") do (
     if exist "%%~fD\Scripts\pythonw.exe" (
         "%%~fD\Scripts\python.exe" -B -c "import PySide6; assert PySide6.__version__ == '6.12.1'" >nul 2>&1
         if not errorlevel 1 (
-            start "" "%%~fD\Scripts\pythonw.exe" -B "%~dp0main.py"
+            start "" "%%~fD\Scripts\pythonw.exe" -B "%~dp0app\main.py"
             popd
             exit /b 0
         )
@@ -15,7 +15,7 @@ for %%D in (".venv" "..\.venv" "..\..\.venv") do (
 )
 python -B -c "import PySide6; assert PySide6.__version__ == '6.12.1'" >nul 2>&1
 if not errorlevel 1 (
-    start "" pythonw.exe -B "%~dp0main.py"
+    start "" pythonw.exe -B "%~dp0app\main.py"
     popd
     exit /b 0
 )

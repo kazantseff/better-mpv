@@ -1,0 +1,17 @@
+import QtQuick
+
+// Perforated edge shared by cover art and missing posters.
+Rectangle {
+    id: strip
+    color: T.film
+    width: 18
+    clip: true
+    Column {
+        anchors.centerIn: parent
+        spacing: 9
+        Repeater {
+            model: Math.ceil(strip.height / 15)
+            Rectangle { width: 9; height: 6; radius: 1; color: T.sprocket }
+        }
+    }
+}

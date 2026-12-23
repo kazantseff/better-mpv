@@ -1,0 +1,65 @@
+# better-mpv
+
+A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse movies, series and anime, resume an episode, change tracks and subtitles, and see your viewing history. The interface is available in English and Russian.
+
+![better-mpv home screen with an empty library](preview.png)
+
+## Language
+
+Open **Настройки** (Settings) and select **English** or **Русский** at the top. The interface switches immediately. Each profile saves its own choice in `control_center/language.txt` under the mpv state directory. New profiles start in Russian. Updating the app does not change your choice.
+
+The language also controls BetterMPV playback messages and TMDB metadata requests. Already cached titles can appear while translations load or when offline. Filenames, custom names and your audio and subtitle selections stay unchanged. Update the bundled mpv scripts with `setup.bat --install` if your installation predates language support.
+
+## Get started on Windows
+
+1. Install [Python 3.12 for Windows](https://www.python.org/downloads/windows/) with the Python launcher and [mpv](https://mpv.io/installation/).
+2. [Download the source ZIP](https://github.com/kazantseff/better-mpv/archive/refs/heads/main.zip) and extract it, or clone the repository if you plan to contribute.
+3. If mpv is outside PATH, create `mpv.local` beside `start.bat` with the full path to `mpv.exe` on one line, without quotes. Git ignores this file. The launchers also respect `BETTER_MPV_MPV_EXE` and `MPV_EXE` if already set.
+4. Double-click **setup.bat**. It creates a local `.venv` and installs the pinned Python dependencies. Choose **Y** for mpv integration or **N** for the standalone library. Run setup again after moving the checkout or updating the scripts.
+5. Open **start.bat**. Select **Папки библиотеки** and add your video folders. Choose **Фильмы** for movies, **Сериалы** for shows or **Аниме** for anime. Give each series its own subfolder.
+
+Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
+
+In **History**, each movie or episode appears once per day. The row shows the first start time and total time watched. Select the session count to see each start time and duration. The arrow at the right opens the title in your library.
+
+In **Хранилище**, the trash icon lists the video's paths and total size. **Удалить навсегда** permanently deletes only the listed video files, bypassing the Recycle Bin. For a series this includes every listed episode across all seasons. Close the current title before deleting it. Other files and folders are kept.
+
+After installing the integration, **F9** can still connect to a separately launched mpv window. Selecting a video from the library closes that connected session and starts embedded playback. Close an older copy of BetterMPV before trying a new build.
+
+[Руководство по просмотру и настройкам](VIEWING.md) · [Contributing and bringing over existing changes](../CONTRIBUTING.md)
+
+## Windows integration
+
+Run `setup.bat --install` for dependencies, a Desktop shortcut and the bundled scripts. Keep the checkout in place. The shortcut and F9 use its Python environment and icon. The installer targets `MPV_HOME` or `%APPDATA%\mpv`. It keeps mpv.conf, library folders and credentials intact. Existing files it replaces are backed up in `better-mpv-backups` under that profile. Restart mpv after setup.
+
+- **F9** opens or focuses BetterMPV and connects to an external local player. Only one player can be controlled at a time. A player already using another IPC address keeps that address.
+- **Watch time** records local playback in `%LOCALAPPDATA%\mpv\watch_time.jsonl` even with the window closed. It excludes pauses, buffering and seeks. The library imports matching items. To stop the script itself, set `enabled=no` in `script-opts\watch_time.conf` and restart mpv. The app’s history and progress settings separately control importing.
+- The bundle also includes resume, night audio, sleep timer, blur and Intro Skip. Intro Skip can query online providers for episode timestamps. Disable it for standalone mpv with `enabled=no` in `script-opts\intro_skip.conf`.
+
+## Optional integrations
+
+**Posters and descriptions.** Get your own API Read Access Token in [TMDB settings](https://www.themoviedb.org/settings/api). Set the `TMDB_BEARER_TOKEN` environment variable or add a line to the local file `%APPDATA%\mpv\intro_skip\.env`. Create the folder if needed.
+
+```dotenv
+TMDB_BEARER_TOKEN=replace_with_your_own_token
+```
+
+In **Настройки → Данные**, enable **Загружать данные TMDB**, then refresh the library. **Статус и кэш → Проверить API** checks connectivity. Online matching sends title queries to TMDB. Leave the token unset to use a local library without automatic posters.
+
+**Episodes.** Open a show to load episode titles, stills and ratings. TMDB supplies the pictures and localized titles. An optional `OMDB_API_KEY` in the same file or environment enables IMDb ratings through OMDb. Missing ratings fall back to TMDB when available. Offline viewing uses cached data.
+
+**The Pirate Bay.** Click the external link in the toolbar or on a title to open a search in your browser. The query or selected title goes to the site only on click. The app does not download torrents.
+
+**Video tools.** Install ffprobe for resolution detection when filenames lack quality tags. The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.
+
+## Local data
+
+On Windows, the default configuration folder is `%APPDATA%\mpv`. The app stores its database and artwork cache under `%LOCALAPPDATA%\mpv\control_center`. Folder choices are saved in `script-opts\resume_last.conf` under the configuration folder. Different checkouts on the same PC normally share these settings. Run `python app/main.py --help` for custom paths.
+
+## Credits
+
+- Episode metadata, mpv integration and the Windows shortcut build on [vusketta’s fork](https://github.com/vusketta/better-mpv/tree/5a564cb4ce1e2ce4307cbc781faed2af7e79ccbc).
+
+- [Manrope](../app/qml/media/manrope-OFL.txt) and [Oswald](../app/qml/media/oswald-OFL.txt) ship with their SIL Open Font Licenses. [Material Icons Round](../app/qml/media/LICENSE) ships with its Apache license.
+- Both cinema illustrations were generated for this interface. The preview uses an empty test library.
+- This product uses the TMDB API but is not endorsed or certified by TMDB.

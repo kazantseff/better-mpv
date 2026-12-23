@@ -1,0 +1,316 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+ApplicationWindow {
+    id: win
+    visible: true
+    width: 1400
+    height: 900
+    minimumWidth: 1020
+    minimumHeight: 700
+    title: T.t('BetterMPV — Центр управления')
+    color: T.bg
+    palette.highlight: T.accent
+    palette.highlightedText: T.accentInk
+    palette.mid: T.muted
+    palette.window: T.bg
+    palette.windowText: T.ink
+    palette.base: T.panel
+    palette.text: T.ink
+    palette.button: T.raised
+    palette.buttonText: T.ink
+    palette.toolTipBase: T.panelAlt
+    palette.toolTipText: T.ink
+
+    FontLoader { source: Qt.resolvedUrl('media/manrope.ttf') }
+    FontLoader { source: Qt.resolvedUrl('media/oswald.ttf') }
+    FontLoader { id: icons; source: Qt.resolvedUrl('media/Round.ttf') }
+    readonly property string iconFamily: icons.status === FontLoader.Ready ? icons.name : ''
+
+    property bool cinema: false
+    property bool restoreMaximized: false
+    property bool controlsShown: true
+    property bool tracksOpen: false
+    readonly property Item videoOverlay: tracksOpen && cinema ? trackPicker : null
+    readonly property bool live: app.page === 'player' && app.embeddedVideo
+    readonly property Item videoTarget: !live || app.playerBusy || folders.visible ||
+        !pages.item || pages.item.videoBlocked ? null : cinema ? stage : (pages.item.videoSlot ?? null)
+    readonly property Item videoClip: cinema ? unobscured : pages
+    readonly property Item transportDock: dock
+    function setCinema(on) {
+        if (cinema === on || (on && !live)) return
+        if (on) {
+            restoreMaximized = visibility === Window.Maximized
+            cinema = true
+            showFullScreen()
+            cinemaInput.forceActiveFocus()
+            controlsShown = true
+        } else {
+            tracksOpen = false
+            cinema = false
+            controlsShown = true
+            if (restoreMaximized) showMaximized()
+            else showNormal()
+        }
+    }
+    onLiveChanged: if (!live) setCinema(false)
+
+    readonly property bool compactSidebar: width < 1140
+    readonly property int sideWidth: compactSidebar ? 72 : 268
+    readonly property int sideGap: compactSidebar ? 22 : 32
+    readonly property var pageComponent: {
+        switch (app.page) {
+        case 'continue': return home
+        case 'settings': return settingsPage
+        case 'storage': return storage
+        case 'recent':
+        case 'movie':
+        case 'series':
+        case 'anime':
+        case 'library': return library
+        case 'show': return show
+        case 'player': return player
+        case 'history': return history
+        case 'stats': return stats
+        case 'status': return status
+        default: return home
+        }
+    }
+
+    Shortcut {
+        sequence: 'Esc'
+        enabled: !win.cinema && app.search.length > 0 && !app.playerBusy && !folders.visible
+        onActivated: app.clearSearch()
+    }
+
+    Shortcut {
+        sequence: 'Esc'
+        enabled: win.cinema
+        onActivated: {
+            if (win.tracksOpen) win.tracksOpen = false
+            else win.setCinema(false)
+        }
+    }
+    Shortcut {
+        sequences: ['F11', 'F']
+        enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
+        onActivated: win.setCinema(!win.cinema)
+    }
+    Shortcut {
+        sequence: 'Space'
+        enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
+        onActivated: app.togglePause()
+    }
+    function openLibraryFolders() { folders.open() }
+    LibraryFolders { id: folders; objectName: 'libraryFolders' }
+
+    Sidebar {
+        id: side
+        enabled: !app.playerBusy
+        compact: win.compactSidebar
+        width: win.sideWidth
+        height: parent.height
+    }
+
+    ColumnLayout {
+        enabled: !app.playerBusy
+        x: side.width + win.sideGap
+        y: 0
+        width: win.width - x - win.sideGap
+        height: parent.height
+        spacing: 0
+
+        TopBar {
+            id: bar
+            onFoldersRequested: win.openLibraryFolders()
+            Layout.fillWidth: true
+            Layout.preferredHeight: win.height < 760 ? 96 : 112
+        }
+
+        Loader {
+            id: pages
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            sourceComponent: win.pageComponent
+        }
+    }
+
+    // Длинные списки прокручиваются самостоятельно.
+    component ScrollingPage: Flickable {
+        id: scroller
+        required property Component page
+        readonly property Item videoSlot: content.item?.videoSlot ?? null
+        readonly property bool videoBlocked: !!content.item?.videoBlocked
+        clip: true
+        contentWidth: width
+        contentHeight: content.height + 42
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 7 }
+        Loader {
+            id: content
+            width: scroller.width
+            sourceComponent: scroller.page
+        }
+    }
+
+    Rectangle {
+        id: stage
+        anchors.fill: parent
+        z: 700
+        color: 'black'
+        visible: win.cinema
+        Item {
+            id: unobscured
+            width: parent.width
+            height: parent.height - (bottomBar.visible ? bottomBar.height : 0)
+        }
+        VideoGestures { id: cinemaInput; anchors.fill: parent }
+        MouseArea {
+            anchors.fill: parent
+            visible: win.tracksOpen
+            onClicked: win.tracksOpen = false
+        }
+        TrackPicker {
+            id: trackPicker
+            anchors.right: parent.right
+            anchors.bottom: bottomBar.top
+            anchors.rightMargin: 18
+            anchors.bottomMargin: 8
+            visible: win.tracksOpen
+        }
+        Rectangle {
+            id: bottomBar
+            objectName: 'cinemaBar'
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: dock.implicitHeight + 12
+            color: T.panel
+            visible: win.controlsShown || win.tracksOpen
+            MouseArea { anchors.fill: parent }
+            ColumnLayout {
+                id: dock
+                anchors.centerIn: parent
+                width: parent.width - 36
+            }
+        }
+    }
+
+    BusyIndicator {
+        anchors.centerIn: parent
+        running: app.loading && !app.playerBusy && ['continue', 'recent', 'movie', 'series', 'anime', 'library'].includes(app.page)
+        visible: running
+        palette.dark: T.accent
+    }
+
+    // Затемнение и блокировка ввода, пока запускается/загружается/закрывается mpv.
+    Rectangle {
+        anchors.fill: parent
+        visible: app.playerBusy
+        z: 900
+        color: T.veil
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onWheel: function (wheel) { wheel.accepted = true }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 300
+            height: 98
+            radius: T.radiusLg
+            color: T.panel
+            border.width: 1
+            border.color: T.raised
+
+            RowLayout {
+                anchors.centerIn: parent
+                spacing: 14
+
+                UiIcon {
+                    id: spinIcon
+                    glyph: 'autorenew'
+                    size: 28
+                    color: T.accent
+                    RotationAnimator on rotation {
+                        running: app.playerBusy
+                        loops: Animation.Infinite
+                        from: 0
+                        to: 360
+                        duration: 900
+                    }
+                }
+                ColumnLayout {
+                    spacing: 3
+                    Text {
+                        text: app.busyText || T.t('Подождите…')
+                        color: T.ink
+                        font.family: T.family
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        text: (app.busyText || '').indexOf(T.t('Закрываю')) >= 0 ? T.t('Закрытие mpv') : T.t('Подготовка видео')
+                        color: T.muted
+                        font.family: T.family
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 32
+        width: 610; height: 82; radius: T.radiusLg
+        visible: !!app.countdown.seconds
+        color: T.panel
+        border.color: T.accentBorder
+        z: 800
+        RowLayout {
+            anchors.fill: parent; anchors.margins: 16
+            UiIcon { glyph: 'skip_next'; color: T.green; size: 31 }
+            Text {
+                Layout.fillWidth: true
+                color: T.ink; font.family: T.family; font.pixelSize: 17; font.bold: true
+                text: T.t('Далее  ') + (app.countdown.label || '') + '   ·   ' + (app.countdown.seconds || 0) + T.t(' с')
+                textFormat: Text.PlainText; elide: Text.ElideRight
+            }
+            UiButton { text: T.t('Отмена'); onClicked: app.countdownAction(false) }
+            UiButton { text: T.t('Смотреть сейчас'); primary: true; onClicked: app.countdownAction(true) }
+        }
+    }
+
+    ToastOverlay {
+        id: toast
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        z: 1000
+    }
+
+    Connections {
+        target: app
+        function onToast(text, kind) { toast.show(text, kind) }
+    }
+
+    onClosing: function (close) {
+        // Embedded playback ends with its host. External F9 sessions stay open.
+        app.shutdown()
+    }
+
+    Component { id: settingsPage; SettingsPage {} }
+    Component { id: storage; StoragePage {} }
+    Component { id: history; HistoryPage {} }
+    Component { id: stats; ScrollingPage { page: Component { StatsPage {} } } }
+    Component { id: home; ScrollingPage { page: Component { ContinuePage { onFoldersRequested: win.openLibraryFolders() } } } }
+    Component { id: library; LibraryPage { onFoldersRequested: win.openLibraryFolders() } }
+    Component { id: show; ShowPage {} }
+    Component { id: player; ScrollingPage { page: Component { PlayerPage {} } } }
+    Component { id: status; StatusPage {} }
+}
