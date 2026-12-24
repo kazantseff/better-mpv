@@ -62,6 +62,7 @@ ApplicationWindow {
     readonly property var pageComponent: {
         switch (app.page) {
         case 'continue': return home
+        case 'backlog': return backlog
         case 'settings': return settingsPage
         case 'storage': return storage
         case 'recent':
@@ -321,6 +322,7 @@ ApplicationWindow {
 
     Component { id: settingsPage; SettingsPage {} }
     Component { id: storage; StoragePage {} }
+    Component { id: backlog; BacklogPage { onDiscover: picks.open() } }
     Component { id: history; HistoryPage {} }
     Component { id: stats; ScrollingPage { page: Component { StatsPage {} } } }
     Component { id: home; ScrollingPage { page: Component { ContinuePage { onFoldersRequested: win.openLibraryFolders() } } } }

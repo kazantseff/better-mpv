@@ -500,7 +500,6 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
     missing = show.get("missing", False)
     fileless = bool(show.get("fileless"))
     if fileless:
-        display_title = title
         primary_label = ""
     if missing:
         primary_path = restart_path = restart_label = ""
@@ -517,6 +516,7 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "kind": show.get("kind") or "series",
         "missing": missing,
         "fileless": fileless,
+        "tmdbRef": show.get("tmdb_ref", ""),
         "watched": bool(show.get("watched")) if fileless else bool(
             episode_count and show.get("watched_count") == episode_count),
         "personalRating": show.get("personal_rating", 0),

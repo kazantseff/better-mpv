@@ -154,4 +154,5 @@ class PlanTests(unittest.TestCase):
         with patch("recommendations.http_json", return_value=dict(results=[dict(hit, release_date="2010"), hit])):
             enrich(cards[0], provider)
         self.assertEqual(cards[0]["url"], "https://www.themoviedb.org/movie/11")
+        self.assertEqual(cards[0]["tmdbRef"], "movie:11")
         self.assertEqual(cards[0]["rating"], "★ 8.0")

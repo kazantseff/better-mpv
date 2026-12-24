@@ -943,9 +943,9 @@ class MediaLibrary:
             shows.append(show)
         # Fileless titles never enter the filesystem index, resume matching or missing-file cleanup.
         current = {}
-        for key, kind, title, added, watched in entries:
+        for key, kind, title, added, watched, tmdb_ref in entries:
             entry = dict(id=key, kind=kind, folder=title, added=added, updated=0,
-                         fileless=True, watched=bool(watched), personal_rating=ratings.get(key, 0),
+                         fileless=True, tmdb_ref=tmdb_ref, watched=bool(watched), personal_rating=ratings.get(key, 0),
                          seasons=[], episodes=[], episode_count=0, available_count=0,
                          can_continue=False, has_progress=False, progress=None)
             previous = self._entries.get(key)

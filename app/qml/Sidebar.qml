@@ -24,7 +24,7 @@ Rectangle {
             (app.page === 'show' && !app.navSection && section === 'library')
         visible: section === 'continue' ? app.features.continuePage : app.features[section] !== false
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.max(36, Math.min(48, Math.floor((rail.height - 246) / 12)))
+        Layout.preferredHeight: Math.max(32, Math.min(48, Math.floor((rail.height - 246) / 13)))
         padding: 0
         hoverEnabled: true
         Accessible.name: text + (count >= 0 ? ' (' + count + ')' : '')
@@ -151,6 +151,7 @@ Rectangle {
         }
         GroupTitle { label: T.t('МЕДИАТЕКА') }
         Entry { section: 'continue'; glyph: 'history'; text: T.t('Продолжить просмотр'); count: app.counts.continue }
+        Entry { section: 'backlog'; glyph: 'bookmark'; text: T.t('На потом'); count: app.recommendations.backlogKeys.length }
         Entry { section: 'recent'; glyph: 'new_releases'; text: T.t('Недавно добавлено') }
         Entry { section: 'movie'; glyph: 'movie'; text: T.t('Фильмы'); count: app.counts.movie }
         Entry { section: 'series'; glyph: 'tv'; text: T.t('Сериалы'); count: app.counts.series }

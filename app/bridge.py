@@ -12,6 +12,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 import os
+import re
 import threading
 import time
 from typing import Any
@@ -30,10 +31,11 @@ from media import (
 )
 from player import FILE_ACTIONS
 from player import PlayerError, PlayerManager, default_state
-from tmdb import MetadataService, probe_providers
+from tmdb import MetadataService, ProviderError, probe_providers
 
 LIST_PAGES = ("continue", "series", "anime", "movie", "recent", "library")
-VALID_PAGES = LIST_PAGES + ("show", "player", "status", "history", "stats", "storage", "settings")
+NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog")
+VALID_PAGES = NAV_PAGES + ("show",)
 
 
 def setup_logger(control_dir: str) -> logging.Logger:
@@ -134,6 +136,7 @@ class ControlBridge(PersonalBridge):
     slidersReset = Signal()
     rootsChanged = Signal()
     scanActiveChanged = Signal()
+    titleSuggestions = Signal(int, "QVariantList", str)
 
     def __init__(
         self,
@@ -155,6 +158,8 @@ class ControlBridge(PersonalBridge):
         self.library = MediaLibrary(self.settings)
         self._init_personal()
         self.tmdb = MetadataService(self.settings)
+        self._suggestion_seq = 0
+        self._suggestion_slots = threading.BoundedSemaphore(2)
         self._recommendations = Recommendations(self)
         self.player_manager = PlayerManager(
             self.settings, mpv_exe=mpv_exe, extra_args=[
@@ -1328,6 +1333,8 @@ class ControlBridge(PersonalBridge):
                 subtitle = tr('Поиск «{}» · найдено {}').format(query, len(self._library_views))
             else:
                 subtitle = tr('В библиотеке: {}  ·  Видеофайлов: {}').format(total, episodes)
+        elif self._page == "backlog":
+            title, subtitle = tr("На потом"), tr("Сохранённые рекомендации ChatGPT")
         elif self._page == "history":
             title, subtitle = tr("История просмотра"), tr("По дням · первый запуск и общее время просмотра")
         elif self._page == "stats":
@@ -1384,14 +1391,10 @@ class ControlBridge(PersonalBridge):
         old_page = self._page
         old_nav = self._nav_section
         self._page = page
-        if page in LIST_PAGES:
-            self._nav_section = page
-        elif page in ("player", "status", "history", "stats", "storage", "settings"):
+        if page in NAV_PAGES:
             self._nav_section = page
         elif page == "show":
-            self._nav_section = self._return_page if self._return_page in LIST_PAGES else ""
-            if self._return_page in ("library", "player", "status", "history", "stats", "storage", "settings"):
-                self._nav_section = self._return_page
+            self._nav_section = self._return_page if self._return_page in NAV_PAGES else ""
         if page != old_page:
             self.pageChanged.emit()
         if self._nav_section != old_nav:
@@ -1399,8 +1402,10 @@ class ControlBridge(PersonalBridge):
 
     @Slot(str)
     def navigate(self, page: str) -> None:
-        if page not in LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings"):
+        if page not in NAV_PAGES:
             return
+        if page == "backlog":
+            self._recommendations.refresh_backlog()
         if page in ("history", "stats"):
             if self.journal.flush():
                 self.activityChanged.emit()
@@ -1451,16 +1456,52 @@ class ControlBridge(PersonalBridge):
         except sqlite3.Error:
             self.toast.emit(tr("Не удалось сохранить оценку"), "error")
 
-    @Slot(str, str, str, bool, int, result=str)
-    def saveEntry(self, key, kind, title, watched, score):
+    @Slot()
+    def cancelSuggestions(self):
+        self._suggestion_seq += 1
+
+    @Slot(str, str, result=int)
+    def suggestTitles(self, kind, text):
+        self.cancelSuggestions()
+        seq = self._suggestion_seq
+        query = text.strip()
+        if (kind not in ("movie", "series", "anime") or not 2 <= len(query) <= 200
+                or not self.features["online"] or os.path.isabs(query) or "\\" in query):
+            return 0
+
+        def cancelled():
+            return self._closing or seq != self._suggestion_seq
+
+        def lookup():
+            with self._suggestion_slots:
+                if cancelled():
+                    return
+                results, error = [], ""
+                try:
+                    results = self.tmdb.suggest_titles(kind, query, cancelled)
+                except ProviderError as exc:
+                    error = "token" if str(exc) == "no_token" else "network"
+                except Exception:
+                    error = "network"
+                if not cancelled():
+                    self.titleSuggestions.emit(seq, results, error)
+
+        threading.Thread(target=lookup, name="title-search", daemon=True).start()
+        return seq
+
+    @Slot(str, str, str, bool, int, str, result=str)
+    def saveEntry(self, key, kind, title, watched, score, tmdb_ref=""):
         """Return a localized error to the editor, or an empty string on success."""
         title = title.strip()
         if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200
                 or not 0 <= score <= 10 or (score and not watched)
                 or os.path.isabs(title) or "\\" in title):
             return tr("Проверьте название и оценку")
+        if tmdb_ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref)
+                         or (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))):
+            return tr("Проверьте название и оценку")
         try:
-            self.journal.save_entry(key, kind, title, watched, score)
+            self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
         except ValueError as exc:
             return str(exc)
         except sqlite3.Error:
@@ -1474,9 +1515,7 @@ class ControlBridge(PersonalBridge):
         view = self._by_id.get(show_id)
         if not view:
             return
-        if self._page in LIST_PAGES:
-            self._return_page = self._page
-        elif self._page in ("player", "status", "history", "stats", "storage", "settings"):
+        if self._page in NAV_PAGES:
             self._return_page = self._page
         self._selected_id = show_id
         self._selected_view = view
@@ -1523,7 +1562,7 @@ class ControlBridge(PersonalBridge):
     @Slot()
     def goBack(self) -> None:
         target = self._return_page
-        if target not in LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings"):
+        if target not in NAV_PAGES:
             target = "continue"
         self._selected_id = ""
         self._selected_view = {}

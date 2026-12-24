@@ -273,74 +273,9 @@ Popup {
                 spacing: 10
                 model: root.api.results
                 ScrollBar.vertical: ScrollBar {}
-                delegate: Rectangle {
-                    id: card
-                    required property var modelData
-                    required property int index
+                delegate: PickCard {
                     width: results.width - 16
-                    height: Math.max(168, info.implicitHeight) + 32
-                    radius: T.radiusLg
-                    color: T.panel
-                    border.color: T.line
-                    Poster {
-                        x: 16
-                        y: 16
-                        width: 112
-                        height: 168
-                        hue: card.index
-                        path: card.modelData.poster
-                        title: card.modelData.title
-                        imageRadius: T.radius
-                    }
-                    ColumnLayout {
-                        id: info
-                        x: 146
-                        y: 16
-                        width: parent.width - x - 16
-                        spacing: 6
-                        Copy {
-                            text: card.modelData.title
-                            color: T.ink
-                            font.bold: true
-                            font.pixelSize: 20
-                        }
-                        Copy {
-                            text: (card.modelData.kind === 'movie' ? T.t('Фильм') :
-                                   card.modelData.kind === 'anime' ? T.t('Аниме') : T.t('Сериал')) +
-                                  '  ·  ' + card.modelData.year + '     ' + card.modelData.rating
-                            font.weight: Font.Bold
-                        }
-                        Copy { text: card.modelData.synopsis; color: T.ink2 }
-                        Copy { text: card.modelData.why; color: T.ink; font.weight: Font.DemiBold }
-                        RowLayout {
-                            UiButton {
-                                glyph: 'thumb_up'
-                                text: T.t('Больше похожего')
-                                checked: root.stateData.votes[card.modelData.key] === 1
-                                onClicked: root.api.rate(card.index, 1)
-                            }
-                            UiButton {
-                                glyph: 'thumb_down'
-                                text: T.t('Не для меня')
-                                checked: root.stateData.votes[card.modelData.key] === -1
-                                onClicked: root.api.rate(card.index, -1)
-                            }
-                            Item { Layout.fillWidth: true }
-                            UiButton {
-                                objectName: 'entry-pick-' + card.index
-                                glyph: 'add'
-                                text: T.t('В библиотеку')
-                                onClicked: entry.begin(card.modelData.kind, card.modelData.title)
-                            }
-                            UiButton {
-                                visible: !!card.modelData.url
-                                text: 'TMDB'
-                                glyph: 'open_in_new'
-                                flatStyle: true
-                                onClicked: Qt.openUrlExternally(card.modelData.url)
-                            }
-                        }
-                    }
+                    onAddRequested: entry.beginPick(modelData)
                 }
             }
         }

@@ -98,6 +98,79 @@ class WindowTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             QTest.qWait(10)
 
+    def test_title_completion_debounce_selection_and_retyping(self):
+        app = self.app
+        app.navigate("movie")
+        calls = []
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def suggest(kind, text, cancelled):
+            calls.append((kind, text))
+            if text == "ab":
+                release.wait(3)
+            return [dict(ref=f"movie:{i}", title=text.upper(), original="", year=str(2000 + i),
+                         media="movie") for i in range(1, 6)]
+
+        app.tmdb.suggest_titles = suggest
+        self.click(self.find("objectName", "entry-add"))
+        for key in (Qt.Key_A, Qt.Key_B):
+            QTest.keyClick(self.window, key)
+        self.wait_for(lambda: len(calls) == 1)
+        for key in (Qt.Key_C, Qt.Key_D):
+            QTest.keyClick(self.window, key)
+        self.wait_for(lambda: len(calls) == 2)
+        QTest.qWait(70)
+        release.set()
+        QTest.qWait(70)
+        self.assertEqual(calls, [("movie", "ab"), ("movie", "abcd")])
+        self.find("objectName", "title-match-0")
+        for key in (Qt.Key_Down, Qt.Key_Down, Qt.Key_Return):
+            QTest.keyClick(self.window, key)
+        self.assertEqual(self.find("objectName", "entry-title").property("text"), "ABCD (2002)")
+        self.click(self.find("objectName", "entry-save"))
+        self.assertEqual(app.libraryCard(0)["tmdbRef"], "movie:2")
+        app.openShow(app.libraryCard(0)["id"])
+        QTest.qWait(60)
+        self.click(self.find("objectName", "entry-edit"))
+        QTest.keyClick(self.window, Qt.Key_E)
+        self.click(self.find("objectName", "entry-save"))
+        self.assertEqual(app.selectedOverview["tmdbRef"], "")
+
+    def test_backlog_persistence_and_move_to_library(self):
+        from recommendations import Recommendations, parse_cards
+        api = self.app.recommendations
+        title = "Необыкновенно длинное название вымышленного фильма " * 3
+        api.cards = parse_cards(json.dumps([dict(title=title + str(i), year=2012, kind="movie",
+            format="movie", synopsis="Сюжет", why="Причина") for i in range(2)]))
+        api.cards[1]["tmdbRef"] = "movie:77"
+        for card in api.cards:
+            api.setSaved(card["key"], True)
+        api.setSaved(api.cards[1]["key"], True)
+        self.assertEqual(len(api.backlog), 2)
+        api.resetTaste()
+        self.assertEqual(Recommendations(self.app).backlog, api.backlog)
+        api.cards = []
+        self.click(self.find("section", "backlog"))
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(70)
+            self.find("text", title + "1")
+        self.click(self.find("objectName", "entry-pick-0"))
+        self.click(self.find("text", "Отмена"))
+        self.assertEqual(len(api.backlog), 2)
+        self.click(self.find("objectName", "entry-pick-0"))
+        self.click(self.find("objectName", "entry-watched"))
+        self.click(self.find("objectName", "score-8"))
+        self.click(self.find("objectName", "entry-save"))
+        self.assertEqual(len(api.backlog), 1)
+        entry = next(v for v in self.app._by_id.values() if v["fileless"])
+        self.assertEqual(entry["personalRating"], 8)
+        self.assertEqual(entry["tmdbRef"], "movie:77")
+        self.click(self.find("objectName", "save-pick-0"))
+        self.assertFalse(Recommendations(self.app).backlog)
+        self.find("title", "Список пока пуст")
+
     def test_fileless_library_editor_and_rating(self):
         app = self.app
         app.settings["library_roots"] = []
@@ -159,6 +232,8 @@ class WindowTests(unittest.TestCase):
         self.assertNotIn(self.first, str(requests))
         self.assertEqual(requests[0]["preferences"], "Тайны")
         QTest.qWait(70)  # Let the asynchronous results delegate complete its first layout.
+        self.click(self.find("objectName", "save-pick-0"))
+        self.assertEqual(api.backlog[0]["title"], title + "0")
         self.click(self.find("objectName", "entry-pick-0"))
         self.assertEqual(self.find("objectName", "entry-title").property("text"), title + "0")
         self.click(self.find("objectName", "entry-watched"))
@@ -550,7 +625,7 @@ class WindowTests(unittest.TestCase):
             self.window.resize(width, height)
             QTest.qWait(60)
             entries = [item for item in walk(self.window.contentItem()) if item.property("section")]
-            self.assertEqual(len(entries), 12)
+            self.assertEqual(len(entries), 13)
             bottom = 0
             for entry in entries:
                 pos = entry.mapToScene(QPointF())

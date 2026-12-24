@@ -34,6 +34,50 @@ class PersonalTests(unittest.TestCase):
         app._reload_library(True, True)
         return app
 
+    def test_existing_fileless_entries_upgrade_in_place(self):
+        import sqlite3
+        from contextlib import closing
+        from journal import Journal
+        folder = self.root / "legacy"
+        folder.mkdir()
+        with closing(sqlite3.connect(folder / "viewing.sqlite3")) as db, db:
+            db.execute("CREATE TABLE library_entries (id TEXT PRIMARY KEY, kind TEXT, title TEXT, "
+                       "added REAL, watched INTEGER, UNIQUE(kind, title COLLATE NOCASE))")
+            db.execute("INSERT INTO library_entries VALUES ('sample','series','Early title',10,1)")
+        journal = Journal(folder)
+        self.assertEqual(journal.library_extras()[0], [("sample", "series", "Early title", 10, 1, "")])
+        journal.save_entry("sample", "series", "Early title", True, 6, "tv:15")
+        rows, ratings = Journal(folder).library_extras()
+        self.assertEqual(rows[0][-1], "tv:15")
+        self.assertEqual(ratings, {"sample": 6})
+
+    def test_fileless_localized_titles_keep_search_text_and_selected_release(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        self.assertTrue(app.saveEntry("", "movie", "Invalid", False, 0, "tv:101"))
+        app.saveEntry("", "movie", "Chosen (2003)", True, 9, "movie:101")
+        app.saveEntry("", "movie", "Typed name", False, 0)
+        app = self.open()
+        app.tmdb.cached = lambda show: dict(title="Проба" if app.languageId == "ru" else "Sample")
+        app.tmdb.generation += 1
+        app._reload_library(True)
+        keys = [k for k, v in app._by_id.items() if v["fileless"]]
+        self.assertEqual([app._by_id[k]["displayTitle"] for k in keys], ["Проба"] * 2)
+        key = next(k for k in keys if app._by_id[k]["tmdbRef"])
+        app.openShow(key)
+        app.setLanguage("en")
+        self.assertEqual(app.selectedOverview["displayTitle"], "Sample")
+        self.assertEqual(app.selectedOverview["personalRating"], 9)
+        self.assertEqual(app.selectedOverview["tmdbRef"], "movie:101")
+        app.setSearch("Typed name")
+        self.assertEqual(app.librarySize, 1)
+        self.assertEqual(app.libraryCard(0)["displayTitle"], "Sample")
+        app.tmdb.cached = lambda show: None
+        app.tmdb.generation += 1
+        app._reload_library(True)
+        self.assertEqual(app.libraryCard(0)["displayTitle"], "Typed name")
+
     def test_fileless_titles_and_ratings_survive_restart(self):
         from recommendations import viewing
         app = self.app

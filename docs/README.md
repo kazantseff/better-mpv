@@ -32,6 +32,8 @@ Missing titles keep their category, cached artwork, progress and watch history. 
 
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
+With TMDB enabled and a token configured, the add and edit dialog searches TMDB after you pause for 350 ms with at least two characters. Partial titles and spelling variants may be sent to TMDB. Click a match, press Tab for the first match, or use ↑ and ↓ followed by Enter. Check the year and format, especially for remakes and anime films. Save to remember the exact TMDB release. Editing the text or changing category clears that selection. You can also save manually without selecting a match. When localized metadata is available, the title and artwork follow the interface language. The saved text remains searchable and available in the editor.
+
 Choose **My rating** on a title page to score it from 1 to 10. Use the × beside the numbers to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
 
 If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
@@ -55,6 +57,8 @@ Run `setup.bat --install` for dependencies, a Desktop shortcut and the bundled s
 ## Optional integrations
 
 ### What should I watch?
+
+Choose **Backlog** on a recommendation to save it for later. Open **Backlog** (**На потом**) in the sidebar for the saved picks, newest first. Their original descriptions and reasons stay available across restarts without a new ChatGPT request. **Move to library** opens the entry editor so you can mark a title watched and rate it. Cancel to leave it in the backlog. Removing a pick only removes its bookmark. Saved picks are protected locally in `backlog.dpapi` in the same profile as your taste preferences. Signing out or clearing those preferences leaves your backlog intact.
 
 Run `setup.bat --ci` once after updating to install the new Windows dependencies without changing mpv integration. Open the sparkle button in the top bar (**Что посмотреть?**). Choose **Continue with ChatGPT**, approve plan access in your browser and return to BetterMPV. Describe what you want and select **Get picks**. This uses [Sign in with ChatGPT for local apps](https://developers.openai.com/siwc/token-sharing-open-source), currently in preview. Your account must grant plan access. Requests use the first listed model for your account and can consume your ChatGPT allowance or credits. [Manage usage](https://chatgpt.com/settings/usage) to check limits. There is no API-key fallback or access to other chats.
 

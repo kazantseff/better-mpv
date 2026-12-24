@@ -6,10 +6,11 @@ import re
 import threading
 from urllib.parse import urlencode
 
-from PySide6.QtCore import QObject, Property, Signal, Slot
+from PySide6.QtCore import QObject, Property, QLockFile, Signal, Slot
 
 from chatgpt import Failure, Plan, ProtectedFile
-from tmdb import IMAGE_BASE, TMDB_BASE, http_json, title_score
+from i18n import tr
+from tmdb import IMAGE_BASE, TMDB_BASE, http_json, normalize_title, title_score
 
 
 def viewing(journal, views):
@@ -40,15 +41,17 @@ def viewing(journal, views):
     # Explicit signals get their own budget so recent playback cannot crowd out ratings.
     entries, scores = journal.library_extras()
     saved = []
-    for key, kind, title, added, watched in sorted(entries, key=lambda row: -row[3])[:100]:
-        saved.append(dict(title=title, kind=kind, watched=bool(watched),
-                          genres=views.get(key, {}).get("genres", [])[:5]))
+    for key, kind, title, added, watched, _ in sorted(entries, key=lambda row: -row[3])[:100]:
+        view = views.get(key, {})
+        saved.append(dict(title=view.get("displayTitle") or title, kind=kind, watched=bool(watched),
+                          year=view.get("year", 0), genres=view.get("genres", [])[:5]))
     ratings = []
-    manual = {key: (title, kind) for key, kind, title, _, _ in entries}
+    manual = {key: (title, kind) for key, kind, title, *_ in entries}
     for key, score in scores.items():
         view = views.get(key, {})
         if key in manual:
             title, kind = manual[key]
+            title = view.get("displayTitle") or title
         elif view and not view.get("fileless"):
             title, kind = view["displayTitle"], view["kind"]
             if "/" in title or "\\" in title:
@@ -123,6 +126,9 @@ def enrich(card, tmdb):
             if date[:4] != str(card["year"]) or title_score(card["title"], names) < 0.85:
                 continue
             card["url"] = f'https://www.themoviedb.org/{category}/{int(hit["id"])}'
+            if (normalize_title(card["title"]) in {normalize_title(name) for name in names}
+                    and (card["kind"] == "anime" or (card["kind"] == "movie") == (category == "movie"))):
+                card["tmdbRef"] = f'{category}:{int(hit["id"])}'
             if hit.get("vote_average"):
                 card["rating"] = f'★ {float(hit["vote_average"]):.1f}'
             path = hit.get("poster_path") or ""
@@ -136,6 +142,7 @@ def enrich(card, tmdb):
 class Recommendations(QObject):
     changed = Signal()
     resultsChanged = Signal()
+    backlogChanged = Signal()
     welcome = Signal()
     completed = Signal(object)
 
@@ -145,6 +152,9 @@ class Recommendations(QObject):
         directory = bridge.settings["control_dir"]
         self.plan = Plan(directory)
         self.profile = ProtectedFile(directory, "taste")
+        self.saved = ProtectedFile(directory, "backlog")
+        self._backlog = {}
+        self.refresh_backlog()
         self.cancel = threading.Event()
         self.status = dict(busy="", error="", http=0, signed=False, email="", notes="", votes={},
                            count=0, accounts=[], includeHistory=False)
@@ -158,6 +168,49 @@ class Recommendations(QObject):
     @Property("QVariantList", notify=resultsChanged)
     def results(self):
         return self.cards
+
+    @Property("QVariantList", notify=backlogChanged)
+    def backlog(self):
+        return list(self._backlog.values())
+
+    @Property("QStringList", notify=backlogChanged)
+    def backlogKeys(self):
+        return list(self._backlog)
+
+    def refresh_backlog(self):
+        try:
+            saved = self.saved.read()
+        except Exception:
+            self.bridge.toast.emit(tr("Не удалось открыть список на потом"), "error")
+            return
+        if self._backlog != saved:
+            self._backlog = saved
+            self.backlogChanged.emit()
+
+    @Slot(str, bool)
+    def setSaved(self, key, save):
+        # Only persist cards produced by the recommendation parser. Never accept URLs from QML.
+        card = next((item for item in self.cards if item["key"] == key), None)
+        if save and not card:
+            return
+        lock = QLockFile(str(self.saved.path) + ".lock")
+        try:
+            if not lock.tryLock(100):
+                raise OSError
+            saved = self.saved.read()
+            if save:
+                saved = {key: card, **saved}
+            else:
+                saved.pop(key, None)
+            self.saved.save(saved)
+        except Exception:
+            self.bridge.toast.emit(tr("Не удалось обновить список на потом"), "error")
+            return
+        finally:
+            if lock.isLocked():
+                lock.unlock()
+        self._backlog = saved
+        self.backlogChanged.emit()
 
     @Slot()
     def load(self):

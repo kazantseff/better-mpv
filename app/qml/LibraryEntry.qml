@@ -15,27 +15,89 @@ Popup {
     property string kind
     property bool removing
     property string error
+    property string reference: ''
+    property var matches: []
+    property int requestId: 0
+    property string searchState: ''
+    signal saved()
+
+    function beginPick(pick) {
+        const linked = !!pick.tmdbRef
+        begin(pick.kind, pick.title + (linked ? ' (' + pick.year + ')' : ''), {tmdbRef: pick.tmdbRef})
+    }
+
+    function dismiss() {
+        debounce.stop()
+        if (requestId) app.cancelSuggestions()
+        requestId = 0
+        searchState = ''
+        matches = []
+        choices.currentIndex = -1
+    }
+
+    function search() {
+        dismiss()
+        error = ''
+        if (app.features.online && !reference && field.text.trim().length >= 2)
+            debounce.restart()
+    }
+
+    function choose(index) {
+        const hit = matches[index]
+        if (!hit) return
+        const suffix = hit.year ? ' (' + hit.year + ')' : ''
+        field.text = hit.title.slice(0, field.maximumLength - suffix.length) + suffix
+        reference = hit.ref
+        dismiss()
+        field.forceActiveFocus()
+        field.cursorPosition = field.text.length
+    }
+
+    Timer {
+        id: debounce
+        interval: 350
+        onTriggered: {
+            editor.requestId = app.suggestTitles(editor.kind, field.text)
+            editor.searchState = editor.requestId ? 'busy' : ''
+        }
+    }
+    Connections {
+        target: app
+        function onTitleSuggestions(seq, rows, failure) {
+            if (!editor.visible || seq !== editor.requestId) return
+            editor.requestId = 0
+            editor.matches = rows
+            choices.currentIndex = -1
+            editor.searchState = failure || (rows.length ? '' : 'empty')
+        }
+    }
+    onClosed: dismiss()
 
     function begin(category, name, entry) {
         key = entry?.id || ''
         kind = ['movie', 'series', 'anime'].includes(category) ? category : 'movie'
         field.text = name
+        reference = entry?.tmdbRef || ''
         watched.checked = !!entry?.watched
         rating.score = entry?.personalRating || 0
         removing = false
         error = ''
         open()
         field.forceActiveFocus()
+        search()
     }
 
     function save() {
-        error = app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0)
-        if (!error) close()
+        error = app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0, reference)
+        if (!error) {
+            close()
+            saved()
+        }
     }
 
     background: Rectangle { radius: T.radiusLg; color: T.panel; border.color: T.line }
     contentItem: ColumnLayout {
-        spacing: 16
+        spacing: 12
         RowLayout {
             Text {
                 Layout.fillWidth: true
@@ -58,7 +120,13 @@ Popup {
                     Layout.fillWidth: true
                     text: modelData
                     checked: editor.kind === category
-                    onClicked: editor.kind = category
+                    onClicked: {
+                        if (editor.kind === category) return
+                        editor.kind = category
+                        editor.reference = ''
+                        field.forceActiveFocus()
+                        editor.search()
+                    }
                 }
             }
         }
@@ -77,11 +145,112 @@ Popup {
             placeholderTextColor: T.muted
             font.family: T.family
             font.pixelSize: 16
-            onAccepted: if (text.trim()) editor.save()
+            onTextEdited: {
+                editor.reference = ''
+                editor.search()
+            }
+            Keys.priority: Keys.BeforeItem
+            Keys.onPressed: event => {
+                if (!choices.count) return
+                if (event.key === Qt.Key_Down)
+                    choices.currentIndex = (choices.currentIndex + 1) % choices.count
+                else if (event.key === Qt.Key_Up)
+                    choices.currentIndex = choices.currentIndex <= 0 ? choices.count - 1 : choices.currentIndex - 1
+                else if (event.key === Qt.Key_Tab && !event.modifiers)
+                    editor.choose(Math.max(0, choices.currentIndex))
+                else if (event.key === Qt.Key_Escape)
+                    editor.dismiss()
+                else return
+                event.accepted = true
+            }
+            onAccepted: {
+                if (choices.currentIndex >= 0) editor.choose(choices.currentIndex)
+                else if (text.trim()) editor.save()
+            }
             background: Rectangle {
                 radius: T.radius
                 color: T.bg
                 border.color: field.activeFocus ? T.accent : T.line
+            }
+        }
+        Text {
+            visible: choices.count > 0
+            text: T.t('Совпадения в TMDB  ·  ↑ ↓ и Enter для выбора')
+            color: T.muted
+            font.family: T.family
+            font.pixelSize: 13
+        }
+        ListView {
+            id: choices
+            objectName: 'title-matches'
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(count, 4) * 41
+            visible: count > 0
+            clip: true
+            model: editor.matches
+            currentIndex: -1
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            delegate: ItemDelegate {
+                id: option
+                required property int index
+                required property var modelData
+                objectName: 'title-match-' + index
+                width: choices.width - 10
+                height: 41
+                hoverEnabled: true
+                focusPolicy: Qt.NoFocus
+                Accessible.name: modelData.title + ' ' + modelData.year
+                background: Rectangle {
+                    radius: T.radius
+                    color: option.ListView.isCurrentItem ? T.tint : option.hovered ? T.hover : T.panelAlt
+                }
+                contentItem: RowLayout {
+                    spacing: 12
+                    UiIcon {
+                        glyph: option.modelData.media === 'movie' ? 'movie' : 'tv'
+                        color: T.accent
+                        size: 19
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: option.modelData.title + (option.modelData.original &&
+                              option.modelData.original !== option.modelData.title ? '  ·  ' + option.modelData.original : '')
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: T.ink
+                        font.family: T.family
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        text: (option.modelData.media === 'movie' ? T.t('Фильм') : T.t('Сериал')) +
+                              (option.modelData.year ? '  ·  ' + option.modelData.year : '')
+                        color: T.muted
+                        font.family: T.family
+                        font.pixelSize: 13
+                    }
+                }
+                onClicked: editor.choose(index)
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            font.family: T.family
+            font.pixelSize: 13
+            color: editor.reference ? T.green : T.muted
+            wrapMode: Text.Wrap
+            text: {
+                if (editor.reference) return T.t('Выбрано в TMDB') + '  ·  ' +
+                    (editor.reference.startsWith('movie:') ? T.t('Фильм') : T.t('Сериал'))
+                switch (editor.searchState) {
+                case 'busy': return T.t('Поиск в TMDB…')
+                case 'empty': return T.t('Совпадений нет. Измените запрос или сохраните название вручную.')
+                case 'token': return T.t('Для подсказок нужен токен TMDB.')
+                case 'network': return T.t('TMDB недоступен. Название можно сохранить вручную.')
+                default: return ''
+                }
             }
         }
         CheckBox {
@@ -115,7 +284,10 @@ Popup {
                 ink: T.danger
                 text: editor.removing ? T.t('Подтвердить удаление') : T.t('Удалить')
                 onClicked: {
-                    if (!editor.removing) editor.removing = true
+                    if (!editor.removing) {
+                        editor.dismiss()
+                        editor.removing = true
+                    }
                     else {
                         editor.close()
                         app.removeEntry(editor.key)

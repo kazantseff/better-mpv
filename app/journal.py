@@ -108,7 +108,8 @@ class Journal:
                 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value TEXT);
                 CREATE TABLE IF NOT EXISTS library_entries (
                     id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
-                    added REAL NOT NULL, watched INTEGER NOT NULL, UNIQUE(kind, title COLLATE NOCASE));
+                    added REAL NOT NULL, watched INTEGER NOT NULL, tmdb_ref TEXT NOT NULL DEFAULT '',
+                    UNIQUE(kind, title COLLATE NOCASE));
                 CREATE TABLE IF NOT EXISTS personal_ratings (
                     id TEXT PRIMARY KEY, score INTEGER NOT NULL CHECK(score BETWEEN 1 AND 10),
                     updated REAL NOT NULL);
@@ -121,6 +122,8 @@ class Journal:
                 CREATE TABLE IF NOT EXISTS ledger_state (path TEXT PRIMARY KEY, offset INTEGER,
                     size INTEGER, mtime REAL, ino INTEGER, tail BLOB);
             """)
+            if "tmdb_ref" not in {row[1] for row in db.execute("PRAGMA table_info(library_entries)")}:
+                db.execute("ALTER TABLE library_entries ADD COLUMN tmdb_ref TEXT NOT NULL DEFAULT ''")
             columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
             if "source_id" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN source_id TEXT")
@@ -227,7 +230,7 @@ class Journal:
 
     def library_extras(self):
         with self.db() as db:
-            entries = db.execute("SELECT id, kind, title, added, watched FROM library_entries").fetchall()
+            entries = db.execute("SELECT id, kind, title, added, watched, tmdb_ref FROM library_entries").fetchall()
             ratings = dict(db.execute("SELECT id, score FROM personal_ratings ORDER BY updated DESC"))
         return entries, ratings
 
@@ -242,19 +245,20 @@ class Journal:
         with self.db() as db:
             self._rate(db, key, score)
 
-    def save_entry(self, key, kind, title, watched, score):
+    def save_entry(self, key, kind, title, watched, score, tmdb_ref=""):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            if any(name.casefold() == title.casefold() for name, in db.execute(
-                    "SELECT title FROM library_entries WHERE kind=? AND id<>?", (kind, key))):
+            if any(name.casefold() == title.casefold() or (tmdb_ref and ref == tmdb_ref) for name, ref in db.execute(
+                    "SELECT title, tmdb_ref FROM library_entries WHERE kind=? AND id<>?", (kind, key))):
                 raise ValueError(tr("Такая запись уже есть"))
             if key:
-                if not db.execute("UPDATE library_entries SET kind=?, title=?, watched=? WHERE id=?",
-                                  (kind, title, watched, key)).rowcount:
+                if not db.execute("UPDATE library_entries SET kind=?, title=?, watched=?, tmdb_ref=? WHERE id=?",
+                                  (kind, title, watched, tmdb_ref, key)).rowcount:
                     raise ValueError(tr("Обновите библиотеку и повторите попытку"))
             else:
                 key = "entry:" + uuid.uuid4().hex
-                db.execute("INSERT INTO library_entries VALUES (?,?,?,?,?)", (key, kind, title, time.time(), watched))
+                db.execute("INSERT INTO library_entries VALUES (?,?,?,?,?,?)",
+                           (key, kind, title, time.time(), watched, tmdb_ref))
             self._rate(db, key, score)
         return key
 

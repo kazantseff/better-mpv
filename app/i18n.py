@@ -45,6 +45,21 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Совпадения в TMDB  ·  ↑ ↓ и Enter для выбора": "TMDB matches  ·  Use ↑ ↓ and Enter to select",
+    "Перенести в библиотеку": "Move to library",
+    "На потом": "Backlog",
+    "Сохранённые рекомендации ChatGPT": "Saved ChatGPT recommendations",
+    "Список пока пуст": "Your backlog is empty",
+    "Сохраните рекомендацию ChatGPT на потом. Она останется здесь после закрытия приложения.": "Save a ChatGPT pick for later. It will still be here when you reopen the app.",
+    "Сохранено": "Saved",
+    "Убрать из списка": "Remove from backlog",
+    "Не удалось открыть список на потом": "Could not open your backlog",
+    "Не удалось обновить список на потом": "Could not update your backlog",
+    "Выбрано в TMDB": "Selected on TMDB",
+    "Поиск в TMDB…": "Searching TMDB…",
+    "Совпадений нет. Измените запрос или сохраните название вручную.": "No matches. Try another spelling or save the title manually.",
+    "Для подсказок нужен токен TMDB.": "Add a TMDB token to enable suggestions.",
+    "TMDB недоступен. Название можно сохранить вручную.": "TMDB is unavailable. You can still save the title manually.",
     "Нажмите «+», чтобы добавить название без файла, или выберите папки с видео.": "Use + to add a title without a file, or choose folders with videos.",
     "Моя оценка": "My rating",
     "Убрать оценку": "Clear rating",
