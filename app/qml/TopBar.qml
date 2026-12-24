@@ -94,6 +94,16 @@ Item {
         }
 
         IconButton {
+            objectName: 'entry-add'
+            visible: ['library', 'recent', 'movie', 'series', 'anime', 'continue'].includes(app.page)
+            glyph: 'add'
+            hint: T.t('Добавить без файла')
+            primary: true
+            onClicked: entry.begin(app.page, app.search.trim())
+        }
+        LibraryEntry { id: entry }
+
+        IconButton {
             objectName: 'recommendations-open'
             glyph: 'auto_awesome'
             ink: T.accent

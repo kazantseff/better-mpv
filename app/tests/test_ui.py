@@ -98,6 +98,38 @@ class WindowTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             QTest.qWait(10)
 
+    def test_fileless_library_editor_and_rating(self):
+        app = self.app
+        app.settings["library_roots"] = []
+        app._reload_library(True)
+        app.navigate("anime")
+        app.enable_async_scans()
+        title = "Необыкновенно длинное название вымышленного аниме " * 3
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(70)
+            self.click(self.find("objectName", "entry-add"))
+            self.find("objectName", "entry-title").setProperty("text", title)
+            self.click(self.find("objectName", "entry-watched"))
+            self.click(self.find("objectName", "score-10"))
+            self.click(self.find("objectName", "entry-save"))
+            self.wait_for(lambda: not app.scanActive)
+            self.assertEqual(app.librarySize, 1)
+            card = app.libraryCard(0)
+            self.assertEqual(card["personalRating"], 10)
+            self.assertEqual(card["kind"], "anime")
+            app.openShow(card["id"])
+            QTest.qWait(60)
+            self.click(self.find("objectName", "score-3"))
+            self.wait_for(lambda: not app.scanActive)
+            self.assertEqual(app.selectedOverview["personalRating"], 3)
+            self.click(self.find("objectName", "entry-edit"))
+            self.click(self.find("text", "Удалить"))
+            self.click(self.find("text", "Подтвердить удаление"))
+            self.wait_for(lambda: not app.scanActive)
+            self.assertEqual(app.page, "anime")
+            self.assertEqual(app.librarySize, 0)
+
     def test_recommendations_local_profile_history_and_cards(self):
         from recommendations import Recommendations
         api = self.app.recommendations
@@ -126,6 +158,16 @@ class WindowTests(unittest.TestCase):
         self.assertIn("viewing", requests[0])
         self.assertNotIn(self.first, str(requests))
         self.assertEqual(requests[0]["preferences"], "Тайны")
+        QTest.qWait(70)  # Let the asynchronous results delegate complete its first layout.
+        self.click(self.find("objectName", "entry-pick-0"))
+        self.assertEqual(self.find("objectName", "entry-title").property("text"), title + "0")
+        self.click(self.find("objectName", "entry-watched"))
+        self.click(self.find("objectName", "score-8"))
+        self.click(self.find("objectName", "entry-save"))
+        self.click(self.find("text", "Подобрать"))
+        self.wait_for(lambda: not api.state["busy"])
+        self.assertEqual(requests[-1]["viewing"]["personal_ratings"][0]["score"], 8)
+        self.assertTrue(requests[-1]["viewing"]["saved_titles"][0]["watched"])
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(70)
@@ -136,14 +178,14 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "Учитывать историю просмотров"))
         self.click(self.find("text", "Подобрать"))
         self.wait_for(lambda: not api.state["busy"])
-        self.assertNotIn("viewing", requests[1])
-        self.assertEqual(requests[1]["previous_requests"], ["Сериал"])
-        self.assertEqual(requests[1]["feedback"][0]["vote"], 1)
+        self.assertNotIn("viewing", requests[-1])
+        self.assertEqual(requests[-1]["previous_requests"], ["Сериал", "Сериал"])
+        self.assertEqual(requests[-1]["feedback"][0]["vote"], 1)
         reopened = Recommendations(self.app)
         reopened.load()
         self.assertEqual(reopened.state["notes"], "Тайны")
         self.assertFalse(reopened.state["includeHistory"])
-        self.assertEqual(reopened.state["count"], 2)
+        self.assertEqual(reopened.state["count"], 3)
         reopened.resetTaste()
         self.assertFalse(reopened.state["votes"] or reopened.state["notes"] or reopened.state["count"])
 

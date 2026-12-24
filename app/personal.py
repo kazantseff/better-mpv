@@ -506,7 +506,7 @@ class PersonalBridge(QObject):
         self._probe_missing(views)
         group = set(self.collections.get(f.get("collection"), []))
         def matches(v):
-            status = tr("Просмотрено") if v["watchedCount"] == v["episodeCount"] else (
+            status = tr("Просмотрено") if v["watched"] else (
                 tr("В процессе") if v["hasProgress"] else tr("Не начато"))
             qualities = v["qualities"]
             if "quality" in f and not qualities and v["firstAvailablePath"]:

@@ -22,6 +22,8 @@ Rectangle {
     }
     function kickerText() {
         if (!show || !show.id) return ''
+        if (show.fileless) return [show.kindLabel, T.t('Без файла'),
+            show.watched ? T.t('Просмотрено') : T.t('Не просмотрено')].join(' · ')
         if (preview && app.page === 'recent')
             return [show.addedText, [show.newestLabel, show.newestTitle].filter(Boolean).join(' · ') || show.kindLabel].filter(Boolean).join(' · ')
         if (preview) return [show.kindLabel, pr && pr.cardStatus].filter(Boolean).join(' · ')
@@ -141,6 +143,11 @@ Rectangle {
             spacing: 8
 
             Tag {
+                visible: root.preview && !!root.show?.personalRating
+                text: T.t('Моя оценка') + ' ' + (root.show?.personalRating || 0) + '/10'
+                ink: T.green
+            }
+            Tag {
                 width: Math.min(implicitWidth, parent.width)
                 visible: !!root.show?.missing
                 text: T.t('Нет на диске')
@@ -166,7 +173,7 @@ Rectangle {
             }
             Tag {
                 width: Math.min(implicitWidth, parent.width)
-                visible: !!root.show && root.show.kind !== "movie" && (root.preview || !root.show.genresText)
+                visible: !!root.show && !root.show.fileless && root.show.kind !== "movie" && (root.preview || !root.show.genresText)
                 text: root.show ? String(root.show.episodeCountText || '') : ''
                 ink: T.ink
             }
@@ -239,7 +246,7 @@ Rectangle {
 
             UiButton {
                 width: Math.min(implicitWidth, parent.width)
-                visible: !root.preview && !root.show?.missing
+                visible: !root.preview && !root.show?.missing && !root.show?.fileless
                 primary: true
                 glyph: 'play_arrow'
                 text: !app.features.resume && root.pr && root.pr.resumeKind === 'continue' ? T.t('Сначала') : root.pr ? (root.pr.primaryLabel || T.t('Смотреть')) : (root.show ? (root.show.primaryLabel || T.t('Смотреть')) : T.t('Смотреть'))

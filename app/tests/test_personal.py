@@ -34,6 +34,63 @@ class PersonalTests(unittest.TestCase):
         app._reload_library(True, True)
         return app
 
+    def test_fileless_titles_and_ratings_survive_restart(self):
+        from recommendations import viewing
+        app = self.app
+        app.markProgress(self.key, "", -1, True)
+        app.rateTitle(self.key, 2)
+        for kind in ("series", "anime", "movie"):
+            self.assertEqual(app.saveEntry("", kind, "Title " + kind, kind != "movie",
+                                           10 if kind != "movie" else 0), "")
+        self.assertTrue(app.saveEntry("", "series", "  TITLE series ", True, 4))
+        self.assertTrue(app.saveEntry("", "movie", self.paths[0], True, 5))
+        self.assertTrue(app.saveEntry("", "anime", "Invalid", False, 8))
+        app = self.open()
+        app.navigate("library")
+        self.assertEqual(app.librarySize, 4)
+        self.assertEqual(app._by_id[self.key]["personalRating"], 2)
+        self.assertEqual(app._by_id[self.key]["rating"], 8.5)
+        self.assertEqual(app._by_id[self.key]["watchedCount"], 3)
+        self.assertFalse(app.missingTitles() or app.history["rows"] or app.counts["continue"])
+        self.assertEqual(len(app.storage["rows"]), 1)
+        app.setFilter("status", "Просмотрено")
+        self.assertEqual(app.librarySize, 3)
+        app.setFilter("status", "Не начато")
+        self.assertEqual(app.librarySize, 1)
+        self.assertEqual(app.libraryCard(0)["kind"], "movie")
+        data = viewing(app.journal, app._by_id)
+        self.assertEqual(len(data["saved_titles"]), 3)
+        self.assertEqual(sorted(r["score"] for r in data["personal_ratings"]), [2, 10, 10])
+        self.assertNotIn(str(self.root), str(data))
+        app.rateTitle(self.key, 0)
+        self.assertEqual(app._by_id[self.key]["personalRating"], 0)
+        app.settings["library_roots"] = []
+        app._reload_library(True)
+        self.assertEqual(len(app._by_id), 3)
+        self.assertEqual(app.storage["rows"], [])
+        self.assertTrue(all(not v["primaryPath"] and not v["seasons"] for v in app._by_id.values()))
+
+    def test_fileless_edit_removal_and_collection_cleanup(self):
+        from recommendations import viewing
+        app = self.app
+        app.saveEntry("", "series", "Sample", True, 8)
+        key = next(k for k, v in app._by_id.items() if v["fileless"])
+        self.assertTrue(app.editCollection("create", "", "Synthetic"))
+        self.assertTrue(app.editCollection("toggle", "Synthetic", key))
+        self.assertFalse(app.saveEntry(key, "anime", "Renamed", True, 7))
+        app.rateTitle(key, 9)
+        app.removeEntry(self.key)
+        self.assertIn(self.key, app._by_id)
+        data = viewing(app.journal, app._by_id)
+        self.assertEqual(data["personal_ratings"][0]["score"], 9)
+        self.assertEqual(data["saved_titles"][0]["title"], "Renamed")
+        app.removeEntry(key)
+        self.assertTrue(app.saveEntry(key, "anime", "Stale", True, 1))
+        app = self.open()
+        self.assertNotIn(key, app._by_id)
+        self.assertEqual(app.collections["Synthetic"], [])
+        self.assertEqual(app.journal.library_extras(), ([], {}))
+
     def test_bulk_marks_restart_and_later_player_write(self):
         app = self.app
         app.markProgress(self.key, "", -1, True)

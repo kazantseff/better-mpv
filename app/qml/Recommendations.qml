@@ -19,6 +19,7 @@ Popup {
     property bool editing: false
     property bool confirming: false
     property bool welcomePending: false
+    LibraryEntry { id: entry }
     onOpened: {
         api.load()
         if (welcomePending) welcome.open()
@@ -213,7 +214,7 @@ Popup {
                 enabled: root.idle
                 font.family: T.family
             }
-            Copy { text: history.checked ? T.t('В ChatGPT отправятся запрос, профиль вкусов и до 80 просмотренных или начатых названий с жанрами и прогрессом.') : T.t('В ChatGPT отправятся только запрос и профиль вкусов.') }
+            Copy { text: history.checked ? T.t('В ChatGPT отправятся запрос, профиль вкусов, до 80 названий из истории, 100 записей без файла и 150 личных оценок.') : T.t('В ChatGPT отправятся только запрос и профиль вкусов.') }
             Rectangle { Layout.fillWidth: true; height: 1; color: T.line }
             ColumnLayout {
                 visible: !root.stateData.signed || root.stateData.error === 'auth' || root.stateData.busy === 'login'
@@ -325,6 +326,12 @@ Popup {
                                 onClicked: root.api.rate(card.index, -1)
                             }
                             Item { Layout.fillWidth: true }
+                            UiButton {
+                                objectName: 'entry-pick-' + card.index
+                                glyph: 'add'
+                                text: T.t('В библиотеку')
+                                onClicked: entry.begin(card.modelData.kind, card.modelData.title)
+                            }
                             UiButton {
                                 visible: !!card.modelData.url
                                 text: 'TMDB'

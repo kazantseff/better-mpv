@@ -446,7 +446,8 @@ class ControlBridge(PersonalBridge):
 
     def _deletion_snapshot(self, key):
         show = self._built_by_id.get(key)
-        if self._page != "storage" or not show or show.get("missing") or self._player_busy or self._rescan_busy:
+        if (self._page != "storage" or not show or show.get("missing") or show.get("fileless")
+                or self._player_busy or self._rescan_busy):
             raise ValueError(tr("Обновите библиотеку и повторите попытку"))
         if not self.features.get("storage"):
             raise ValueError(tr("Хранилище отключено"))
@@ -1431,6 +1432,44 @@ class ControlBridge(PersonalBridge):
         self.selectedShowChanged.emit()
 
     @Slot(str)
+    def removeEntry(self, key):
+        try:
+            if self.journal.remove_entry(key):
+                self.optionsChanged.emit()
+                self._reload_library()
+        except sqlite3.Error:
+            self.toast.emit(tr("Не удалось удалить запись"), "error")
+
+    @Slot(str, int)
+    def rateTitle(self, key, score):
+        view = self._by_id.get(key)
+        if not view or not 0 <= score <= 10 or (view["fileless"] and not view["watched"]):
+            return
+        try:
+            self.journal.rate(key, score)
+            self._reload_library()
+        except sqlite3.Error:
+            self.toast.emit(tr("Не удалось сохранить оценку"), "error")
+
+    @Slot(str, str, str, bool, int, result=str)
+    def saveEntry(self, key, kind, title, watched, score):
+        """Return a localized error to the editor, or an empty string on success."""
+        title = title.strip()
+        if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200
+                or not 0 <= score <= 10 or (score and not watched)
+                or os.path.isabs(title) or "\\" in title):
+            return tr("Проверьте название и оценку")
+        try:
+            self.journal.save_entry(key, kind, title, watched, score)
+        except ValueError as exc:
+            return str(exc)
+        except sqlite3.Error:
+            return tr("Не удалось сохранить запись")
+        self._reload_library()
+        self.toast.emit(tr("Запись сохранена"), "success")
+        return ""
+
+    @Slot(str)
     def openShow(self, show_id: str) -> None:
         view = self._by_id.get(show_id)
         if not view:
@@ -1843,7 +1882,7 @@ class ControlBridge(PersonalBridge):
         if self._player_busy:
             return
         show = self._built_by_id.get(show_id)
-        if not show:
+        if not show or show.get("fileless"):
             return
         p = show.get("progress")
         if p:

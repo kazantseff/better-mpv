@@ -103,6 +103,24 @@ ListView {
         RowLayout {
             visible: page.hasShow
             Layout.fillWidth: true
+            PersonalRating {
+                visible: !page.show.fileless || !!page.show.watched
+                score: page.show.personalRating || 0
+                onPicked: value => app.rateTitle(page.show.id, value)
+            }
+            Item { Layout.fillWidth: true }
+            UiButton {
+                objectName: 'entry-edit'
+                visible: !!page.show.fileless
+                text: T.t('Изменить запись')
+                glyph: 'edit'
+                onClicked: editor.begin(page.show.kind, page.show.folder, page.show)
+            }
+            LibraryEntry { id: editor }
+        }
+        RowLayout {
+            visible: page.hasShow
+            Layout.fillWidth: true
             UiButton {
                 visible: app.features.collections
                 text: T.t('Коллекции'); glyph: 'collections_bookmark'
@@ -122,12 +140,12 @@ ListView {
             RemoveTitles { id: removal }
             Item { Layout.fillWidth: true }
             MarkButton {
-                visible: app.features.marks
+                visible: app.features.marks && !page.show.fileless
                 title: page.movie ? T.t('Прогресс') : T.t('Весь сериал'); showKey: page.show.id || ''
                 done: page.show.watchedCount === page.show.episodeCount
             }
             MarkButton {
-                visible: app.features.marks && !page.movie
+                visible: app.features.marks && !page.movie && !page.show.fileless
                 title: page.currentSeason.label || T.t('Сезон'); showKey: page.show.id || ''
                 season: page.season
                 done: page.currentSeason.watchedCount === page.currentSeason.episodeCount

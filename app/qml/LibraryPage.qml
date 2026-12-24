@@ -235,7 +235,7 @@ Column {
             y: 0
             iconName: app.page === 'anime' ? 'auto_awesome' : 'video_library'
             title: app.page === 'movie' ? T.t('Нет фильмов') : app.page === 'anime' ? T.t('Аниме пока не найдено') : (app.page === 'series' ? T.t('Сериалов пока не найдено') : T.t('Библиотека пуста'))
-            text: T.t('Укажите папки с видео. Если вы уже добавили файлы в выбранные папки, пересканируйте библиотеку.')
+            text: T.t('Нажмите «+», чтобы добавить название без файла, или выберите папки с видео.')
             actions: [
                 { label: T.t('Выбрать папки'), glyph: 'folder_open', primary: true, action: 'folders' },
                 { label: T.t('Пересканировать'), glyph: 'refresh', action: 'rescan' },

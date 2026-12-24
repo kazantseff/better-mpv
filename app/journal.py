@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sqlite3
 import time
+import uuid
 
 from media import normalize_key
 
@@ -105,6 +106,12 @@ class Journal:
                     kind TEXT NOT NULL, episodes TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cleared_movies (id TEXT PRIMARY KEY, cleared REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value TEXT);
+                CREATE TABLE IF NOT EXISTS library_entries (
+                    id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+                    added REAL NOT NULL, watched INTEGER NOT NULL, UNIQUE(kind, title COLLATE NOCASE));
+                CREATE TABLE IF NOT EXISTS personal_ratings (
+                    id TEXT PRIMARY KEY, score INTEGER NOT NULL CHECK(score BETWEEN 1 AND 10),
+                    updated REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS progress (path TEXT PRIMARY KEY, updated REAL,
                     position REAL, duration REAL, finished INT);
                 CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, path TEXT, series TEXT,
@@ -217,6 +224,52 @@ class Journal:
                 db.execute("INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),))
         if remaining != groups:
             self.options["collections"] = remaining
+
+    def library_extras(self):
+        with self.db() as db:
+            entries = db.execute("SELECT id, kind, title, added, watched FROM library_entries").fetchall()
+            ratings = dict(db.execute("SELECT id, score FROM personal_ratings ORDER BY updated DESC"))
+        return entries, ratings
+
+    @staticmethod
+    def _rate(db, key, score):
+        if score:
+            db.execute("INSERT OR REPLACE INTO personal_ratings VALUES (?,?,?)", (key, score, time.time()))
+        else:
+            db.execute("DELETE FROM personal_ratings WHERE id=?", (key,))
+
+    def rate(self, key, score):
+        with self.db() as db:
+            self._rate(db, key, score)
+
+    def save_entry(self, key, kind, title, watched, score):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if any(name.casefold() == title.casefold() for name, in db.execute(
+                    "SELECT title FROM library_entries WHERE kind=? AND id<>?", (kind, key))):
+                raise ValueError(tr("Такая запись уже есть"))
+            if key:
+                if not db.execute("UPDATE library_entries SET kind=?, title=?, watched=? WHERE id=?",
+                                  (kind, title, watched, key)).rowcount:
+                    raise ValueError(tr("Обновите библиотеку и повторите попытку"))
+            else:
+                key = "entry:" + uuid.uuid4().hex
+                db.execute("INSERT INTO library_entries VALUES (?,?,?,?,?)", (key, kind, title, time.time(), watched))
+            self._rate(db, key, score)
+        return key
+
+    def remove_entry(self, key):
+        groups = self.options.get("collections", {})
+        remaining = {name: [item for item in members if item != key] for name, members in groups.items()}
+        with self.db() as db:
+            if not db.execute("DELETE FROM library_entries WHERE id=?", (key,)).rowcount:
+                return False
+            self._rate(db, key, 0)
+            if remaining != groups:
+                db.execute("INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),))
+        if remaining != groups:
+            self.options["collections"] = remaining
+        return True
 
     def discover(self, shows):
         if not shows:

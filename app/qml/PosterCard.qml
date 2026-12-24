@@ -9,7 +9,7 @@ Item {
     readonly property string artPath: show ? String(show.posterUrl || '') : ''
     readonly property real posterHeight: art.height
     readonly property bool isAnime: show ? show.kind === 'anime' : false
-    readonly property bool isFinished: !!show && show.episodeCount > 0 && show.watchedCount === show.episodeCount
+    readonly property bool isFinished: !!show?.watched
     readonly property string topRightText: isAnime ? T.t('Аниме') : (isFinished ? T.t('Просмотрено') : '')
     readonly property color topRightInk: isAnime ? T.ink : T.green
 
@@ -18,6 +18,7 @@ Item {
 
     function secondLine() {
         if (!show) return ''
+        if (show.fileless) return T.t('Без файла') + ' · ' + (show.watched ? T.t('Просмотрено') : T.t('Не просмотрено'))
         if (app.page === 'recent') return show.addedText + '   ·   ' + ([show.newestLabel, show.newestTitle].filter(Boolean).join(' · ') || show.kindLabel)
         if (pr) return String(pr.cardStatus || '')
         var parts = []
@@ -54,11 +55,20 @@ Item {
             ink: card.topRightInk
         }
         Tag {
+            visible: !!card.show?.personalRating
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 10
+            text: (card.show?.personalRating || 0) + '/10'
+            glyph: 'person'
+            ink: T.green
+        }
+        Tag {
             visible: !!card.show?.missing
             anchors.left: parent.left
             anchors.bottom: parent.bottom
             anchors.margins: 10
-            width: Math.min(implicitWidth, parent.width - 20)
+            width: Math.min(implicitWidth, parent.width - (card.show?.personalRating ? 104 : 20))
             text: T.t('Нет на диске')
         }
         ProgressLine {
