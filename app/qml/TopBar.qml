@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Item {
     id: root
     signal foldersRequested()
+    signal recommendationsRequested()
     readonly property bool searchFocused: searchField.activeFocus
 
     implicitHeight: 96
@@ -90,6 +91,14 @@ Item {
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
+        }
+
+        IconButton {
+            objectName: 'recommendations-open'
+            glyph: 'auto_awesome'
+            ink: T.accent
+            hint: T.t('Что посмотреть?')
+            onClicked: root.recommendationsRequested()
         }
 
         UiButton {

@@ -98,6 +98,55 @@ class WindowTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             QTest.qWait(10)
 
+    def test_recommendations_local_profile_history_and_cards(self):
+        from recommendations import Recommendations
+        api = self.app.recommendations
+        title = "Необыкновенно длинное название вымышленного сериала " * 3
+        requests = []
+
+        def fake(action, cancel, payload=None):
+            if action == "login":
+                api.plan.store.save(dict(email="test@example.invalid", tokens={"test": True}))
+                return {"welcome": True}
+            requests.append(json.loads(payload["input"][0]["content"]))
+            return json.dumps([dict(title=title + str(i), year=2000, kind="series", format="tv",
+                                    synopsis="Сюжет", why="Причина") for i in range(5)])
+
+        api.plan.run = fake
+        self.click(self.find("objectName", "recommendations-open"))
+        self.click(self.find("text", "Продолжить с ChatGPT"))
+        self.wait_for(lambda: api.state["signed"])
+        self.click(self.find("text", "Понятно"))
+        self.click(self.find("text", "Мои вкусы"))
+        self.find("placeholderText", "Что вам нравится и чего стоит избегать?").setProperty("text", "Тайны")
+        self.click(self.find("text", "Сохранить"))
+        self.find("objectName", "recommendation-prompt").setProperty("text", "Сериал")
+        self.click(self.find("text", "Подобрать"))
+        self.wait_for(lambda: len(api.results) == 5)
+        self.assertIn("viewing", requests[0])
+        self.assertNotIn(self.first, str(requests))
+        self.assertEqual(requests[0]["preferences"], "Тайны")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(70)
+            label = self.find("text", title + "0")
+            self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
+            self.assertGreater(self.find("objectName", "recommendation-results").height(), 200)
+        self.click(self.find("text", "Больше похожего"))
+        self.click(self.find("text", "Учитывать историю просмотров"))
+        self.click(self.find("text", "Подобрать"))
+        self.wait_for(lambda: not api.state["busy"])
+        self.assertNotIn("viewing", requests[1])
+        self.assertEqual(requests[1]["previous_requests"], ["Сериал"])
+        self.assertEqual(requests[1]["feedback"][0]["vote"], 1)
+        reopened = Recommendations(self.app)
+        reopened.load()
+        self.assertEqual(reopened.state["notes"], "Тайны")
+        self.assertFalse(reopened.state["includeHistory"])
+        self.assertEqual(reopened.state["count"], 2)
+        reopened.resetTaste()
+        self.assertFalse(reopened.state["votes"] or reopened.state["notes"] or reopened.state["count"])
+
     def test_language_updates_open_settings_and_persists_per_profile(self):
         import i18n
         import viewmodel as vm

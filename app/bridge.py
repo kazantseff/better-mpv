@@ -23,6 +23,7 @@ import links
 import storage_delete
 import viewmodel as vm
 from personal import PersonalBridge
+from recommendations import Recommendations
 from config import APP_VERSION, load_settings, save_library_folders
 from media import (
     MediaLibrary, clear_intro_skip_cache, end_threshold, library_kind, normalize_key, scan_show,
@@ -154,6 +155,7 @@ class ControlBridge(PersonalBridge):
         self.library = MediaLibrary(self.settings)
         self._init_personal()
         self.tmdb = MetadataService(self.settings)
+        self._recommendations = Recommendations(self)
         self.player_manager = PlayerManager(
             self.settings, mpv_exe=mpv_exe, extra_args=[
                 *(extra_args or []), "--script-opts=resume_last-auto_next=no",
@@ -357,6 +359,10 @@ class ControlBridge(PersonalBridge):
         card = views[index].copy()
         card.pop("seasons", None)
         return card
+
+    @Property(QObject, constant=True)
+    def recommendations(self):
+        return self._recommendations
 
     @Property(QObject, constant=True)
     def libraryRows(self) -> QObject:
@@ -2105,6 +2111,7 @@ class ControlBridge(PersonalBridge):
         if self._closing:
             return
         self._closing = True
+        self._recommendations.stopLogin()
         with self._media_title_lock:
             self._media_title_seq += 1
             self._media_title_pending = None

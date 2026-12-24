@@ -50,6 +50,16 @@ Run `setup.bat --install` for dependencies, a Desktop shortcut and the bundled s
 
 ## Optional integrations
 
+### What should I watch?
+
+Run `setup.bat --ci` once after updating to install the new Windows dependencies without changing mpv integration. Open the sparkle button in the top bar (**Что посмотреть?**). Choose **Continue with ChatGPT**, approve plan access in your browser and return to BetterMPV. Describe what you want and select **Get picks**. This uses [Sign in with ChatGPT for local apps](https://developers.openai.com/siwc/token-sharing-open-source), currently in preview. Your account must grant plan access. Requests use the first listed model for your account and can consume your ChatGPT allowance or credits. [Manage usage](https://chatgpt.com/settings/usage) to check limits. There is no API-key fallback or access to other chats.
+
+Each request sends your description, interface language and taste profile to OpenAI. **Include viewing history** also sends up to 80 recent titles, available genres, viewing time or progress and aggregate genre counts. BetterMPV remembers that checkbox. Review your titles before sharing, since local names can appear when metadata is missing. Library paths and episode files are excluded. With TMDB downloads enabled and a token configured, BetterMPV searches TMDB for suggested titles to add posters, ratings and links. Suggestions and explanations are AI-generated and can be inaccurate.
+
+Use **Taste profile** to save preferences. **More like this** and **Not for me** shape future picks. Click an active rating again to undo it. BetterMPV retains the latest five successful requests and up to 60 ratings. The profile belongs to the local BetterMPV state directory and is shared across ChatGPT sign-ins there. **Clear profile** clears notes, requests and ratings without deleting playback history. **Sign out** removes local session tokens and attempts remote revocation. Saved account labels remain for future sign-ins. Windows protects `taste.dpapi` and `chatgpt.dpapi` in the control directory for your user account.
+
+### Metadata and playback
+
 **Posters and descriptions.** Get your own API Read Access Token in [TMDB settings](https://www.themoviedb.org/settings/api). Set the `TMDB_BEARER_TOKEN` environment variable or add a line to the local file `%APPDATA%\mpv\intro_skip\.env`. Create the folder if needed.
 
 ```dotenv
