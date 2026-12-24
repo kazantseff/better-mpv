@@ -246,7 +246,7 @@ class Plan:
                         pass
                 raise Failure("revoke")
             return {}
-        if action != "ask" or not tokens or PLAN not in tokens["scope"].split():
+        if action not in ("ask", "models") or not tokens or PLAN not in tokens["scope"].split():
             raise Failure("auth")
         if tokens["expires"] < time.time() + 90:
             if not tokens["refresh"]:
@@ -256,9 +256,15 @@ class Plan:
             self.store.save(dict(account, tokens=tokens))
 
         with request(API + "/models", access=tokens["access"]) as reply:
-            model = next((m["slug"] for m in json.load(reply)["models"] if m.get("visibility") == "list"), None)
-        if not model:
+            models = {m["slug"]: m.get("display_name") or m["slug"] for m in json.load(reply)["models"]
+                      if m.get("visibility") == "list" and m.get("slug")}
+        if not models:
             raise Failure("model")
+        if action == "models":
+            return {"models": models, "client": account["client_id"]}
+        model = payload.get("model", next(iter(models)))
+        if model not in models:
+            raise Failure("unavailable")
         body = dict(payload, model=model, store=False, stream=True)
         with request(API + "/responses", access=tokens["access"], body=body) as reply:
             return stream_text(reply)

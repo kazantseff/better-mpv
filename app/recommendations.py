@@ -159,6 +159,9 @@ class Recommendations(QObject):
         self.status = dict(busy="", error="", http=0, signed=False, email="", notes="", votes={},
                            count=0, accounts=[], includeHistory=False)
         self.cards = []
+        self.client = ""
+        self.models = {}
+        self.status.update(modelNames=[], modelIndex=-1)
         self.completed.connect(self._finish)
 
     @Property("QVariantMap", notify=changed)
@@ -217,6 +220,15 @@ class Recommendations(QObject):
         try:
             account = self.plan.store.read()
             profile = self.profile.read()
+            client = account.get("client_id", "") if account.get("tokens") else ""
+            if self.client != client:
+                self.models = {}
+                self.client = client
+            preferred = profile.get("model_choices", {}).get(client)
+            index = list(self.models).index(preferred) if preferred in self.models else -1
+            if not preferred and self.models:
+                index = 0
+            self.status.update(modelNames=list(self.models.values()), modelIndex=index)
             self.status.update(signed=bool(account.get("tokens")), email=account.get("email", ""),
                                includeHistory=profile.get("include_history", self.bridge.features["history"]
                                                           and self.bridge.features["record"]),
@@ -267,6 +279,25 @@ class Recommendations(QObject):
         self._save(feedback=items[-60:])
 
     @Slot()
+    def refreshModels(self):
+        if self.client:
+            self._start("models")
+
+    @Slot(int)
+    def chooseModel(self, index):
+        if self.status["busy"] or not 0 <= index < len(self.models):
+            return
+        try:
+            choices = self.profile.read().get("model_choices", {})
+            choices[self.client] = list(self.models)[index]
+            if self.status["error"] == "unavailable":
+                self.status.update(error="")
+            self._save(model_choices=choices)
+        except Exception:
+            self.status.update(error="storage")
+            self.changed.emit()
+
+    @Slot()
     def stopLogin(self):
         self.cancel.set()
 
@@ -283,11 +314,13 @@ class Recommendations(QObject):
         self._start("ask", prompt=prompt, history=history)
 
     def _start(self, action, prompt="", history=False, registration=None):
-        if self.status["busy"] or action not in ("login", "logout", "ask"):
+        if self.status["busy"] or action not in ("login", "logout", "ask", "models"):
             return
         prompt = prompt.strip()[:1500]
-        if action == "ask" and not prompt:
-            return
+        if action == "ask":
+            if not prompt or self.status["modelIndex"] < 0:
+                return
+            model = list(self.models)[self.status["modelIndex"]]
         self.cancel.clear()
         self.status.update(busy=action, error="", http=0)
         self.changed.emit()
@@ -306,7 +339,7 @@ class Recommendations(QObject):
                                           for v in profile.get("feedback", [])])
                     if history:
                         data["viewing"] = viewing(bridge.journal, views)
-                    payload = dict(instructions=INSTRUCTIONS,
+                    payload = dict(model=model, instructions=INSTRUCTIONS,
                                    input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))])
                     cards = parse_cards(self.plan.run(action, self.cancel, payload))
                     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -335,6 +368,10 @@ class Recommendations(QObject):
     def _finish(self, result):
         action = self.status["busy"]
         self.status.update(busy="", error=result.get("error", ""), http=result.get("http", 0))
+        if action == "models" and result.get("client") == self.client:
+            self.models = result["models"]
+        if result.get("error") in ("model", "unavailable"):
+            self.models = {}
         if "cards" in result:
             self.cards = result["cards"]
             self.resultsChanged.emit()
@@ -347,5 +384,7 @@ class Recommendations(QObject):
             self.cards = []
             self.resultsChanged.emit()
         self.load()
+        if action == "login" and not result.get("error"):
+            self.refreshModels()
         if result.get("welcome"):
             self.welcome.emit()

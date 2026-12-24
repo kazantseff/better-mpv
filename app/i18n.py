@@ -45,6 +45,12 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Модель ChatGPT": "ChatGPT model",
+    "Загрузка моделей…": "Loading models…",
+    "Выберите модель": "Choose a model",
+    "Обновить список моделей": "Refresh models",
+    "Сохранённая модель недоступна. Выберите другую.": "Saved model unavailable. Choose another model.",
+    "Модель недоступна. Обновите список моделей.": "Model unavailable. Refresh the model list.",
     "Совпадения в TMDB  ·  ↑ ↓ и Enter для выбора": "TMDB matches  ·  Use ↑ ↓ and Enter to select",
     "Перенести в библиотеку": "Move to library",
     "На потом": "Backlog",

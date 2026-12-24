@@ -92,6 +92,23 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(self.plan.store.read()["registrations"]), 1)
 
     @patch("chatgpt.request")
+    def test_model_catalog_and_explicit_selection(self, request):
+        self.plan.store.save(dict(client_id="sample", tokens=dict(
+            expires=time.time() + 3600, access="test", scope=cg.PLAN)))
+        catalog = [dict(visibility="list", slug="first", display_name="First"),
+                   dict(visibility="hidden", slug="private"),
+                   dict(visibility="list", slug="second", display_name="Second Instant")]
+        request.side_effect = [reply(models=catalog), reply(models=catalog),
+                               BytesIO(b'data: {"type":"response.completed"}\n'), reply(models=catalog[:1])]
+        self.assertEqual(self.plan.run("models", self.cancel),
+                         dict(client="sample", models={"first": "First", "second": "Second Instant"}))
+        self.plan.run("ask", self.cancel, dict(input=[], model="second"))
+        self.assertEqual(request.call_args.kwargs["body"]["model"], "second")
+        with self.assertRaisesRegex(cg.Failure, "unavailable"):
+            self.plan.run("ask", self.cancel, dict(input=[], model="second"))
+        self.assertEqual(request.call_count, 4)
+
+    @patch("chatgpt.request")
     def test_refresh_model_selection_stream_and_logout(self, request):
         self.plan.store.save(dict(client_id="sample", tokens=dict(
             refresh="old", expires=0, access="expired", scope=cg.PLAN)))

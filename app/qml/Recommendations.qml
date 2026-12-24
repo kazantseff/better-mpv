@@ -22,6 +22,7 @@ Popup {
     LibraryEntry { id: entry }
     onOpened: {
         api.load()
+        api.refreshModels()
         if (welcomePending) welcome.open()
         else if (!editing) prompt.forceActiveFocus()
     }
@@ -86,6 +87,29 @@ Popup {
                 font.bold: true
                 color: T.ink
             }
+            ComboBox {
+                id: picker
+                objectName: 'recommendation-model'
+                visible: root.stateData.signed && !root.editing
+                enabled: root.idle && count > 0
+                Layout.preferredWidth: 250
+                Layout.preferredHeight: 44
+                Accessible.name: T.t('Модель ChatGPT')
+                model: root.stateData.modelNames
+                currentIndex: root.stateData.modelIndex
+                displayText: root.stateData.busy === 'models' ? T.t('Загрузка моделей…') :
+                             currentIndex < 0 ? T.t('Выберите модель') : currentText
+                onActivated: index => root.api.chooseModel(index)
+                ToolTip.visible: hovered && currentIndex >= 0
+                ToolTip.text: currentText
+            }
+            IconButton {
+                visible: picker.visible
+                enabled: root.idle
+                glyph: 'refresh'
+                hint: T.t('Обновить список моделей')
+                onClicked: root.api.refreshModels()
+            }
             UiButton {
                 text: root.editing ? T.t('К подборке') : T.t('Мои вкусы')
                 glyph: root.editing ? 'arrow_back' : 'tune'
@@ -123,7 +147,9 @@ Popup {
             color: T.danger
             text: {
                 switch (root.stateData.error) {
-                case '': return ''
+                case '': return root.stateData.modelNames.length && root.stateData.modelIndex < 0 ?
+                               T.t('Сохранённая модель недоступна. Выберите другую.') : ''
+                case 'unavailable': return T.t('Модель недоступна. Обновите список моделей.')
                 case 'limit': return T.t('Лимит ChatGPT исчерпан. Проверьте настройки использования.')
                 case 'auth': return T.t('Войдите снова и разрешите использовать план ChatGPT.')
                 case 'cancel': return T.t('Вход отменён.')
@@ -192,7 +218,7 @@ Popup {
                     objectName: 'recommendation-prompt'
                     maximumLength: 1500
                     placeholderText: T.t('Что хочется посмотреть сегодня?')
-                    enabled: root.idle
+                    enabled: root.idle || root.stateData.busy === 'models'
                     onAccepted: if (ask.enabled && ask.visible) ask.click()
                 }
                 UiButton {
@@ -202,7 +228,7 @@ Popup {
                     primary: true
                     spinning: root.stateData.busy === 'ask'
                     glyph: spinning ? 'autorenew' : 'auto_awesome'
-                    enabled: root.idle && prompt.text.trim() !== ''
+                    enabled: root.idle && root.stateData.modelIndex >= 0 && prompt.text.trim() !== ''
                     onClicked: root.api.ask(prompt.text, history.checked)
                 }
             }
