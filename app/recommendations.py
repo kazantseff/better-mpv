@@ -145,6 +145,7 @@ class Recommendations(QObject):
     backlogChanged = Signal()
     welcome = Signal()
     completed = Signal(object)
+    previewReady = Signal(str)
 
     def __init__(self, bridge):
         super().__init__(bridge)
@@ -157,7 +158,7 @@ class Recommendations(QObject):
         self.refresh_backlog()
         self.cancel = threading.Event()
         self.status = dict(busy="", error="", http=0, signed=False, email="", notes="", votes={},
-                           count=0, accounts=[], includeHistory=False)
+                           count=0, requests=[], feedback=[], accounts=[], includeHistory=False)
         self.cards = []
         self.client = ""
         self.models = {}
@@ -238,6 +239,7 @@ class Recommendations(QObject):
                                accounts=[r["email"] + " · " + r["client_id"][-6:]
                                          for r in account.get("registrations", [])],
                                notes=profile.get("notes", ""), count=len(profile.get("requests", [])),
+                               requests=profile.get("requests", []), feedback=profile.get("feedback", []),
                                votes={v["key"]: v["vote"] for v in profile.get("feedback", [])})
         except Exception:
             self.status.update(error="storage")
@@ -265,11 +267,33 @@ class Recommendations(QObject):
     def resetTaste(self):
         self._save(notes="", feedback=[], requests=[])
 
+    @Slot(int)
+    def removeRequest(self, index):
+        requests = self.status["requests"]
+        if not 0 <= index < len(requests):
+            return
+        try:
+            if self.profile.read().get("requests", []) != requests:
+                self.load()
+                return
+            self._save(requests=requests[:index] + requests[index + 1:])
+        except Exception:
+            self.status.update(error="storage")
+            self.changed.emit()
+
+    @Slot(str, int)
+    def changeFeedback(self, key, vote):
+        item = next((v for v in self.status["feedback"] if v["key"] == key), None)
+        if item and vote in (-1, 0, 1):
+            self._vote(item, vote)
+
     @Slot(int, int)
     def rate(self, index, vote):
         if not 0 <= index < len(self.cards) or vote not in (-1, 1):
             return
-        card = self.cards[index]
+        self._vote(self.cards[index], vote)
+
+    def _vote(self, card, vote):
         try:
             feedback = self.profile.read().get("feedback", [])
         except Exception:
@@ -277,7 +301,7 @@ class Recommendations(QObject):
             self.changed.emit()
             return
         items = [v for v in feedback if v["key"] != card["key"]]
-        if self.status["votes"].get(card["key"]) != vote:
+        if vote and not any(v["key"] == card["key"] and v["vote"] == vote for v in feedback):
             items.append(dict(key=card["key"], title=card["title"], year=card["year"], vote=vote))
         self._save(feedback=items[-60:])
 
@@ -316,8 +340,12 @@ class Recommendations(QObject):
     def ask(self, prompt, history):
         self._start("ask", prompt=prompt, history=history)
 
+    @Slot(str, bool)
+    def preview(self, prompt, history):
+        self._start("preview", prompt=prompt, history=history)
+
     def _start(self, action, prompt="", history=False, registration=None):
-        if self.status["busy"] or action not in ("login", "logout", "ask", "models"):
+        if self.status["busy"] or action not in ("login", "logout", "ask", "models", "preview"):
             return
         prompt = prompt.strip()[:1500]
         if action == "ask":
@@ -325,16 +353,18 @@ class Recommendations(QObject):
                 return
             model = list(PRESETS)[self.status["modelIndex"]]
         self.cancel.clear()
-        self.status.update(busy=action, error="", http=0)
+        self.status.update(busy=action)
+        if action != "preview":
+            self.status.update(error="", http=0)
         self.changed.emit()
         bridge = self.bridge
-        views = bridge._by_id.copy() if history and action == "ask" else {}
+        views = bridge._by_id.copy() if history else {}
         language = bridge.languageId
 
         def work():
             result = {}
             try:
-                if action == "ask":
+                if action in ("ask", "preview"):
                     profile = self.profile.read()
                     data = dict(request=prompt, language=language, preferences=profile.get("notes", ""),
                                 previous_requests=profile.get("requests", []),
@@ -342,6 +372,9 @@ class Recommendations(QObject):
                                           for v in profile.get("feedback", [])])
                     if history:
                         data["viewing"] = viewing(bridge.journal, views)
+                if action == "preview":
+                    result = dict(preview=json.dumps(data, ensure_ascii=False, indent=2))
+                elif action == "ask":
                     payload = dict(model=model, instructions=INSTRUCTIONS,
                                    input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))])
                     cards = parse_cards(self.plan.run(action, self.cancel, payload))
@@ -370,6 +403,14 @@ class Recommendations(QObject):
     @Slot(object)
     def _finish(self, result):
         action = self.status["busy"]
+        if action == "preview":
+            self.status.update(busy="")
+            if "preview" not in result:
+                self.status.update(error="storage", http=0)
+            self.changed.emit()
+            if "preview" in result:
+                self.previewReady.emit(result["preview"])
+            return
         self.status.update(busy="", error=result.get("error", ""), http=result.get("http", 0))
         if action == "models" and result.get("client") == self.client:
             self.models = result["models"]

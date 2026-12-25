@@ -203,6 +203,37 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(app.page, "anime")
             self.assertEqual(app.librarySize, 0)
 
+    def test_taste_profile_details_and_preview(self):
+        api = self.app.recommendations
+        self.click(self.find("objectName", "recommendations-open"))
+        self.find("objectName", "recommendation-prompt").setProperty("text", "  Кино  ")
+        self.click(self.find("text", "Мои вкусы"))
+        self.find("text", "Сохранённых запросов пока нет.")
+        title = "Необыкновенно длинное название вымышленного сериала " * 3
+        api._save(requests=["А", "Б", "А"], notes="Тайны", include_history=False,
+                  feedback=[dict(key="internal", title=title, year=2001, vote=1)])
+        QTest.qWait(50)
+        self.click(self.find("objectName", "taste-remove-0"))
+        self.assertEqual(api.profile.read()["requests"], ["А", "Б"])
+        self.click(self.find("objectName", "taste-ratings"))
+        self.find("text", title + " (2001)")
+        self.click(self.find("text", "Не для меня"))
+        self.assertEqual(api.state["votes"], {"internal": -1})
+        self.click(self.find("text", "Данные для ChatGPT"))
+        self.wait_for(lambda: not api.state["busy"])
+        data = json.loads(self.find("objectName", "taste-preview").property("text"))
+        self.assertEqual(data["request"], "Кино")
+        self.assertEqual(data["preferences"], "Тайны")
+        self.assertEqual(data["previous_requests"], ["А", "Б"])
+        self.assertEqual(data["feedback"], [dict(title=title, year=2001, vote=-1)])
+        self.assertNotIn("viewing", data)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(50)
+        self.click(self.find("objectName", "taste-remove-0"))
+        self.find("text", "Вы ещё не оценивали рекомендации.")
+        self.assertEqual(api.profile.read()["feedback"], [])
+        self.assertEqual(api.profile.read()["requests"], ["А", "Б"])
+
     def test_recommendations_local_profile_history_and_cards(self):
         from recommendations import Recommendations
         api = self.app.recommendations
@@ -241,8 +272,14 @@ class WindowTests(unittest.TestCase):
         self.find("placeholderText", "Что вам нравится и чего стоит избегать?").setProperty("text", "Тайны")
         self.click(self.find("text", "Сохранить"))
         self.find("objectName", "recommendation-prompt").setProperty("text", "Сериал")
+        previews = []
+        api.previewReady.connect(previews.append)
+        api.preview("Сериал", True)
+        self.wait_for(lambda: bool(previews))
+        self.assertFalse(requests)
         self.click(self.find("text", "Подобрать"))
         self.wait_for(lambda: len(api.results) == 5)
+        self.assertEqual(json.loads(previews[0]), requests[0])
         self.assertIn("viewing", requests[0])
         self.assertNotIn(self.first, str(requests))
         self.assertEqual(requests[0]["preferences"], "Тайны")
