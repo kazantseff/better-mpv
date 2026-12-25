@@ -94,6 +94,7 @@ ENGLISH = {
     "Текущий запрос и сохранённый профиль. При просмотре ничего не отправляется.": "Current request and saved profile. Previewing sends nothing.",
     "Вы ещё не оценивали рекомендации.": "You haven’t rated any recommendations yet.",
     "Сохранённых запросов пока нет.": "No saved requests yet.",
+    "Для этого запроса рекомендации не сохранились.": "No recommendations were saved for this request.",
     "Изменения запросов и оценок сохраняются сразу.": "Request and rating changes are saved immediately.",
     "К подборке": "Back to picks",
     "Управление лимитами": "Manage usage",

@@ -203,6 +203,51 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(app.page, "anime")
             self.assertEqual(app.librarySize, 0)
 
+    def test_past_recommendations_backlog_and_votes(self):
+        from recommendations import Recommendations, parse_cards
+        api = self.app.recommendations
+        api._save(requests=["Старый запрос"])
+        title = "Необыкновенно длинное название вымышленного фильма " * 3
+        for i in range(2):
+            cards = parse_cards(json.dumps([dict(title=title + str(i), year=2012, kind="movie",
+                format="movie", synopsis="Сюжет", why="Причина " + str(i))]))
+            api._finish(dict(prompt="Повтор", cards=cards))
+        reopened = Recommendations(self.app)
+        reopened.load()
+        self.assertEqual(reopened.state["requestPicks"], api.state["requestPicks"])
+        self.click(self.find("objectName", "recommendations-open"))
+        self.click(self.find("text", "Мои вкусы"))
+        self.assertFalse(self.find("objectName", "taste-request-2").isEnabled())
+        self.click(self.find("objectName", "taste-request-1"))
+        self.find("text", "Причина 0")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(70)
+            label = self.find("text", title + "0")
+            self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
+        self.click(self.find("objectName", "save-pick-0"))
+        self.assertEqual(api.backlog[0]["why"], "Причина 0")
+        self.click(self.find("text", "Больше похожего"))
+        key = api.backlog[0]["key"]
+        self.assertEqual(api.state["votes"], {key: 1})
+        self.click(self.find("text", "Не для меня"))
+        self.assertEqual(api.state["votes"], {key: -1})
+        self.click(self.find("text", "Не для меня"))
+        self.assertFalse(api.state["votes"])
+        self.assertEqual(api.results[0]["title"], title + "1")
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(50)
+        self.click(self.find("objectName", "taste-remove-1"))
+        self.assertEqual(api.state["requestPicks"], [[], cards])
+        for i in range(5):
+            api._finish(dict(prompt=str(i), cards=cards))
+        self.assertEqual(api.state["requests"], list("01234"))
+        self.assertEqual(api.state["requestPicks"], [cards] * 5)
+        api.resetTaste()
+        reopened.load()
+        self.assertEqual(reopened.state["requestPicks"], [])
+        self.assertEqual(Recommendations(self.app).backlog[0]["why"], "Причина 0")
+
     def test_taste_profile_details_and_preview(self):
         api = self.app.recommendations
         self.click(self.find("objectName", "recommendations-open"))
@@ -308,6 +353,16 @@ class WindowTests(unittest.TestCase):
         self.assertNotIn("viewing", requests[-1])
         self.assertEqual(requests[-1]["previous_requests"], ["Сериал", "Сериал"])
         self.assertEqual(requests[-1]["feedback"][0]["vote"], 1)
+        self.assertNotIn("request_picks", requests[-1])
+        self.click(self.find("text", "Мои вкусы"))
+        self.click(self.find("objectName", "taste-request-2"))
+        self.assertTrue(self.find("text", "Больше похожего").property("checked"))
+        self.click(self.find("text", "Не для меня"))
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(50)
+        self.click(self.find("text", "К подборке"))
+        self.assertTrue(self.find("text", "Не для меня").property("checked"))
+        self.assertEqual(len(requests), 3)
         reopened = Recommendations(self.app)
         reopened.load()
         reopened.plan.run = fake

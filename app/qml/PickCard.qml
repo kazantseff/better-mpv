@@ -7,6 +7,7 @@ Rectangle {
     required property var modelData
     required property int index
     property bool inBacklog: false
+    property int requestIndex: -1
     readonly property var api: app.recommendations
     readonly property bool saved: api.backlogKeys.includes(modelData.key)
     signal addRequested()
@@ -59,7 +60,7 @@ Rectangle {
                 text: card.width >= 820 ? T.t('Больше похожего') : ''
                 Accessible.name: T.t('Больше похожего')
                 checked: card.api.state.votes[card.modelData.key] === 1
-                onClicked: card.api.rate(card.index, 1)
+                onClicked: card.api.rate(card.index, 1, card.requestIndex)
             }
             UiButton {
                 visible: !card.inBacklog
@@ -67,7 +68,7 @@ Rectangle {
                 text: card.width >= 820 ? T.t('Не для меня') : ''
                 Accessible.name: T.t('Не для меня')
                 checked: card.api.state.votes[card.modelData.key] === -1
-                onClicked: card.api.rate(card.index, -1)
+                onClicked: card.api.rate(card.index, -1, card.requestIndex)
             }
             Item { Layout.fillWidth: true }
             UiButton {
@@ -75,7 +76,7 @@ Rectangle {
                 glyph: card.saved ? 'bookmark' : 'bookmark_border'
                 checked: card.saved && !card.inBacklog
                 text: card.inBacklog ? T.t('Убрать из списка') : card.saved ? T.t('Сохранено') : T.t('На потом')
-                onClicked: card.api.setSaved(card.modelData.key, !card.saved)
+                onClicked: card.api.setSaved(card.modelData.key, !card.saved, card.requestIndex)
             }
             UiButton {
                 objectName: 'entry-pick-' + card.index
