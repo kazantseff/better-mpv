@@ -537,6 +537,7 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "hasPoster": bool(poster_url),
         "hasBackdrop": bool(backdrop_url),
         "episodeCount": episode_count,
+        "added": show.get("added", 0),
         "episodeCountText": tr("Без файла") if fileless else tr("Фильм") if movie else f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
         "seasonCount": season_count,
         "seasonCountText": f"{season_count} {plural(season_count, tr('сезон'), tr('сезона'), tr('сезонов'))}",
