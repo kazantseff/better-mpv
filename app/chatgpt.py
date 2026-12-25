@@ -19,6 +19,25 @@ AUTH = "https://auth.openai.com"
 API = "https://api.openai.com/v1"
 PLAN = "chatgpt.tokens.use.direct"
 DYNAMIC = "dynamic_agent_client"
+PRESETS = json.loads(Path(__file__).with_name("recommendation_models.json").read_text(encoding="utf-8-sig"))
+
+
+def available_presets(catalog):
+    listed = {row["slug"]: row for row in catalog if row.get("slug") and row.get("visibility") == "list"}
+    options = {}
+    for slug, preset in PRESETS.items():
+        if slug in listed:
+            options[slug] = dict(model=slug)
+            if preset.get("effort"):
+                options[slug]["reasoning"] = dict(effort=preset["effort"])
+        elif preset.get("base") in listed:
+            base = listed[preset["base"]]
+            levels = base.get("supported_reasoning_levels") or []
+            if any(level.get("effort") == preset["mode"] for level in levels):
+                options[slug] = dict(model=preset["base"], reasoning=dict(effort=preset["mode"]))
+            elif preset["mode"] in base.get("display_name", "").lower().split():
+                options[slug] = dict(model=preset["base"])
+    return options
 
 
 class Failure(Exception):
@@ -256,15 +275,13 @@ class Plan:
             self.store.save(dict(account, tokens=tokens))
 
         with request(API + "/models", access=tokens["access"]) as reply:
-            models = {m["slug"]: m.get("display_name") or m["slug"] for m in json.load(reply)["models"]
-                      if m.get("visibility") == "list" and m.get("slug")}
-        if not models:
-            raise Failure("model")
+            models = available_presets(json.load(reply)["models"])
         if action == "models":
-            return {"models": models, "client": account["client_id"]}
-        model = payload.get("model", next(iter(models)))
+            return {"models": list(models), "client": account["client_id"]}
+        model = payload.get("model")
         if model not in models:
             raise Failure("unavailable")
-        body = dict(payload, model=model, store=False, stream=True)
+        body = dict(payload, store=False, stream=True)
+        body.update(models[model])
         with request(API + "/responses", access=tokens["access"], body=body) as reply:
             return stream_text(reply)

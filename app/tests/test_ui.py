@@ -209,13 +209,16 @@ class WindowTests(unittest.TestCase):
         title = "Необыкновенно длинное название вымышленного сериала " * 3
         requests = []
 
+        from chatgpt import PRESETS
+        first, second = PRESETS
+
         def fake(action, cancel, payload=None):
             if action == "login":
                 api.plan.store.save(dict(client_id="sample", email="test@example.invalid", tokens={"test": True}))
                 return {"welcome": True}
             if action == "models":
-                return {"client": "sample", "models": {"a": "Example A", "b": "Example B"}}
-            if payload["model"] != "b":
+                return {"client": "sample", "models": [first, second]}
+            if payload["model"] != second:
                 raise ValueError("Incorrect model")
             requests.append(json.loads(payload["input"][0]["content"]))
             return json.dumps([dict(title=title + str(i), year=2000, kind="series", format="tv",
@@ -228,12 +231,12 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "Понятно"))
         self.wait_for(lambda: not api.state["busy"])
         picker = self.find("objectName", "recommendation-model")
-        self.assertEqual(picker.property("displayText"), "Example A")
+        self.assertEqual(picker.property("displayText"), PRESETS[first]["label"])
         self.click(picker)
         QTest.keyClick(self.window, Qt.Key_Down)
         QTest.keyClick(self.window, Qt.Key_Return)
         QTest.qWait(50)
-        self.assertEqual(picker.property("displayText"), "Example B")
+        self.assertEqual(picker.property("displayText"), PRESETS[second]["label"])
         self.click(self.find("text", "Мои вкусы"))
         self.find("placeholderText", "Что вам нравится и чего стоит избегать?").setProperty("text", "Тайны")
         self.click(self.find("text", "Сохранить"))
@@ -274,14 +277,15 @@ class WindowTests(unittest.TestCase):
         reopened.refreshModels()
         self.wait_for(lambda: not reopened.state["busy"])
         self.assertEqual(reopened.state["modelIndex"], 1)
-        reopened.plan.run = lambda *args: {"client": "sample", "models": {"a": "Example A"}}
+        reopened.plan.run = lambda *args: {"client": "sample", "models": [first]}
         reopened.refreshModels()
         self.wait_for(lambda: not reopened.state["busy"])
-        self.assertEqual(reopened.state["modelIndex"], -1)
+        self.assertEqual(reopened.state["modelIndex"], 1)
+        self.assertFalse(reopened.state["modelReady"])
         reopened.plan.store.save(dict(client_id="other", tokens={"test": True}))
         reopened.load()
-        self.assertEqual(reopened.state["modelNames"], [])
-        reopened.plan.run = lambda *args: {"client": "other", "models": {"a": "Example A", "b": "Example B"}}
+        self.assertFalse(reopened.state["modelReady"])
+        reopened.plan.run = lambda *args: {"client": "other", "models": [first, second]}
         reopened.refreshModels()
         self.wait_for(lambda: not reopened.state["busy"])
         self.assertEqual(reopened.state["modelIndex"], 0)

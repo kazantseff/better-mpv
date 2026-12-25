@@ -147,7 +147,7 @@ Popup {
             color: T.danger
             text: {
                 switch (root.stateData.error) {
-                case '': return root.stateData.modelNames.length && root.stateData.modelIndex < 0 ?
+                case '': return root.idle && root.stateData.signed && !root.stateData.modelReady ?
                                T.t('Сохранённая модель недоступна. Выберите другую.') : ''
                 case 'unavailable': return T.t('Модель недоступна. Обновите список моделей.')
                 case 'limit': return T.t('Лимит ChatGPT исчерпан. Проверьте настройки использования.')
@@ -228,7 +228,7 @@ Popup {
                     primary: true
                     spinning: root.stateData.busy === 'ask'
                     glyph: spinning ? 'autorenew' : 'auto_awesome'
-                    enabled: root.idle && root.stateData.modelIndex >= 0 && prompt.text.trim() !== ''
+                    enabled: root.idle && root.stateData.modelReady && prompt.text.trim() !== ''
                     onClicked: root.api.ask(prompt.text, history.checked)
                 }
             }

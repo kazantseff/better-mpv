@@ -95,18 +95,20 @@ class PlanTests(unittest.TestCase):
     def test_model_catalog_and_explicit_selection(self, request):
         self.plan.store.save(dict(client_id="sample", tokens=dict(
             expires=time.time() + 3600, access="test", scope=cg.PLAN)))
-        catalog = [dict(visibility="list", slug="first", display_name="First"),
-                   dict(visibility="hidden", slug="private"),
-                   dict(visibility="list", slug="second", display_name="Second Instant")]
-        request.side_effect = [reply(models=catalog), reply(models=catalog),
-                               BytesIO(b'data: {"type":"response.completed"}\n'), reply(models=catalog[:1])]
-        self.assertEqual(self.plan.run("models", self.cancel),
-                         dict(client="sample", models={"first": "First", "second": "Second Instant"}))
-        self.plan.run("ask", self.cancel, dict(input=[], model="second"))
-        self.assertEqual(request.call_args.kwargs["body"]["model"], "second")
+        instant, astra = cg.PRESETS
+        base = cg.PRESETS[instant]["base"]
+        catalog = [dict(visibility="list", slug=slug) for slug in ("other", base, astra, instant)]
+        stream = b'data: {"type":"response.completed"}\n'
+        request.side_effect = [reply(models=catalog), reply(models=catalog), BytesIO(stream),
+                               reply(models=catalog), BytesIO(stream), reply(models=catalog[:-1])]
+        self.assertEqual(self.plan.run("models", self.cancel)["models"], [instant, astra])
+        self.plan.run("ask", self.cancel, dict(input=[], model=astra))
+        self.assertEqual(request.call_args.kwargs["body"]["reasoning"], {"effort": "medium"})
+        self.plan.run("ask", self.cancel, dict(input=[], model=instant))
+        self.assertEqual(request.call_args.kwargs["body"]["model"], instant)
         with self.assertRaisesRegex(cg.Failure, "unavailable"):
-            self.plan.run("ask", self.cancel, dict(input=[], model="second"))
-        self.assertEqual(request.call_count, 4)
+            self.plan.run("ask", self.cancel, dict(input=[], model=instant))
+        self.assertEqual(request.call_count, 6)
 
     @patch("chatgpt.request")
     def test_refresh_model_selection_stream_and_logout(self, request):
@@ -118,11 +120,11 @@ class PlanTests(unittest.TestCase):
         revoked.status = 200
         request.side_effect = [
             reply(access_token="new", refresh_token="replacement", expires_in=3600),
-            reply(models=[dict(visibility="hidden", slug="skip"), dict(visibility="list", slug="available")]),
+            reply(models=[dict(visibility="hidden", slug="skip"), dict(visibility="list", slug=next(iter(cg.PRESETS)))]),
             stream, revoked]
-        self.assertEqual(self.plan.run("ask", self.cancel, dict(input=[])), "sample")
+        self.assertEqual(self.plan.run("ask", self.cancel, dict(input=[], model=next(iter(cg.PRESETS)))), "sample")
         self.assertEqual(request.call_args.kwargs["body"],
-                         dict(input=[], stream=True, store=False, model="available"))
+                         dict(input=[], stream=True, store=False, model=next(iter(cg.PRESETS))))
         self.assertEqual(request.call_args.kwargs["access"], "new")
         self.assertNotIn(b"replacement", self.plan.store.path.read_bytes())
         self.plan.run("logout", self.cancel)

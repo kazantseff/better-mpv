@@ -45,6 +45,7 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    " (недоступно)": " (unavailable)",
     "Модель ChatGPT": "ChatGPT model",
     "Загрузка моделей…": "Loading models…",
     "Выберите модель": "Choose a model",

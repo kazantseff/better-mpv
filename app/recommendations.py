@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from PySide6.QtCore import QObject, Property, QLockFile, Signal, Slot
 
-from chatgpt import Failure, Plan, ProtectedFile
+from chatgpt import PRESETS, Failure, Plan, ProtectedFile
 from i18n import tr
 from tmdb import IMAGE_BASE, TMDB_BASE, http_json, normalize_title, title_score
 
@@ -161,7 +161,7 @@ class Recommendations(QObject):
         self.cards = []
         self.client = ""
         self.models = {}
-        self.status.update(modelNames=[], modelIndex=-1)
+        self.status.update(modelNames=[], modelIndex=-1, modelReady=False)
         self.completed.connect(self._finish)
 
     @Property("QVariantMap", notify=changed)
@@ -225,10 +225,13 @@ class Recommendations(QObject):
                 self.models = {}
                 self.client = client
             preferred = profile.get("model_choices", {}).get(client)
-            index = list(self.models).index(preferred) if preferred in self.models else -1
-            if not preferred and self.models:
-                index = 0
-            self.status.update(modelNames=list(self.models.values()), modelIndex=index)
+            choices = list(PRESETS) if client else []
+            if not preferred:
+                preferred = next((key for key in choices if key in self.models), None)
+            names = [PRESETS[key]["label"] + ("" if key in self.models else tr(" (недоступно)"))
+                     for key in choices]
+            self.status.update(modelNames=names, modelReady=preferred in self.models,
+                               modelIndex=choices.index(preferred) if preferred in choices else -1)
             self.status.update(signed=bool(account.get("tokens")), email=account.get("email", ""),
                                includeHistory=profile.get("include_history", self.bridge.features["history"]
                                                           and self.bridge.features["record"]),
@@ -285,11 +288,11 @@ class Recommendations(QObject):
 
     @Slot(int)
     def chooseModel(self, index):
-        if self.status["busy"] or not 0 <= index < len(self.models):
+        if self.status["busy"] or not self.client or not 0 <= index < len(PRESETS):
             return
         try:
             choices = self.profile.read().get("model_choices", {})
-            choices[self.client] = list(self.models)[index]
+            choices[self.client] = list(PRESETS)[index]
             if self.status["error"] == "unavailable":
                 self.status.update(error="")
             self._save(model_choices=choices)
@@ -318,9 +321,9 @@ class Recommendations(QObject):
             return
         prompt = prompt.strip()[:1500]
         if action == "ask":
-            if not prompt or self.status["modelIndex"] < 0:
+            if not prompt or not self.status["modelReady"]:
                 return
-            model = list(self.models)[self.status["modelIndex"]]
+            model = list(PRESETS)[self.status["modelIndex"]]
         self.cancel.clear()
         self.status.update(busy=action, error="", http=0)
         self.changed.emit()
