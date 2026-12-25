@@ -1,0 +1,11 @@
+{
+  "gpt-6.2-sol-instant": {
+    "label": "6.2 Sol Instant",
+    "base": "gpt-6.2-sol",
+    "mode": "instant"
+  },
+  "gpt-6.3-astra": {
+    "label": "6.3 Astra · Medium",
+    "effort": "medium"
+  }
+}

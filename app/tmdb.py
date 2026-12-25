@@ -82,6 +82,24 @@ def title_score(query: str, names: list[str]) -> float:
     return best
 
 
+def _suggestion_queries(title):
+    """Broaden a failed TMDB query, then rank the results against the original input."""
+    yield title
+    if len(title) < 4:
+        return
+    # Accidental key repeats. Try one change at a time to preserve valid double letters.
+    for match in re.finditer(r"([^\W\d_])\1+", title):
+        yield title[:match.start()] + title[match.start()+1:]
+    words = title.split()
+    if len(words) > 1:
+        yield " ".join(words[:-1])
+        yield " ".join(words[1:])
+        yield max(words, key=len)
+    else:
+        yield title[:max(2, len(title) * 2 // 3)]
+        yield title[:max(2, len(title) // 2)]
+
+
 def read_env_value(path: str, name: str) -> str:
     """Читает значение KEY=VALUE из .env, не логируя содержимое файла."""
     if path and os.path.isfile(path):
@@ -227,6 +245,8 @@ class MetadataService:
         return "en-US" if self.language == "en" else "ru-RU"
 
     def cache_key(self, show: dict[str, Any]) -> str:
+        if show.get("tmdb_ref"):
+            return ("en:" if self.language == "en" else "") + "tmdb:" + show["tmdb_ref"]
         key = normalize_title(show.get("folder") or show.get("title") or "")
         if key and show.get("kind") == "movie":
             key = "movie:" + key
@@ -1048,6 +1068,56 @@ class MetadataService:
 
     # ---------- загрузка метаданных ----------
 
+    def suggest_titles(self, kind, query, cancelled):
+        """Return ranked candidates only. A partial title must never bind a library item."""
+        title = normalize_title(query)
+        if not self._downloads or len(title) < 2:
+            return []
+        token = self._token()
+        if not token:
+            raise ProviderError("no_token")
+        endpoint = {"movie": "movie", "series": "tv", "anime": "multi"}[kind]
+        language = "ru-RU" if has_cyrillic(query) else "en-US"
+        year = ""
+        match = re.fullmatch(r"(.+) ((?:19|20)\d{2})", title)
+        if match:
+            title, year = match.groups()
+        candidates = {}
+        attempted = set()
+        for term in _suggestion_queries(title):
+            if cancelled() or not self._downloads or len(attempted) >= 4:
+                break
+            if term in attempted or len(term) < 2:
+                continue
+            attempted.add(term)
+            params = urllib.parse.urlencode(dict(query=term, language=language, include_adult="false"))
+            data = http_json(f"{TMDB_BASE}/search/{endpoint}?{params}",
+                             {"Authorization": "Bearer " + token}, timeout=min(4, self.timeout))
+            for hit in data.get("results") or []:
+                media = hit.get("media_type", endpoint)
+                if media not in ("movie", "tv") or hit.get("adult"):
+                    continue
+                if kind == "anime" and 16 not in (hit.get("genre_ids") or []):  # TMDB Animation
+                    continue
+                number = parse_int(hit.get("id"), 0)
+                name = _clean_title(hit.get("title") or hit.get("name"))
+                original = _clean_title(hit.get("original_title") or hit.get("original_name"))
+                if number <= 0 or not name:
+                    continue
+                released = str(hit.get("release_date") or hit.get("first_air_date") or "")[:4]
+                if not released.isdecimal():
+                    released = ""
+                score = title_score(title, [name, original])
+                if term != title and score < 0.58:
+                    continue
+                ref = f"{media}:{number}"
+                weight = score + (0.25 if year and year == released else 0)
+                candidates.setdefault(ref, (weight, dict(title=name, original=original,
+                                                           year=released, media=media, ref=ref)))
+            if candidates and max(s for s, _ in candidates.values()) >= 0.8:
+                break
+        return [item for _, item in sorted(candidates.values(), key=lambda pair: -pair[0])[:5]]
+
     def _search_show(self, folder: str, token: str, category="tv") -> int | None:
         year = ""
         if category == "movie":
@@ -1114,11 +1184,16 @@ class MetadataService:
             self.last_error = "no_token"
             return None
 
-        movie = show.get("kind") == "movie"
-        category = "movie" if movie else "tv"
-        mapping = {} if movie else self._mapping_for(show) or {}
-        tmdb_id = parse_int(mapping.get("tmdb_id"), 0)
-        source = "mapping" if tmdb_id > 0 else "search"
+        if show.get("tmdb_ref"):
+            category, number = show["tmdb_ref"].split(":")
+            tmdb_id = int(number)
+            source = "selection"
+        else:
+            category = "movie" if show.get("kind") == "movie" else "tv"
+            mapping = {} if category == "movie" else self._mapping_for(show) or {}
+            tmdb_id = parse_int(mapping.get("tmdb_id"), 0)
+            source = "mapping" if tmdb_id > 0 else "search"
+        movie = category == "movie"
         if tmdb_id <= 0:
             with self._lock:
                 existing = self._other_language_entry(self.cache_key(show))

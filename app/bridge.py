@@ -12,6 +12,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 import os
+import re
 import threading
 import time
 from typing import Any
@@ -23,16 +24,18 @@ import links
 import storage_delete
 import viewmodel as vm
 from personal import PersonalBridge
+from recommendations import Recommendations
 from config import APP_VERSION, load_settings, save_library_folders
 from media import (
     MediaLibrary, clear_intro_skip_cache, end_threshold, library_kind, normalize_key, scan_show,
 )
 from player import FILE_ACTIONS
 from player import PlayerError, PlayerManager, default_state
-from tmdb import MetadataService, probe_providers
+from tmdb import MetadataService, ProviderError, probe_providers
 
-LIST_PAGES = ("continue", "series", "anime", "movie", "recent", "library")
-VALID_PAGES = LIST_PAGES + ("show", "player", "status", "history", "stats", "storage", "settings")
+LIST_PAGES = ("continue", "series", "anime", "movie", "library")
+NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog")
+VALID_PAGES = NAV_PAGES + ("show",)
 
 
 def setup_logger(control_dir: str) -> logging.Logger:
@@ -133,6 +136,7 @@ class ControlBridge(PersonalBridge):
     slidersReset = Signal()
     rootsChanged = Signal()
     scanActiveChanged = Signal()
+    titleSuggestions = Signal(int, "QVariantList", str)
 
     def __init__(
         self,
@@ -154,6 +158,9 @@ class ControlBridge(PersonalBridge):
         self.library = MediaLibrary(self.settings)
         self._init_personal()
         self.tmdb = MetadataService(self.settings)
+        self._suggestion_seq = 0
+        self._suggestion_slots = threading.BoundedSemaphore(2)
+        self._recommendations = Recommendations(self)
         self.player_manager = PlayerManager(
             self.settings, mpv_exe=mpv_exe, extra_args=[
                 *(extra_args or []), "--script-opts=resume_last-auto_next=no",
@@ -359,6 +366,10 @@ class ControlBridge(PersonalBridge):
         return card
 
     @Property(QObject, constant=True)
+    def recommendations(self):
+        return self._recommendations
+
+    @Property(QObject, constant=True)
     def libraryRows(self) -> QObject:
         return self._library_rows
 
@@ -409,7 +420,7 @@ class ControlBridge(PersonalBridge):
     @Slot(result="QVariantList")
     def missingTitles(self):
         return [dict(id=v["id"], title=v["displayTitle"]) for v in self._all_views
-                if v.get("missing") and self._page in ("library", "recent", v["kind"])]
+                if v.get("missing") and self._page in ("library", v["kind"])]
 
     @Slot("QStringList", bool)
     def removeMissingTitles(self, ids, erase):
@@ -440,7 +451,8 @@ class ControlBridge(PersonalBridge):
 
     def _deletion_snapshot(self, key):
         show = self._built_by_id.get(key)
-        if self._page != "storage" or not show or show.get("missing") or self._player_busy or self._rescan_busy:
+        if (self._page != "storage" or not show or show.get("missing") or show.get("fileless")
+                or self._player_busy or self._rescan_busy):
             raise ValueError(tr("Обновите библиотеку и повторите попытку"))
         if not self.features.get("storage"):
             raise ValueError(tr("Хранилище отключено"))
@@ -789,8 +801,6 @@ class ControlBridge(PersonalBridge):
             self.toast.emit(error, "error")
         else:
             built, views, mtime, generation, indices = result
-            if reasons & {"rescan", "deletion"}:
-                self._qualities.clear()
             self._install_library(built)
             self._set_episode_index(*indices)
             self._request_current_episode_ratings(self._player_raw)
@@ -993,8 +1003,6 @@ class ControlBridge(PersonalBridge):
             views = filtered
         views = self._filter_library(views)
         views = sorted(views, key=lambda v: str(v.get("displayTitle") or v.get("folder") or "").casefold())
-        if self._page == "recent":
-            views.sort(key=lambda v: -v["added"])
         self._library_views = views
         self._library_rows.update_rows(views)
         self.libraryShowsChanged.emit()
@@ -1308,8 +1316,6 @@ class ControlBridge(PersonalBridge):
                 subtitle = tr('{} {} · {} {} в библиотеке').format(self._counts['anime'], vm.plural(self._counts['anime'], tr('сериал'), tr('сериала'), tr('сериалов')), episodes, vm.plural(episodes, tr('серия'), tr('серии'), tr('серий')))
         elif self._page == "movie":
             title, subtitle = tr("Фильмы"), tr('В библиотеке: {}').format(self._counts['movie'])
-        elif self._page == "recent":
-            title, subtitle = tr("Недавно добавлено"), tr("По дате добавления фильма или последней серии")
         elif self._page == "settings":
             title, subtitle = tr("Настройки"), tr("Изменения сохраняются на этом устройстве")
         elif self._page == "storage":
@@ -1321,6 +1327,8 @@ class ControlBridge(PersonalBridge):
                 subtitle = tr('Поиск «{}» · найдено {}').format(query, len(self._library_views))
             else:
                 subtitle = tr('В библиотеке: {}  ·  Видеофайлов: {}').format(total, episodes)
+        elif self._page == "backlog":
+            title, subtitle = tr("На потом"), tr("Сохранённые рекомендации ChatGPT")
         elif self._page == "history":
             title, subtitle = tr("История просмотра"), tr("По дням · первый запуск и общее время просмотра")
         elif self._page == "stats":
@@ -1358,7 +1366,7 @@ class ControlBridge(PersonalBridge):
             title = tr("Статус и кэш")
             subtitle = tr("Библиотека, доступность API, постеры и таймкоды Intro Skip")
 
-        if self._filters and self._page in ("series", "anime", "movie", "recent", "library"):
+        if self._filters and self._page in ("series", "anime", "movie", "library"):
             subtitle = tr('Найдено: {}').format(len(self._library_views))
         if force or title != self._header_title or subtitle != self._header_subtitle:
             self._header_title = title
@@ -1377,14 +1385,10 @@ class ControlBridge(PersonalBridge):
         old_page = self._page
         old_nav = self._nav_section
         self._page = page
-        if page in LIST_PAGES:
-            self._nav_section = page
-        elif page in ("player", "status", "history", "stats", "storage", "settings"):
+        if page in NAV_PAGES:
             self._nav_section = page
         elif page == "show":
-            self._nav_section = self._return_page if self._return_page in LIST_PAGES else ""
-            if self._return_page in ("library", "player", "status", "history", "stats", "storage", "settings"):
-                self._nav_section = self._return_page
+            self._nav_section = self._return_page if self._return_page in NAV_PAGES else ""
         if page != old_page:
             self.pageChanged.emit()
         if self._nav_section != old_nav:
@@ -1392,8 +1396,10 @@ class ControlBridge(PersonalBridge):
 
     @Slot(str)
     def navigate(self, page: str) -> None:
-        if page not in LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings"):
+        if page not in NAV_PAGES:
             return
+        if page == "backlog":
+            self._recommendations.refresh_backlog()
         if page in ("history", "stats"):
             if self.journal.flush():
                 self.activityChanged.emit()
@@ -1425,13 +1431,85 @@ class ControlBridge(PersonalBridge):
         self.selectedShowChanged.emit()
 
     @Slot(str)
+    def removeEntry(self, key):
+        try:
+            if self.journal.remove_entry(key):
+                self.optionsChanged.emit()
+                self._reload_library()
+        except sqlite3.Error:
+            self.toast.emit(tr("Не удалось удалить запись"), "error")
+
+    @Slot(str, int)
+    def rateTitle(self, key, score):
+        view = self._by_id.get(key)
+        if not view or not 0 <= score <= 10 or (view["fileless"] and not view["watched"]):
+            return
+        try:
+            self.journal.rate(key, score)
+            self._reload_library()
+        except sqlite3.Error:
+            self.toast.emit(tr("Не удалось сохранить оценку"), "error")
+
+    @Slot()
+    def cancelSuggestions(self):
+        self._suggestion_seq += 1
+
+    @Slot(str, str, result=int)
+    def suggestTitles(self, kind, text):
+        self.cancelSuggestions()
+        seq = self._suggestion_seq
+        query = text.strip()
+        if (kind not in ("movie", "series", "anime") or not 2 <= len(query) <= 200
+                or not self.features["online"] or os.path.isabs(query) or "\\" in query):
+            return 0
+
+        def cancelled():
+            return self._closing or seq != self._suggestion_seq
+
+        def lookup():
+            with self._suggestion_slots:
+                if cancelled():
+                    return
+                results, error = [], ""
+                try:
+                    results = self.tmdb.suggest_titles(kind, query, cancelled)
+                except ProviderError as exc:
+                    error = "token" if str(exc) == "no_token" else "network"
+                except Exception:
+                    error = "network"
+                if not cancelled():
+                    self.titleSuggestions.emit(seq, results, error)
+
+        threading.Thread(target=lookup, name="title-search", daemon=True).start()
+        return seq
+
+    @Slot(str, str, str, bool, int, str, result=str)
+    def saveEntry(self, key, kind, title, watched, score, tmdb_ref=""):
+        """Return a localized error to the editor, or an empty string on success."""
+        title = title.strip()
+        if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200
+                or not 0 <= score <= 10 or (score and not watched)
+                or os.path.isabs(title) or "\\" in title):
+            return tr("Проверьте название и оценку")
+        if tmdb_ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref)
+                         or (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))):
+            return tr("Проверьте название и оценку")
+        try:
+            self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
+        except ValueError as exc:
+            return str(exc)
+        except sqlite3.Error:
+            return tr("Не удалось сохранить запись")
+        self._reload_library()
+        self.toast.emit(tr("Запись сохранена"), "success")
+        return ""
+
+    @Slot(str)
     def openShow(self, show_id: str) -> None:
         view = self._by_id.get(show_id)
         if not view:
             return
-        if self._page in LIST_PAGES:
-            self._return_page = self._page
-        elif self._page in ("player", "status", "history", "stats", "storage", "settings"):
+        if self._page in NAV_PAGES:
             self._return_page = self._page
         self._selected_id = show_id
         self._selected_view = view
@@ -1478,7 +1556,7 @@ class ControlBridge(PersonalBridge):
     @Slot()
     def goBack(self) -> None:
         target = self._return_page
-        if target not in LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings"):
+        if target not in NAV_PAGES:
             target = "continue"
         self._selected_id = ""
         self._selected_view = {}
@@ -1499,7 +1577,7 @@ class ControlBridge(PersonalBridge):
             return
         self._search = text
         self.searchChanged.emit()
-        if text.strip() and self._page not in ("library", "movie", "recent"):
+        if text.strip() and self._page not in ("library", "movie"):
             self._return_page = "library"
             self._selected_id = ""
             self._selected_view = {}
@@ -1837,7 +1915,7 @@ class ControlBridge(PersonalBridge):
         if self._player_busy:
             return
         show = self._built_by_id.get(show_id)
-        if not show:
+        if not show or show.get("fileless"):
             return
         p = show.get("progress")
         if p:
@@ -2105,6 +2183,7 @@ class ControlBridge(PersonalBridge):
         if self._closing:
             return
         self._closing = True
+        self._recommendations.stopLogin()
         with self._media_title_lock:
             self._media_title_seq += 1
             self._media_title_pending = None

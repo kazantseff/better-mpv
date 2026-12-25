@@ -34,7 +34,7 @@ ApplicationWindow {
     property bool tracksOpen: false
     readonly property Item videoOverlay: tracksOpen && cinema ? trackPicker : null
     readonly property bool live: app.page === 'player' && app.embeddedVideo
-    readonly property Item videoTarget: !live || app.playerBusy || folders.visible ||
+    readonly property Item videoTarget: !live || app.playerBusy || folders.visible || picks.visible ||
         !pages.item || pages.item.videoBlocked ? null : cinema ? stage : (pages.item.videoSlot ?? null)
     readonly property Item videoClip: cinema ? unobscured : pages
     readonly property Item transportDock: dock
@@ -62,9 +62,9 @@ ApplicationWindow {
     readonly property var pageComponent: {
         switch (app.page) {
         case 'continue': return home
+        case 'backlog': return backlog
         case 'settings': return settingsPage
         case 'storage': return storage
-        case 'recent':
         case 'movie':
         case 'series':
         case 'anime':
@@ -80,7 +80,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: 'Esc'
-        enabled: !win.cinema && app.search.length > 0 && !app.playerBusy && !folders.visible
+        enabled: !win.cinema && app.search.length > 0 && !app.playerBusy && !folders.visible && !picks.visible
         onActivated: app.clearSearch()
     }
 
@@ -103,7 +103,7 @@ ApplicationWindow {
         onActivated: app.togglePause()
     }
     readonly property bool volumeKeys: app.page === 'player' && app.playerPanel.hasCurrent &&
-        !app.playerBusy && !folders.visible && !pages.item?.videoBlocked && !tracksOpen &&
+        !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen &&
         (cinema || !bar.searchFocused)
     Shortcut {
         sequence: 'Up'
@@ -116,6 +116,7 @@ ApplicationWindow {
         onActivated: app.adjustVolume(-5)
     }
     function openLibraryFolders() { folders.open() }
+    Recommendations { id: picks }
     LibraryFolders { id: folders; objectName: 'libraryFolders' }
 
     Sidebar {
@@ -137,6 +138,7 @@ ApplicationWindow {
         TopBar {
             id: bar
             onFoldersRequested: win.openLibraryFolders()
+            onRecommendationsRequested: picks.open()
             Layout.fillWidth: true
             Layout.preferredHeight: win.height < 760 ? 96 : 112
         }
@@ -212,7 +214,7 @@ ApplicationWindow {
 
     BusyIndicator {
         anchors.centerIn: parent
-        running: app.loading && !app.playerBusy && ['continue', 'recent', 'movie', 'series', 'anime', 'library'].includes(app.page)
+        running: app.loading && !app.playerBusy && ['continue', 'movie', 'series', 'anime', 'library'].includes(app.page)
         visible: running
         palette.dark: T.accent
     }
@@ -319,6 +321,7 @@ ApplicationWindow {
 
     Component { id: settingsPage; SettingsPage {} }
     Component { id: storage; StoragePage {} }
+    Component { id: backlog; BacklogPage { onDiscover: picks.open() } }
     Component { id: history; HistoryPage {} }
     Component { id: stats; ScrollingPage { page: Component { StatsPage {} } } }
     Component { id: home; ScrollingPage { page: Component { ContinuePage { onFoldersRequested: win.openLibraryFolders() } } } }

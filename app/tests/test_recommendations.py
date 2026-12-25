@@ -1,0 +1,177 @@
+"""Synthetic plan login, session renewal and recommendation failures. No external traffic."""
+from io import BytesIO
+import json
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch, Mock
+from urllib.parse import parse_qs, urlsplit, urlencode
+from urllib.request import build_opener, ProxyHandler
+from urllib.error import HTTPError
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+import chatgpt as cg
+from journal import Journal
+from recommendations import enrich, parse_cards, viewing
+
+
+def reply(**fields):
+    return BytesIO(json.dumps(fields).encode())
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.plan = cg.Plan(tmp.name)
+        self.cancel = threading.Event()
+
+    def test_browser_callback_checks_state_and_issued_client(self):
+        def browser(url):
+            params = parse_qs(urlsplit(url).query)
+            self.assertEqual(params["client_id"], [cg.DYNAMIC])
+            self.assertEqual(params["code_challenge_method"], ["S256"])
+            self.assertIn(cg.PLAN, params["scope"][0].split())
+            callback = params["redirect_uri"][0]
+            self.assertEqual(urlsplit(callback).hostname, "127.0.0.1")
+            def respond():
+                opener = build_opener(ProxyHandler({}))
+                try:
+                    opener.open(callback + "?state=wrong&code=ignored", timeout=3)
+                except HTTPError as exc:
+                    exc.close()
+                query = urlencode(dict(code="test-code", state=params["state"][0], client_id="issued"))
+                with opener.open(callback + "?" + query, timeout=3):
+                    pass
+            threading.Thread(target=respond, daemon=True).start()
+            return True
+
+        with patch.object(cg.webbrowser, "open", browser):
+            form, nonce = cg.authorize("test-host", None, self.cancel)
+        self.assertTrue(nonce)
+        self.assertEqual(form["client_id"], "issued")
+        self.assertEqual(form["code"], "test-code")
+
+    def test_identity_validation(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        token = jwt.encode(dict(iss=cg.AUTH, aud="issued", sub="sample", nonce="unique",
+                                exp=int(time.time()) + 500), key, algorithm="RS256")
+        with patch.object(jwt.PyJWKClient, "get_signing_key_from_jwt", return_value=Mock(key=key.public_key())):
+            self.assertEqual(cg.identity(token, "issued", "unique", None)["subject"], "sample")
+            for args in [("wrong", "unique", None), ("issued", "wrong", None), ("issued", "unique", "other")]:
+                with self.assertRaises(cg.Failure):
+                    cg.identity(token, *args)
+
+    @patch("chatgpt.request")
+    def test_refuse_missing_plan_scope(self, request):
+        request.return_value = reply(scope="openid", access_token="synthetic", expires_in=600)
+        with self.assertRaisesRegex(cg.Failure, "auth"):
+            cg.exchange({"client_id": "test"})
+
+    @patch("chatgpt.identity")
+    @patch("chatgpt.exchange")
+    @patch("chatgpt.authorize")
+    def test_registration_reused_after_signout_and_failed_login_preserves_it(self, authorize, exchange, identity):
+        authorize.return_value = (dict(client_id="sample"), "nonce")
+        exchange.return_value = dict(id_token="sample-token")
+        identity.return_value = dict(client_id="sample", subject="one", email="test@example.invalid")
+        self.assertTrue(self.plan.run("login", self.cancel, 0)["welcome"])
+        host, client, _ = authorize.call_args.args
+        self.assertIsNone(client)
+        self.plan.run("logout", self.cancel)
+        identity.side_effect = cg.Failure("auth")
+        with self.assertRaises(cg.Failure):
+            self.plan.run("login", self.cancel, 0)
+        authorize.assert_called_with(host, "sample", self.cancel)
+        self.assertNotIn("tokens", self.plan.store.read())
+        identity.side_effect = None
+        self.assertFalse(self.plan.run("login", self.cancel, 0)["welcome"])
+        self.assertEqual(len(self.plan.store.read()["registrations"]), 1)
+
+    @patch("chatgpt.request")
+    def test_model_catalog_and_explicit_selection(self, request):
+        self.plan.store.save(dict(client_id="sample", tokens=dict(
+            expires=time.time() + 3600, access="test", scope=cg.PLAN)))
+        instant, astra = cg.PRESETS
+        base = cg.PRESETS[instant]["base"]
+        catalog = [dict(visibility="list", slug=slug) for slug in ("other", base, astra, instant)]
+        stream = b'data: {"type":"response.completed"}\n'
+        request.side_effect = [reply(models=catalog), reply(models=catalog), BytesIO(stream),
+                               reply(models=catalog), BytesIO(stream), reply(models=catalog[:-1])]
+        self.assertEqual(self.plan.run("models", self.cancel)["models"], [instant, astra])
+        self.plan.run("ask", self.cancel, dict(input=[], model=astra))
+        self.assertEqual(request.call_args.kwargs["body"]["reasoning"], {"effort": "medium"})
+        self.plan.run("ask", self.cancel, dict(input=[], model=instant))
+        self.assertEqual(request.call_args.kwargs["body"]["model"], instant)
+        with self.assertRaisesRegex(cg.Failure, "unavailable"):
+            self.plan.run("ask", self.cancel, dict(input=[], model=instant))
+        self.assertEqual(request.call_count, 6)
+
+    @patch("chatgpt.request")
+    def test_refresh_model_selection_stream_and_logout(self, request):
+        self.plan.store.save(dict(client_id="sample", tokens=dict(
+            refresh="old", expires=0, access="expired", scope=cg.PLAN)))
+        stream = BytesIO(b'data: {"type":"response.output_text.delta","delta":"sample"}\n'
+                         b'data: {"type":"response.completed"}\n')
+        revoked = BytesIO()
+        revoked.status = 200
+        request.side_effect = [
+            reply(access_token="new", refresh_token="replacement", expires_in=3600),
+            reply(models=[dict(visibility="hidden", slug="skip"), dict(visibility="list", slug=next(iter(cg.PRESETS)))]),
+            stream, revoked]
+        self.assertEqual(self.plan.run("ask", self.cancel, dict(input=[], model=next(iter(cg.PRESETS)))), "sample")
+        self.assertEqual(request.call_args.kwargs["body"],
+                         dict(input=[], stream=True, store=False, model=next(iter(cg.PRESETS))))
+        self.assertEqual(request.call_args.kwargs["access"], "new")
+        self.assertNotIn(b"replacement", self.plan.store.path.read_bytes())
+        self.plan.run("logout", self.cancel)
+        self.assertEqual(request.call_args.kwargs["form"]["token"], "replacement")
+        self.assertNotIn("tokens", self.plan.store.read())
+
+    def test_incomplete_stream_and_limit(self):
+        with self.assertRaisesRegex(cg.Failure, "incomplete"):
+            cg.stream_text([b'data: {"type":"response.output_text.delta","delta":"partial"}'])
+        with self.assertRaisesRegex(cg.Failure, "limit"):
+            cg.stream_text([b'data: {"type":"response.failed","response":{"error":{"code":"usage_limit"}}}'])
+
+    def test_history_is_bounded_and_excludes_paths(self):
+        journal = Journal(self.plan.store.path.parent)
+        with journal.db() as db:
+            db.executemany("INSERT INTO sessions(series, title, path, seconds, started) VALUES(?,?,?,?,?)",
+                           [(f"/private/id{i}", f"Film {i}", "/private/file", 300, i) for i in range(120)])
+        result = viewing(journal, {})
+        self.assertEqual(len(result["recent"]), 80)
+        self.assertEqual(result["recent"][0]["minutes"], 5)
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_progress_and_genres_without_sessions(self):
+        journal = Journal(self.plan.store.path.parent)
+        view = dict(id="test", displayTitle="Sample", updated=1, genre="Drama", genres=["Drama"],
+                    watchedCount=1, episodeCount=8, kind="series", year=2011, hasProgress=True)
+        result = viewing(journal, {"test": view, "new": dict(view, id="new", watchedCount=0, hasProgress=False)})
+        self.assertEqual(result["genre_counts"], {"Drama": 1})
+        self.assertEqual(result["recent"][0]["watched"], 1)
+        self.assertEqual(len(result["recent"]), 1)
+
+    def test_untrusted_output_and_optional_metadata(self):
+        item = dict(kind="movie", title="Synthetic Tide", year=2015, format="movie",
+                    synopsis="short", why="match", url="file:///ignored", poster="ignored")
+        cards = parse_cards(json.dumps([item, item, {}, None]))
+        self.assertEqual(len(cards), 1)
+        self.assertFalse(cards[0]["url"] or cards[0]["poster"])
+        with self.assertRaises(cg.Failure):
+            parse_cards('[]')
+        provider = Mock(settings={"features": {"online": False}}, locale="en-US")
+        enrich(cards[0], provider)
+        provider._token.assert_not_called()
+        provider.settings["features"]["online"] = True
+        provider._token.return_value = "test"
+        hit = dict(title=item["title"], release_date="2015-03-04", poster_path="/x.jpg", id=11, vote_average=8)
+        with patch("recommendations.http_json", return_value=dict(results=[dict(hit, release_date="2010"), hit])):
+            enrich(cards[0], provider)
+        self.assertEqual(cards[0]["url"], "https://www.themoviedb.org/movie/11")
+        self.assertEqual(cards[0]["tmdbRef"], "movie:11")
+        self.assertEqual(cards[0]["rating"], "★ 8.0")

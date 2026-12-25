@@ -30,6 +30,12 @@ After updating, scan your library once while your files are still on disk. Bette
 
 Missing titles keep their category, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards.
 
+Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
+
+With TMDB enabled and a token configured, the add and edit dialog searches TMDB after you pause for 350 ms with at least two characters. Partial titles and spelling variants may be sent to TMDB. Click a match, press Tab for the first match, or use ↑ and ↓ followed by Enter. Check the year and format, especially for remakes and anime films. Save to remember the exact TMDB release. Editing the text or changing category clears that selection. You can also save manually without selecting a match. When localized metadata is available, the title and artwork follow the interface language. The saved text remains searchable and available in the editor.
+
+Choose **My rating** on a title page to score it from 1 to 10. Use the × beside the numbers to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
+
 If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
 
 Right-click a missing title and choose **Remove from library**, or choose **Select** and click more missing titles. Choose **Remove selected** to review them together. Use Library to select across categories. Changing the page, search or filters clears the selection.
@@ -50,6 +56,18 @@ Run `setup.bat --install` for dependencies, a Desktop shortcut and the bundled s
 
 ## Optional integrations
 
+### What should I watch?
+
+Choose **Backlog** on a recommendation to save it for later. Open **Backlog** (**На потом**) in the sidebar for the saved picks, newest first. Their original descriptions and reasons stay available across restarts without a new ChatGPT request. **Move to library** opens the entry editor so you can mark a title watched and rate it. Cancel to leave it in the backlog. Removing a pick only removes its bookmark. Saved picks are protected locally in `backlog.dpapi` in the same profile as your taste preferences. Signing out or clearing those preferences leaves your backlog intact.
+
+Run `setup.bat --ci` once after updating to install the new Windows dependencies without changing mpv integration. Open the sparkle button in the top bar (**Что посмотреть?**). Choose **Continue with ChatGPT**, approve plan access in your browser and return to BetterMPV. Describe what you want and select **Get picks**. This uses [Sign in with ChatGPT for local apps](https://developers.openai.com/siwc/token-sharing-open-source), currently in preview. Your account must grant plan access. Choose a model at the top of the recommendations window. The list refreshes when you open it or click the refresh button. The only choices are **6.2 Sol Instant** and **6.3 Astra · Medium**. BetterMPV checks availability against your account and remembers your choice per ChatGPT registration. Regular Sol is never substituted for Instant. If your chosen model disappears, select another to continue. Requests can consume your ChatGPT allowance or credits. [Manage usage](https://chatgpt.com/settings/usage) to check limits. There is no API-key fallback or access to other chats.
+
+Each request sends your description, interface language and taste profile to OpenAI. **Include viewing history** also sends up to 80 recent titles, available genres, viewing time or progress and aggregate genre counts, plus the 100 newest fileless entries and up to 150 most recently rated library titles. Personal scores carry the most weight among taste signals. Unwatched saves indicate interest. Turn off this checkbox to exclude library data, including scores and fileless entries. BetterMPV remembers that choice. Review your titles before sharing, since local names can appear when metadata is missing. Library paths and episode files are excluded. With TMDB downloads enabled and a token configured, BetterMPV searches TMDB for suggested titles to add posters, ratings and links. Suggestions and explanations are AI-generated and can be inaccurate.
+
+Use **Taste profile** to save preferences. **More like this** and **Not for me** shape future picks. Click an active rating again to undo it. BetterMPV retains the latest five successful requests and up to 60 ratings. The profile belongs to the local BetterMPV state directory and is shared across ChatGPT sign-ins there. **Clear profile** clears notes, requests and ratings without deleting playback history. **Sign out** removes local session tokens and attempts remote revocation. Saved account labels remain for future sign-ins. Windows protects `taste.dpapi` and `chatgpt.dpapi` in the control directory for your user account.
+
+### Metadata and playback
+
 **Posters and descriptions.** Get your own API Read Access Token in [TMDB settings](https://www.themoviedb.org/settings/api). Set the `TMDB_BEARER_TOKEN` environment variable or add a line to the local file `%APPDATA%\mpv\intro_skip\.env`. Create the folder if needed.
 
 ```dotenv
@@ -62,7 +80,7 @@ In **Настройки → Данные**, enable **Загружать данн
 
 **The Pirate Bay.** Click the external link in the toolbar or on a title to open a search in your browser. The query or selected title goes to the site only on click. The app does not download torrents.
 
-**Video tools.** Install ffprobe for resolution detection when filenames lack quality tags. The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.
+**Video tools.** The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.
 
 ## Local data
 

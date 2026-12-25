@@ -3,6 +3,7 @@ import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from tmdb import MetadataService
 
@@ -19,6 +20,56 @@ class MetadataTests(unittest.TestCase):
         self.assertFalse(self.meta.prefetch([self.show] * 100))
         self.meta._token.assert_called_once()
         self.assertFalse(self.meta.is_fetching())
+
+    def test_suggestions_recover_repetition_and_rank_remakes(self):
+        self.meta._token.return_value = "synthetic"
+        queries = []
+
+        def search(url, *args, **kwargs):
+            params = parse_qs(urlsplit(url).query)
+            self.assertEqual(params["language"], ["ru-RU"])
+            queries.append(params["query"][0])
+            if queries[-1] != "лунная дорога":
+                return {"results": []}
+            return {"results": [dict(id=i, title="Лунная дорога", release_date=str(y))
+                                for i, y in enumerate([1998, 2019], 1)]}
+
+        with patch("tmdb.http_json", search):
+            rows = self.meta.suggest_titles("movie", "Лунная доррога (2019)", lambda: False)
+        self.assertEqual([row["ref"] for row in rows], ["movie:2", "movie:1"])
+        self.assertLessEqual(len(queries), 4)
+
+    def test_suggestions_partial_title_fuzzy_search_and_anime_formats(self):
+        self.meta._token.return_value = "synthetic"
+        tv = dict(id=14, name="Synthetic Island", media_type="tv", genre_ids=[16])
+        film = dict(id=14, title="Synthetic Island", media_type="movie", genre_ids=[16])
+        hits = {"results": [tv, film, dict(film, id=22, genre_ids=[18]),
+                            dict(tv, media_type="person"), dict(tv, id=13, adult=True)]}
+        with patch("tmdb.http_json", side_effect=[{"results": []}, hits]) as get:
+            rows = self.meta.suggest_titles("anime", "Synthetic Islnad", lambda: False)
+            self.assertIn("/search/multi?", get.call_args.args[0])
+            self.assertEqual({row["ref"] for row in rows}, {"tv:14", "movie:14"})
+        with patch("tmdb.http_json", return_value={"results": [tv]}) as get:
+            self.assertTrue(self.meta.suggest_titles("series", "Synt", lambda: False))
+            self.assertEqual(get.call_count, 1)
+            self.assertIn("/search/tv?", get.call_args.args[0])
+            self.assertFalse(self.meta.suggest_titles("series", "Synt", lambda: True))
+            self.meta.allow_downloads(False)
+            self.assertFalse(self.meta.suggest_titles("series", "Synt", lambda: False))
+            self.assertEqual(get.call_count, 1)
+
+    def test_pinned_anime_movie_bypasses_title_search_and_keeps_language_caches(self):
+        self.meta._token.return_value = "synthetic"
+        show = dict(folder="Sample", kind="anime", fileless=True, tmdb_ref="movie:56")
+        self.assertNotEqual(self.meta.cache_key(show), self.meta.cache_key(dict(show, tmdb_ref="tv:56")))
+        with patch("tmdb.http_json", side_effect=[dict(id=56, title="Образец"), dict(id=56, title="Sample")]) as get:
+            self.assertEqual(self.meta.ensure_show(show)["title"], "Образец")
+            self.meta.set_language("en")
+            self.assertEqual(self.meta.ensure_show(show)["title"], "Sample")
+            self.assertEqual(get.call_count, 2)
+            self.assertIn("/movie/56?language=en-US", get.call_args.args[0])
+            self.meta.set_language("ru")
+            self.assertEqual(self.meta.cached(show)["title"], "Образец")
 
     def test_old_fetch_cannot_restore_cleared_cache(self):
         started = threading.Event()

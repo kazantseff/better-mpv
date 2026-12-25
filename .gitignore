@@ -33,6 +33,7 @@ outputs/
 *.db
 *.db-*
 *.json
+!/app/recommendation_models.json
 *.jsonl
 control_center/
 intro_skip/
@@ -48,6 +49,7 @@ portable_config/
 *.exe
 *.dll
 *.mkv
+*.dpapi
 *.mp4
 *.m4v
 *.mov

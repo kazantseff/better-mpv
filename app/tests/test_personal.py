@@ -34,6 +34,107 @@ class PersonalTests(unittest.TestCase):
         app._reload_library(True, True)
         return app
 
+    def test_existing_fileless_entries_upgrade_in_place(self):
+        import sqlite3
+        from contextlib import closing
+        from journal import Journal
+        folder = self.root / "legacy"
+        folder.mkdir()
+        with closing(sqlite3.connect(folder / "viewing.sqlite3")) as db, db:
+            db.execute("CREATE TABLE library_entries (id TEXT PRIMARY KEY, kind TEXT, title TEXT, "
+                       "added REAL, watched INTEGER, UNIQUE(kind, title COLLATE NOCASE))")
+            db.execute("INSERT INTO library_entries VALUES ('sample','series','Early title',10,1)")
+        journal = Journal(folder)
+        self.assertEqual(journal.library_extras()[0], [("sample", "series", "Early title", 10, 1, "")])
+        journal.save_entry("sample", "series", "Early title", True, 6, "tv:15")
+        rows, ratings = Journal(folder).library_extras()
+        self.assertEqual(rows[0][-1], "tv:15")
+        self.assertEqual(ratings, {"sample": 6})
+
+    def test_fileless_localized_titles_keep_search_text_and_selected_release(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        self.assertTrue(app.saveEntry("", "movie", "Invalid", False, 0, "tv:101"))
+        app.saveEntry("", "movie", "Chosen (2003)", True, 9, "movie:101")
+        app.saveEntry("", "movie", "Typed name", False, 0)
+        app = self.open()
+        app.tmdb.cached = lambda show: dict(title="Проба" if app.languageId == "ru" else "Sample")
+        app.tmdb.generation += 1
+        app._reload_library(True)
+        keys = [k for k, v in app._by_id.items() if v["fileless"]]
+        self.assertEqual([app._by_id[k]["displayTitle"] for k in keys], ["Проба"] * 2)
+        key = next(k for k in keys if app._by_id[k]["tmdbRef"])
+        app.openShow(key)
+        app.setLanguage("en")
+        self.assertEqual(app.selectedOverview["displayTitle"], "Sample")
+        self.assertEqual(app.selectedOverview["personalRating"], 9)
+        self.assertEqual(app.selectedOverview["tmdbRef"], "movie:101")
+        app.setSearch("Typed name")
+        self.assertEqual(app.librarySize, 1)
+        self.assertEqual(app.libraryCard(0)["displayTitle"], "Sample")
+        app.tmdb.cached = lambda show: None
+        app.tmdb.generation += 1
+        app._reload_library(True)
+        self.assertEqual(app.libraryCard(0)["displayTitle"], "Typed name")
+
+    def test_fileless_titles_and_ratings_survive_restart(self):
+        from recommendations import viewing
+        app = self.app
+        app.markProgress(self.key, "", -1, True)
+        app.rateTitle(self.key, 2)
+        for kind in ("series", "anime", "movie"):
+            self.assertEqual(app.saveEntry("", kind, "Title " + kind, kind != "movie",
+                                           10 if kind != "movie" else 0), "")
+        self.assertTrue(app.saveEntry("", "series", "  TITLE series ", True, 4))
+        self.assertTrue(app.saveEntry("", "movie", self.paths[0], True, 5))
+        self.assertTrue(app.saveEntry("", "anime", "Invalid", False, 8))
+        app = self.open()
+        app.navigate("library")
+        self.assertEqual(app.librarySize, 4)
+        self.assertEqual(app._by_id[self.key]["personalRating"], 2)
+        self.assertEqual(app._by_id[self.key]["rating"], 8.5)
+        self.assertEqual(app._by_id[self.key]["watchedCount"], 3)
+        self.assertFalse(app.missingTitles() or app.history["rows"] or app.counts["continue"])
+        self.assertEqual(len(app.storage["rows"]), 1)
+        app.setFilter("status", "Просмотрено")
+        self.assertEqual(app.librarySize, 3)
+        app.setFilter("status", "Не начато")
+        self.assertEqual(app.librarySize, 1)
+        self.assertEqual(app.libraryCard(0)["kind"], "movie")
+        data = viewing(app.journal, app._by_id)
+        self.assertEqual(len(data["saved_titles"]), 3)
+        self.assertEqual(sorted(r["score"] for r in data["personal_ratings"]), [2, 10, 10])
+        self.assertNotIn(str(self.root), str(data))
+        app.rateTitle(self.key, 0)
+        self.assertEqual(app._by_id[self.key]["personalRating"], 0)
+        app.settings["library_roots"] = []
+        app._reload_library(True)
+        self.assertEqual(len(app._by_id), 3)
+        self.assertEqual(app.storage["rows"], [])
+        self.assertTrue(all(not v["primaryPath"] and not v["seasons"] for v in app._by_id.values()))
+
+    def test_fileless_edit_removal_and_collection_cleanup(self):
+        from recommendations import viewing
+        app = self.app
+        app.saveEntry("", "series", "Sample", True, 8)
+        key = next(k for k, v in app._by_id.items() if v["fileless"])
+        self.assertTrue(app.editCollection("create", "", "Synthetic"))
+        self.assertTrue(app.editCollection("toggle", "Synthetic", key))
+        self.assertFalse(app.saveEntry(key, "anime", "Renamed", True, 7))
+        app.rateTitle(key, 9)
+        app.removeEntry(self.key)
+        self.assertIn(self.key, app._by_id)
+        data = viewing(app.journal, app._by_id)
+        self.assertEqual(data["personal_ratings"][0]["score"], 9)
+        self.assertEqual(data["saved_titles"][0]["title"], "Renamed")
+        app.removeEntry(key)
+        self.assertTrue(app.saveEntry(key, "anime", "Stale", True, 1))
+        app = self.open()
+        self.assertNotIn(key, app._by_id)
+        self.assertEqual(app.collections["Synthetic"], [])
+        self.assertEqual(app.journal.library_extras(), ([], {}))
+
     def test_bulk_marks_restart_and_later_player_write(self):
         app = self.app
         app.markProgress(self.key, "", -1, True)
@@ -58,12 +159,12 @@ class PersonalTests(unittest.TestCase):
         self.assertTrue(app.editCollection("toggle", "Synthetic", self.key))
         app = self.open()
         for field, value in dict(year="2019", genre="Test genre", rating="8+", status="Не начато",
-                                 quality="1080p", collection="Synthetic").items():
+                                 collection="Synthetic").items():
             app.setFilter(field, value)
         self.assertEqual(app.librarySize, 1)
         app.setFilter("quality", "480p")
-        self.assertEqual(app.librarySize, 0)
-        app.setFilter("quality", "2160p")
+        self.assertNotIn("quality", app.filters)
+        self.assertEqual(app.librarySize, 1)
         self.assertTrue(app.editCollection("rename", "Synthetic", "Other"))
         self.assertEqual(app.filters["collection"], "Other")
         self.assertEqual(app.librarySize, 1)

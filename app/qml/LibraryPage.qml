@@ -209,8 +209,8 @@ Column {
             visible: !app.loading && !root.hasShows && root.filtered
             width: root.width; y: 0
             iconName: 'filter_list'
-            title: app.probing ? T.t('Проверяю разрешение видео…') : T.t('Нет совпадений')
-            text: app.probing ? T.t('Результаты появятся по мере проверки файлов.') : app.filters.collection ? T.t('Добавляйте фильмы и сериалы через их карточки или измените фильтры.') : T.t('Измените фильтры или поисковый запрос.')
+            title: T.t('Нет совпадений')
+            text: app.filters.collection ? T.t('Добавляйте фильмы и сериалы через их карточки или измените фильтры.') : T.t('Измените фильтры или поисковый запрос.')
             actions: [{label:T.t('Сбросить фильтры'), glyph:'close', primary:true, action:'clear'}]
             onActionTriggered: app.setFilter('', '')
         }
@@ -235,7 +235,7 @@ Column {
             y: 0
             iconName: app.page === 'anime' ? 'auto_awesome' : 'video_library'
             title: app.page === 'movie' ? T.t('Нет фильмов') : app.page === 'anime' ? T.t('Аниме пока не найдено') : (app.page === 'series' ? T.t('Сериалов пока не найдено') : T.t('Библиотека пуста'))
-            text: T.t('Укажите папки с видео. Если вы уже добавили файлы в выбранные папки, пересканируйте библиотеку.')
+            text: T.t('Нажмите «+», чтобы добавить название без файла, или выберите папки с видео.')
             actions: [
                 { label: T.t('Выбрать папки'), glyph: 'folder_open', primary: true, action: 'folders' },
                 { label: T.t('Пересканировать'), glyph: 'refresh', action: 'rescan' },

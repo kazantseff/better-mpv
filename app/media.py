@@ -824,6 +824,7 @@ class MediaLibrary:
         self._catalog_revision = 0
         self._indexed_shows = None
         self._catalog = []
+        self._entries = {}
         self._index = ({}, {})
         self._per_show: dict[str, tuple[dict, float, dict]] = {}
         self._raw: dict[str, Any] | None = None
@@ -926,6 +927,7 @@ class MediaLibrary:
             show_id = self._index[0][path]["show_id"]
             groups.setdefault(show_id, {})[path] = entry
         shows = []
+        entries, ratings = self.journal.library_extras() if getattr(self, "journal", None) else ([], {})
         for source in self._catalog:
             key = source["id"]
             group = groups.get(key, {})
@@ -935,7 +937,21 @@ class MediaLibrary:
                 self._per_show[key] = (group, threshold, show)
             else:
                 show = old[2]
+            if show.get("personal_rating", 0) != ratings.get(key, 0):
+                show = dict(show, personal_rating=ratings.get(key, 0))
+                self._per_show[key] = (group, threshold, show)
             shows.append(show)
+        # Fileless titles never enter the filesystem index, resume matching or missing-file cleanup.
+        current = {}
+        for key, kind, title, added, watched, tmdb_ref in entries:
+            entry = dict(id=key, kind=kind, folder=title, added=added, updated=0,
+                         fileless=True, tmdb_ref=tmdb_ref, watched=bool(watched), personal_rating=ratings.get(key, 0),
+                         seasons=[], episodes=[], episode_count=0, available_count=0,
+                         can_continue=False, has_progress=False, progress=None)
+            previous = self._entries.get(key)
+            current[key] = previous if previous == entry else entry
+            shows.append(current[key])
+        self._entries = current
         shows.sort(key=lambda s: (-s["updated"], s["folder"].lower(), s["id"]))
         result = {
             "shows": shows,

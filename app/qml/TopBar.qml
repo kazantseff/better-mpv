@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Item {
     id: root
     signal foldersRequested()
+    signal recommendationsRequested()
     readonly property bool searchFocused: searchField.activeFocus
 
     implicitHeight: 96
@@ -92,8 +93,26 @@ Item {
             }
         }
 
+        IconButton {
+            objectName: 'entry-add'
+            visible: ['library', 'movie', 'series', 'anime', 'continue'].includes(app.page)
+            glyph: 'add'
+            hint: T.t('Добавить без файла')
+            primary: true
+            onClicked: entry.begin(app.page, app.search.trim())
+        }
+        LibraryEntry { id: entry }
+
+        IconButton {
+            objectName: 'recommendations-open'
+            glyph: 'auto_awesome'
+            ink: T.accent
+            hint: T.t('Что посмотреть?')
+            onClicked: root.recommendationsRequested()
+        }
+
         UiButton {
-            visible: ['library', 'recent', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
+            visible: ['library', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
             glyph: 'folder_open'
             text: T.t('Папки библиотеки')
             implicitHeight: 42

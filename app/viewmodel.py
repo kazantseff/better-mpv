@@ -492,12 +492,12 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
                             cardStatus=tr("Просмотрено") if progress["finished"] else tr('{}% фильма').format(progress["percentInt"]),
                             caption=tr("Просмотрено") if progress["finished"] else progress["caption"],
                             statusLine=tr("Просмотрено") if progress["finished"] else progress["statusLine"])
-    newest = max(reversed(show.get("episodes") or []), key=lambda e: e.get("added", 0), default={})
-    newest_view = next((ep for ep in episode_views if newest and ep["path"] == newest.get("path")), None)
-    newest_title = str((newest_view or {}).get("episodeTitle") or "")
     if movie:
         restart_label = progress["restartLabel"] if progress else ""
     missing = show.get("missing", False)
+    fileless = bool(show.get("fileless"))
+    if fileless:
+        primary_label = ""
     if missing:
         primary_path = restart_path = restart_label = ""
         if progress:
@@ -512,6 +512,11 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "folder": title,
         "kind": show.get("kind") or "series",
         "missing": missing,
+        "fileless": fileless,
+        "tmdbRef": show.get("tmdb_ref", ""),
+        "watched": bool(show.get("watched")) if fileless else bool(
+            episode_count and show.get("watched_count") == episode_count),
+        "personalRating": show.get("personal_rating", 0),
         "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(show.get("kind"), tr("Сериал")),
         "displayTitle": display_title,
         "originalTitle": original_title,
@@ -531,15 +536,9 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "initials": initials(display_title),
         "hasPoster": bool(poster_url),
         "hasBackdrop": bool(backdrop_url),
-        "firstAvailablePath": first_ep["path"] if first_ep else "",
-        "qualities": sorted({q for e in episode_views if not e["missing"] for q in quality_labels(e["filename"])}
-                            | quality_labels(title)),
         "episodeCount": episode_count,
         "added": show.get("added", 0),
-        "newestLabel": newest.get("label", ""),
-        "newestTitle": newest_title,
-        "addedText": time.strftime("%d.%m.%Y", time.localtime(show["added"])) if show.get("added") else "",
-        "episodeCountText": tr("Фильм") if movie else f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
+        "episodeCountText": tr("Без файла") if fileless else tr("Фильм") if movie else f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
         "seasonCount": season_count,
         "seasonCountText": f"{season_count} {plural(season_count, tr('сезон'), tr('сезона'), tr('сезонов'))}",
         "watchedCount": int(show.get("watched_count") or 0),
@@ -990,7 +989,7 @@ def storage_report(shows, views):
     seen, rows = set(), []
     unavailable = 0
     for key, show in shows.items():
-        if show.get("missing"):
+        if show.get("missing") or show.get("fileless"):
             continue
         by_season = {}
         size = count = 0
