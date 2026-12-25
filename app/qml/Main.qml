@@ -65,7 +65,6 @@ ApplicationWindow {
         case 'backlog': return backlog
         case 'settings': return settingsPage
         case 'storage': return storage
-        case 'recent':
         case 'movie':
         case 'series':
         case 'anime':
@@ -215,7 +214,7 @@ ApplicationWindow {
 
     BusyIndicator {
         anchors.centerIn: parent
-        running: app.loading && !app.playerBusy && ['continue', 'recent', 'movie', 'series', 'anime', 'library'].includes(app.page)
+        running: app.loading && !app.playerBusy && ['continue', 'movie', 'series', 'anime', 'library'].includes(app.page)
         visible: running
         palette.dark: T.accent
     }

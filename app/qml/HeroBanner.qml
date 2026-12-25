@@ -24,8 +24,6 @@ Rectangle {
         if (!show || !show.id) return ''
         if (show.fileless) return [show.kindLabel, T.t('Без файла'),
             show.watched ? T.t('Просмотрено') : T.t('Не просмотрено')].join(' · ')
-        if (preview && app.page === 'recent')
-            return [show.addedText, [show.newestLabel, show.newestTitle].filter(Boolean).join(' · ') || show.kindLabel].filter(Boolean).join(' · ')
         if (preview) return [show.kindLabel, pr && pr.cardStatus].filter(Boolean).join(' · ')
         if (show.kind === 'movie') return T.t('Фильм')
         if (detail) return show.seasonCountText + ' · ' + show.episodeCountText

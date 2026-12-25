@@ -19,7 +19,6 @@ Item {
     function secondLine() {
         if (!show) return ''
         if (show.fileless) return T.t('Без файла') + ' · ' + (show.watched ? T.t('Просмотрено') : T.t('Не просмотрено'))
-        if (app.page === 'recent') return show.addedText + '   ·   ' + ([show.newestLabel, show.newestTitle].filter(Boolean).join(' · ') || show.kindLabel)
         if (pr) return String(pr.cardStatus || '')
         var parts = []
         if (show.hasYear) parts.push(String(show.yearText || ''))

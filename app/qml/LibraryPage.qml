@@ -209,8 +209,8 @@ Column {
             visible: !app.loading && !root.hasShows && root.filtered
             width: root.width; y: 0
             iconName: 'filter_list'
-            title: app.probing ? T.t('Проверяю разрешение видео…') : T.t('Нет совпадений')
-            text: app.probing ? T.t('Результаты появятся по мере проверки файлов.') : app.filters.collection ? T.t('Добавляйте фильмы и сериалы через их карточки или измените фильтры.') : T.t('Измените фильтры или поисковый запрос.')
+            title: T.t('Нет совпадений')
+            text: app.filters.collection ? T.t('Добавляйте фильмы и сериалы через их карточки или измените фильтры.') : T.t('Измените фильтры или поисковый запрос.')
             actions: [{label:T.t('Сбросить фильтры'), glyph:'close', primary:true, action:'clear'}]
             onActionTriggered: app.setFilter('', '')
         }

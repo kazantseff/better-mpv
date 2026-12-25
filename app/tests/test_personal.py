@@ -159,12 +159,12 @@ class PersonalTests(unittest.TestCase):
         self.assertTrue(app.editCollection("toggle", "Synthetic", self.key))
         app = self.open()
         for field, value in dict(year="2019", genre="Test genre", rating="8+", status="Не начато",
-                                 quality="1080p", collection="Synthetic").items():
+                                 collection="Synthetic").items():
             app.setFilter(field, value)
         self.assertEqual(app.librarySize, 1)
         app.setFilter("quality", "480p")
-        self.assertEqual(app.librarySize, 0)
-        app.setFilter("quality", "2160p")
+        self.assertNotIn("quality", app.filters)
+        self.assertEqual(app.librarySize, 1)
         self.assertTrue(app.editCollection("rename", "Synthetic", "Other"))
         self.assertEqual(app.filters["collection"], "Other")
         self.assertEqual(app.librarySize, 1)

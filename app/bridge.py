@@ -33,7 +33,7 @@ from player import FILE_ACTIONS
 from player import PlayerError, PlayerManager, default_state
 from tmdb import MetadataService, ProviderError, probe_providers
 
-LIST_PAGES = ("continue", "series", "anime", "movie", "recent", "library")
+LIST_PAGES = ("continue", "series", "anime", "movie", "library")
 NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog")
 VALID_PAGES = NAV_PAGES + ("show",)
 
@@ -420,7 +420,7 @@ class ControlBridge(PersonalBridge):
     @Slot(result="QVariantList")
     def missingTitles(self):
         return [dict(id=v["id"], title=v["displayTitle"]) for v in self._all_views
-                if v.get("missing") and self._page in ("library", "recent", v["kind"])]
+                if v.get("missing") and self._page in ("library", v["kind"])]
 
     @Slot("QStringList", bool)
     def removeMissingTitles(self, ids, erase):
@@ -801,8 +801,6 @@ class ControlBridge(PersonalBridge):
             self.toast.emit(error, "error")
         else:
             built, views, mtime, generation, indices = result
-            if reasons & {"rescan", "deletion"}:
-                self._qualities.clear()
             self._install_library(built)
             self._set_episode_index(*indices)
             self._request_current_episode_ratings(self._player_raw)
@@ -1005,8 +1003,6 @@ class ControlBridge(PersonalBridge):
             views = filtered
         views = self._filter_library(views)
         views = sorted(views, key=lambda v: str(v.get("displayTitle") or v.get("folder") or "").casefold())
-        if self._page == "recent":
-            views.sort(key=lambda v: -v["added"])
         self._library_views = views
         self._library_rows.update_rows(views)
         self.libraryShowsChanged.emit()
@@ -1320,8 +1316,6 @@ class ControlBridge(PersonalBridge):
                 subtitle = tr('{} {} · {} {} в библиотеке').format(self._counts['anime'], vm.plural(self._counts['anime'], tr('сериал'), tr('сериала'), tr('сериалов')), episodes, vm.plural(episodes, tr('серия'), tr('серии'), tr('серий')))
         elif self._page == "movie":
             title, subtitle = tr("Фильмы"), tr('В библиотеке: {}').format(self._counts['movie'])
-        elif self._page == "recent":
-            title, subtitle = tr("Недавно добавлено"), tr("По дате добавления фильма или последней серии")
         elif self._page == "settings":
             title, subtitle = tr("Настройки"), tr("Изменения сохраняются на этом устройстве")
         elif self._page == "storage":
@@ -1372,7 +1366,7 @@ class ControlBridge(PersonalBridge):
             title = tr("Статус и кэш")
             subtitle = tr("Библиотека, доступность API, постеры и таймкоды Intro Skip")
 
-        if self._filters and self._page in ("series", "anime", "movie", "recent", "library"):
+        if self._filters and self._page in ("series", "anime", "movie", "library"):
             subtitle = tr('Найдено: {}').format(len(self._library_views))
         if force or title != self._header_title or subtitle != self._header_subtitle:
             self._header_title = title
@@ -1583,7 +1577,7 @@ class ControlBridge(PersonalBridge):
             return
         self._search = text
         self.searchChanged.emit()
-        if text.strip() and self._page not in ("library", "movie", "recent"):
+        if text.strip() and self._page not in ("library", "movie"):
             self._return_page = "library"
             self._selected_id = ""
             self._selected_view = {}

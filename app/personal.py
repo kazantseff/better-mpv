@@ -2,10 +2,7 @@
 import i18n
 from i18n import tr
 import re
-import shutil
 import sqlite3
-import subprocess
-import threading
 import time
 
 from PySide6.QtCore import QObject, Property, Signal, Slot
@@ -17,12 +14,10 @@ from media import normalize_key
 
 
 class PersonalBridge(QObject):
-    _qualityResult = Signal(object)
     themeChanged = Signal()
     languageChanged = Signal()
     optionsChanged = Signal()
     filtersChanged = Signal()
-    probeChanged = Signal()
     filterSelectionChanged = Signal()
     activityChanged = Signal()
     countdownChanged = Signal()
@@ -35,7 +30,7 @@ class PersonalBridge(QObject):
         self._ledger_poll = 0.0
         self._level_path = ""
         self._defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True, online=True,
-                              probe=True, filters=True, collections=True, marks=True, movie=True,
+                              filters=True, collections=True, marks=True, movie=True,
                               recent=True, history=True, stats=True, storage=True, resume=True,
                               levels=False, custom=bool(self.journal.options.get("sub_style")),
                               intro=parse_bool(self.settings["intro"].get("enabled"), True),
@@ -51,10 +46,6 @@ class PersonalBridge(QObject):
         self._countdown = {}
         self._last_scan = time.monotonic()
         self._history_limit = 100
-        self._probe = shutil.which("ffprobe")
-        self._qualities = {}
-        self._probing = False
-        self._qualityResult.connect(self._receive_quality)
 
     def _save(self, name, value):
         try:
@@ -135,9 +126,6 @@ class PersonalBridge(QObject):
             self.tmdb.allow_downloads(enabled)
         if key in ("movie", "recent", "storage") or (key in ("autoScan", "online") and enabled):
             self._reload_library(force_scan=True)
-        if key == "probe":
-            self._qualities.clear()
-            self._recompute_library_views()
         if key == "custom":
             self._apply_style()
         if key == "levels":
@@ -441,6 +429,8 @@ class PersonalBridge(QObject):
     def setFilter(self, field, value):
         if not field:
             self._filters = {}
+        elif field not in ("status", "genre", "year", "rating", "collection"):
+            return
         elif value:
             self._filters[field] = value
         else:
@@ -450,71 +440,17 @@ class PersonalBridge(QObject):
         self._recompute_library_views()
         self._update_header()
 
-    @Property(bool, notify=probeChanged)
-    def probing(self):
-        return self._probing
-
-    @Property(bool, notify=optionsChanged)
-    def canProbe(self):
-        return bool(self._probe and self.features["probe"])
-
-    def _probe_missing(self, views):
-        # Only sample one file per unlabelled show while a quality filter is in use.
-        if (not self.canProbe or self._probing or not self._async_scans or "quality" not in self._filters
-                or self._page not in ("series", "anime", "movie", "recent", "library")):
-            return
-        paths = [v["firstAvailablePath"] for v in views if not v["qualities"] and v["firstAvailablePath"]]
-        batch = [p for p in paths if p not in self._qualities][:6]
-        if batch:
-            self._probing = True
-            self.probeChanged.emit()
-            threading.Thread(target=self._probe_worker, args=(batch,), daemon=True).start()
-
-    def _probe_worker(self, batch):
-        result = {}
-        for path in batch:
-            if self._closing or not self.features["probe"] or "quality" not in self._filters:
-                break
-            result[path] = ""
-            try:
-                output = subprocess.run(
-                    [self._probe, "-v", "error", "-protocol_whitelist", "file", "-select_streams", "V:0",
-                     "-show_entries", "stream=width,height", "-of", "csv=p=0", path],
-                    timeout=4, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                width, height = map(int, output.stdout.strip().split(b","))
-                lines = max(height, width * 9 / 16)
-                result[path] = next((str(n) + "p" for n in (2160,1440,1080,720,576,480) if lines >= n*.96), "")
-            except (OSError, ValueError, subprocess.TimeoutExpired):
-                continue
-        if not self._closing:
-            self._qualityResult.emit(result)
-
-    @Slot(object)
-    def _receive_quality(self, result):
-        self._probing = False
-        if self._closing:
-            return
-        self._qualities.update(result)
-        self.probeChanged.emit()
-        self._recompute_library_views()
-        self._update_header()
-
     def _filter_library(self, views):
         f = self._filters
         if not f:
             return views
-        self._probe_missing(views)
         group = set(self.collections.get(f.get("collection"), []))
         def matches(v):
             status = tr("Просмотрено") if v["watched"] else (
                 tr("В процессе") if v["hasProgress"] else tr("Не начато"))
-            qualities = v["qualities"]
-            if "quality" in f and not qualities and v["firstAvailablePath"]:
-                qualities = [self._qualities.get(v["firstAvailablePath"])]
             return (("collection" not in f or v["id"] in group)
                     and ("status" not in f or f["status"] == status)
                     and ("genre" not in f or f["genre"] in v["genres"])
                     and ("year" not in f or f["year"] == v["yearText"])
-                    and ("quality" not in f or f["quality"] in qualities)
                     and ("rating" not in f or v["rating"] >= float(f["rating"].rstrip("+"))))
         return [v for v in views if matches(v)]

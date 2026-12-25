@@ -95,7 +95,7 @@ Item {
 
         IconButton {
             objectName: 'entry-add'
-            visible: ['library', 'recent', 'movie', 'series', 'anime', 'continue'].includes(app.page)
+            visible: ['library', 'movie', 'series', 'anime', 'continue'].includes(app.page)
             glyph: 'add'
             hint: T.t('Добавить без файла')
             primary: true
@@ -112,7 +112,7 @@ Item {
         }
 
         UiButton {
-            visible: ['library', 'recent', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
+            visible: ['library', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
             glyph: 'folder_open'
             text: T.t('Папки библиотеки')
             implicitHeight: 42

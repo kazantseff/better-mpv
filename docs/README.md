@@ -80,7 +80,7 @@ In **Настройки → Данные**, enable **Загружать данн
 
 **The Pirate Bay.** Click the external link in the toolbar or on a title to open a search in your browser. The query or selected title goes to the site only on click. The app does not download torrents.
 
-**Video tools.** Install ffprobe for resolution detection when filenames lack quality tags. The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.
+**Video tools.** The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.
 
 ## Local data
 

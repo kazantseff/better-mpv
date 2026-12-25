@@ -416,8 +416,6 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("title", "Fictional 1080p"))
         self.assertEqual(app.selectedOverview["kind"], "movie")
         self.find("text", "Смотреть")
-        self.click(self.find("section", "recent"))
-        self.assertEqual(app.libraryCard(0)["kind"], "movie")
         self.click(self.find("section", "storage"))
         self.assertEqual(app.storage["total"], "2.0 КБ")
         self.click(self.find("text", "По разрешению"))
@@ -436,6 +434,32 @@ class WindowTests(unittest.TestCase):
         self.assertFalse((other / "Fictional 1080p.mp4").exists())
         self.assertTrue(Path(self.first).exists())
         self.assertNotIn(key, {row["key"] for row in app.storage["rows"]})
+
+    def test_library_filters_across_categories(self):
+        app = self.app
+        self.raw.update(default_state())
+        app._sync_player()
+        kinds = ("movie", "series", "anime")
+        folders = []
+        for kind in kinds:
+            root = Path(self.first).parents[2] / ("Examples " + kind)
+            title = "Путешествие сквозь далёкие галактики " * 2 + kind
+            folder = root if kind == "movie" else root / title
+            folder.mkdir(parents=True)
+            (folder / (title + ".mkv" if kind == "movie" else "S01E01.mkv")).touch()
+            folders.append(dict(path=str(root), kind=kind))
+        for roots in ([], folders):
+            self.assertEqual(app.saveLibraryFolders(roots), "")
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                for page in (*kinds, "library"):
+                    app.navigate(page)
+                    QTest.qWait(50)
+                    self.assertEqual(app.librarySize, len(roots) if page == "library" else int(bool(roots)))
+                    fields = [i.property("field") for i in walk(self.window.contentItem()) if i.property("field")]
+                    self.assertCountEqual(fields, ["status", "genre", "year", "rating", "collection"])
+                    if roots:
+                        self.find("title", app.libraryCard(0)["displayTitle"])
 
     def test_new_controls(self):
         app = self.app
@@ -656,7 +680,8 @@ class WindowTests(unittest.TestCase):
             self.window.resize(width, height)
             QTest.qWait(60)
             entries = [item for item in walk(self.window.contentItem()) if item.property("section")]
-            self.assertEqual(len(entries), 13)
+            self.assertEqual(len(entries), 12)
+            self.assertNotIn("recent", [item.property("section") for item in entries])
             bottom = 0
             for entry in entries:
                 pos = entry.mapToScene(QPointF())
