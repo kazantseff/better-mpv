@@ -67,6 +67,52 @@ Popup {
         }
     }
     Popup {
+        id: past
+        property int requestIndex: -1
+        anchors.centerIn: parent
+        width: root.availableWidth
+        height: root.availableHeight
+        padding: 16
+        modal: true
+        focus: true
+        function showRequest(index) {
+            requestIndex = index
+            pastList.model = root.stateData.requestPicks[index]
+            pastList.positionViewAtBeginning()
+            open()
+        }
+        onClosed: pastList.model = null
+        background: Rectangle { color: T.bg; radius: T.radiusLg; border.color: T.line }
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                IconButton { glyph: 'arrow_back'; hint: T.t('Назад'); onClicked: past.close() }
+                Copy {
+                    text: root.stateData.requests[past.requestIndex] || ''
+                    color: T.ink
+                    font.pixelSize: 18
+                    font.bold: true
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+            }
+            ListView {
+                id: pastList
+                objectName: 'past-recommendations'
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 10
+                ScrollBar.vertical: ScrollBar {}
+                delegate: PickCard {
+                    width: pastList.width - 16
+                    requestIndex: past.requestIndex
+                    onAddRequested: entry.beginPick(modelData)
+                }
+            }
+        }
+    }
+    Popup {
         id: preview
         anchors.centerIn: parent
         width: root.availableWidth
@@ -261,6 +307,8 @@ Popup {
                     required property var modelData
                     required property int index
                     readonly property bool rating: typeof modelData !== 'string'
+                    readonly property int requestIndex: root.stateData.count - 1 - index
+                    readonly property bool hasPicks: !rating && !!root.stateData.requestPicks[requestIndex]?.length
                     width: details.width - 14
                     height: controls.implicitHeight + 16
                     color: T.panel
@@ -271,9 +319,33 @@ Popup {
                         x: 14
                         width: parent.width - 24
                         Copy {
+                            visible: row.rating
                             color: T.ink
                             font.pixelSize: 15
-                            text: row.rating ? row.modelData.title + ' (' + row.modelData.year + ')' : row.modelData
+                            text: row.rating ? row.modelData.title + ' (' + row.modelData.year + ')' : ''
+                        }
+                        Button {
+                            id: openRequest
+                            objectName: 'taste-request-' + row.index
+                            Layout.fillWidth: true
+                            visible: !row.rating
+                            enabled: row.hasPicks
+                            hoverEnabled: true
+                            padding: 4
+                            text: row.rating ? '' : row.modelData
+                            background: Rectangle {
+                                radius: T.radius
+                                color: openRequest.hovered || openRequest.visualFocus ? T.hover : T.transparent
+                            }
+                            contentItem: RowLayout {
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Copy { text: openRequest.text; color: T.ink; font.pixelSize: 15 }
+                                    Copy { visible: !row.hasPicks; text: T.t('Для этого запроса рекомендации не сохранились.') }
+                                }
+                                UiIcon { visible: row.hasPicks; glyph: 'chevron_right'; color: T.muted }
+                            }
+                            onClicked: past.showRequest(row.requestIndex)
                         }
                         UiButton {
                             visible: row.rating
@@ -296,7 +368,7 @@ Popup {
                             ink: T.danger
                             onClicked: {
                                 if (row.rating) root.api.changeFeedback(row.modelData.key, 0)
-                                else root.api.removeRequest(root.stateData.count - 1 - row.index)
+                                else root.api.removeRequest(row.requestIndex)
                             }
                         }
                     }

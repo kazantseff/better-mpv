@@ -66,6 +66,8 @@ Each request sends your description, interface language and taste profile to Ope
 
 Open **Taste profile** to save preferences. **Requests** and **Ratings** list the latest five successful requests and up to 60 recommendation votes, newest first. Delete an individual request or change or remove a vote here. These edits take effect immediately. Use **Save** for changes to your notes.
 
+Select a request with an arrow to reopen its original picks and explanations without another ChatGPT request. You can save a pick to **Backlog** or vote just as you would on the latest results. Repeated prompts keep separate results. Votes for the same title are shared across requests. Removing a request also removes its saved results, while bookmarks and votes remain. Older requests saved before this feature have no results to reopen.
+
 **Preview data for ChatGPT** shows the current prompt, saved notes, previous requests and votes without sending anything. When viewing history is enabled, it also shows the viewing data, fileless titles and personal scores included in the next request. Edit 1–10 scores in the library. Removing a request changes future recommendations and leaves previously sent data untouched.
 
 **More like this** and **Not for me** shape future picks. Click an active rating again to undo it. The profile belongs to the local BetterMPV state directory and is shared across ChatGPT sign-ins there. **Clear profile** clears notes, requests and ratings without deleting playback history. **Sign out** removes local session tokens and attempts remote revocation. Saved account labels remain for future sign-ins. Windows protects `taste.dpapi` and `chatgpt.dpapi` in the control directory for your user account.

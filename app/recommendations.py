@@ -139,6 +139,15 @@ def enrich(card, tmdb):
         return
 
 
+def request_history(profile):
+    # Keep the prompt-only list compatible with older profiles and the ChatGPT payload.
+    prompts = profile.get("requests", [])
+    picks = profile.get("request_picks", [])
+    if len(picks) != len(prompts):
+        picks = [[] for _ in prompts]
+    return list(zip(prompts, picks))
+
+
 class Recommendations(QObject):
     changed = Signal()
     resultsChanged = Signal()
@@ -158,7 +167,7 @@ class Recommendations(QObject):
         self.refresh_backlog()
         self.cancel = threading.Event()
         self.status = dict(busy="", error="", http=0, signed=False, email="", notes="", votes={},
-                           count=0, requests=[], feedback=[], accounts=[], includeHistory=False)
+                           count=0, requests=[], requestPicks=[], feedback=[], accounts=[], includeHistory=False)
         self.cards = []
         self.client = ""
         self.models = {}
@@ -191,10 +200,17 @@ class Recommendations(QObject):
             self._backlog = saved
             self.backlogChanged.emit()
 
+    def _cards_for(self, request):
+        if request == -1:
+            return self.cards
+        picks = self.status["requestPicks"]
+        return picks[request] if 0 <= request < len(picks) else []
+
     @Slot(str, bool)
-    def setSaved(self, key, save):
+    @Slot(str, bool, int)
+    def setSaved(self, key, save, request=-1):
         # Only persist cards produced by the recommendation parser. Never accept URLs from QML.
-        card = next((item for item in self.cards if item["key"] == key), None)
+        card = next((item for item in self._cards_for(request) if item["key"] == key), None)
         if save and not card:
             return
         lock = QLockFile(str(self.saved.path) + ".lock")
@@ -240,6 +256,7 @@ class Recommendations(QObject):
                                          for r in account.get("registrations", [])],
                                notes=profile.get("notes", ""), count=len(profile.get("requests", [])),
                                requests=profile.get("requests", []), feedback=profile.get("feedback", []),
+                               requestPicks=[cards for _, cards in request_history(profile)],
                                votes={v["key"]: v["vote"] for v in profile.get("feedback", [])})
         except Exception:
             self.status.update(error="storage")
@@ -265,7 +282,12 @@ class Recommendations(QObject):
 
     @Slot()
     def resetTaste(self):
-        self._save(notes="", feedback=[], requests=[])
+        self._save(notes="", feedback=[], requests=[], request_picks=[])
+
+    def _save_history(self, history):
+        recent = history[-5:]
+        self._save(requests=[prompt for prompt, _ in recent],
+                   request_picks=[cards for _, cards in recent])
 
     @Slot(int)
     def removeRequest(self, index):
@@ -273,10 +295,12 @@ class Recommendations(QObject):
         if not 0 <= index < len(requests):
             return
         try:
-            if self.profile.read().get("requests", []) != requests:
+            history = request_history(self.profile.read())
+            if history != list(zip(requests, self.status["requestPicks"])):
                 self.load()
                 return
-            self._save(requests=requests[:index] + requests[index + 1:])
+            del history[index]
+            self._save_history(history)
         except Exception:
             self.status.update(error="storage")
             self.changed.emit()
@@ -288,10 +312,12 @@ class Recommendations(QObject):
             self._vote(item, vote)
 
     @Slot(int, int)
-    def rate(self, index, vote):
-        if not 0 <= index < len(self.cards) or vote not in (-1, 1):
+    @Slot(int, int, int)
+    def rate(self, index, vote, request=-1):
+        cards = self._cards_for(request)
+        if not 0 <= index < len(cards) or vote not in (-1, 1):
             return
-        self._vote(self.cards[index], vote)
+        self._vote(cards[index], vote)
 
     def _vote(self, card, vote):
         try:
@@ -420,8 +446,8 @@ class Recommendations(QObject):
             self.cards = result["cards"]
             self.resultsChanged.emit()
             try:
-                recent = self.profile.read().get("requests", [])
-                self._save(requests=(recent + [result["prompt"]])[-5:])
+                recent = request_history(self.profile.read())
+                self._save_history(recent + [(result["prompt"], self.cards)])
             except Exception:
                 self.status.update(error="storage")
         elif action == "logout":
