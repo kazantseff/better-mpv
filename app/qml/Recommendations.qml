@@ -17,6 +17,7 @@ Popup {
     readonly property var stateData: api.state
     readonly property bool idle: stateData.busy === ''
     property bool editing: false
+    property bool showRatings: false
     property bool confirming: false
     property bool welcomePending: false
     LibraryEntry { id: entry }
@@ -58,6 +59,46 @@ Popup {
             if (root.visible) welcome.open()
         }
         function onResultsChanged() { results.positionViewAtBeginning() }
+        function onPreviewReady(data) {
+            if (!root.visible || !root.editing) return
+            previewText.text = data
+            previewText.cursorPosition = 0
+            preview.open()
+        }
+    }
+    Popup {
+        id: preview
+        anchors.centerIn: parent
+        width: root.availableWidth
+        height: root.availableHeight
+        padding: 20
+        modal: true
+        focus: true
+        onClosed: previewText.clear()
+        background: Rectangle { color: T.panel; radius: T.radiusLg; border.color: T.line }
+        contentItem: ColumnLayout {
+            RowLayout {
+                Copy { text: T.t('Данные для ChatGPT'); color: T.ink; font.bold: true; font.pixelSize: 20 }
+                IconButton { glyph: 'close'; hint: T.t('Закрыть'); onClicked: preview.close() }
+            }
+            Copy { text: T.t('Текущий запрос и сохранённый профиль. При просмотре ничего не отправляется.') }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TextArea {
+                    id: previewText
+                    objectName: 'taste-preview'
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                    color: T.ink
+                    font.pixelSize: 15
+                    background: Rectangle { color: T.bg; radius: T.radius }
+                }
+            }
+        }
     }
     Popup {
         id: welcome
@@ -116,6 +157,7 @@ Popup {
                 enabled: root.idle
                 onClicked: {
                     root.editing = !root.editing
+                    root.showRatings = !root.stateData.count && root.stateData.feedback.length > 0
                     root.confirming = false
                     notes.text = root.stateData.notes
                 }
@@ -171,7 +213,7 @@ Popup {
         ColumnLayout {
             Layout.fillHeight: true
             visible: root.editing
-            spacing: 18
+            spacing: 12
             Copy { text: T.t('Профиль хранится на этом компьютере. В подборках учитываются заметки, 5 последних успешных запросов и до 60 оценок.') }
             Field {
                 id: notes
@@ -180,10 +222,89 @@ Popup {
                 onAccepted: save.click()
             }
             RowLayout {
-                Copy {
-                    text: T.t('Запросов') + '  ' + root.stateData.count + '     ·     ' +
-                          T.t('Оценок') + '  ' + Object.keys(root.stateData.votes).length
+                UiButton {
+                    objectName: 'taste-requests'
+                    text: T.t('Запросы') + '  ' + root.stateData.count
+                    checked: !root.showRatings
+                    onClicked: root.showRatings = false
                 }
+                UiButton {
+                    objectName: 'taste-ratings'
+                    text: T.t('Оценки') + '  ' + root.stateData.feedback.length
+                    checked: root.showRatings
+                    onClicked: root.showRatings = true
+                }
+                Item { Layout.fillWidth: true }
+                UiButton {
+                    text: T.t('Данные для ChatGPT')
+                    enabled: root.idle
+                    spinning: root.stateData.busy === 'preview'
+                    onClicked: root.api.preview(prompt.text, history.checked)
+                }
+            }
+            ListView {
+                id: details
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                enabled: root.idle
+                model: (root.showRatings ? root.stateData.feedback : root.stateData.requests).slice().reverse()
+                ScrollBar.vertical: ScrollBar {}
+                Copy {
+                    anchors.centerIn: parent
+                    visible: !details.count
+                    text: root.showRatings ? T.t('Вы ещё не оценивали рекомендации.') : T.t('Сохранённых запросов пока нет.')
+                }
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    required property int index
+                    readonly property bool rating: typeof modelData !== 'string'
+                    width: details.width - 14
+                    height: controls.implicitHeight + 16
+                    color: T.panel
+                    radius: T.radius
+                    RowLayout {
+                        id: controls
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 14
+                        width: parent.width - 24
+                        Copy {
+                            color: T.ink
+                            font.pixelSize: 15
+                            text: row.rating ? row.modelData.title + ' (' + row.modelData.year + ')' : row.modelData
+                        }
+                        UiButton {
+                            visible: row.rating
+                            glyph: 'thumb_up'
+                            text: T.t('Больше похожего')
+                            checked: row.rating && row.modelData.vote === 1
+                            onClicked: root.api.changeFeedback(row.modelData.key, 1)
+                        }
+                        UiButton {
+                            visible: row.rating
+                            glyph: 'thumb_down'
+                            text: T.t('Не для меня')
+                            checked: row.rating && row.modelData.vote === -1
+                            onClicked: root.api.changeFeedback(row.modelData.key, -1)
+                        }
+                        IconButton {
+                            objectName: 'taste-remove-' + row.index
+                            glyph: 'delete_outline'
+                            hint: T.t('Удалить')
+                            ink: T.danger
+                            onClicked: {
+                                if (row.rating) root.api.changeFeedback(row.modelData.key, 0)
+                                else root.api.removeRequest(root.stateData.count - 1 - row.index)
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                enabled: root.idle
+                Copy { text: T.t('Изменения запросов и оценок сохраняются сразу.') }
                 UiButton {
                     text: root.confirming ? T.t('Подтвердить очистку') : T.t('Очистить профиль')
                     ink: T.danger
@@ -205,7 +326,6 @@ Popup {
                     }
                 }
             }
-            Item { Layout.fillHeight: true }
         }
         ColumnLayout {
             visible: !root.editing
