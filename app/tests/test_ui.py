@@ -1624,6 +1624,17 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(app.fixMatch(key, ""))
         self.assertFalse(app.selectedOverview["tmdbRef"])
 
+    def test_hold_speed_mini_and_episode_switch(self):
+        self.raw.update(embedded=True, speed=1.25)
+        self.app._sync_player()
+        self.app.navigate("player")
+        QTest.qWait(80)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            slot = self.find("objectName", "videoSlot")
+            self.assertGreater(slot.width(), 580 if width == 1020 else 700)
+
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True
         self.app._sync_player()
