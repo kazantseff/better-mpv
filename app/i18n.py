@@ -7,6 +7,14 @@ from tempfile import NamedTemporaryFile
 _LANGUAGE = "ru"
 
 
+KIND_LABELS = {
+    "opening": "Опенинг",
+    "recap": "Рекап",
+    "ending": "Титры",
+    "preview": "Превью",
+}
+
+
 def read_preference(control_dir) -> str:
     # Standalone mpv and the desktop app share this per-profile preference.
     try:

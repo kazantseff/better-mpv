@@ -4,14 +4,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from i18n import language, tr
-
-KIND_LABELS = {
-    "opening": "Опенинг",
-    "recap": "Рекап",
-    "ending": "Титры",
-    "preview": "Превью",
-}
+from i18n import KIND_LABELS, language, tr
 
 
 def fmt_time(seconds: Any) -> str:

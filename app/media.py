@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from config import load_settings, parse_float, parse_int
-from i18n import tr
+from i18n import KIND_LABELS, tr
 from library.catalog import MediaLibrary as MediaLibrary
 from library.progress import end_threshold as end_threshold
 from library.resume import _read_json_file
@@ -34,91 +34,67 @@ from library.scanner import show_id_for as show_id_for
 from library.scanner import split_dir as split_dir
 
 
-def _interval_kind_label(kind: str) -> str:
-    return {
-        "opening": tr("Опенинг"),
-        "recap": tr("Рекап"),
-        "ending": tr("Титры"),
-        "preview": tr("Превью"),
-    }.get(kind, kind or tr("Фрагмент"))
+def _intro_label(key: str) -> str | None:
+    if match := re.match(r"theintrodb:\d+:s(\d+):e(\d+)", key):
+        season, episode = map(_ordinal, match.groups())
+        return f"S{season:02d}E{episode:02d}" if season is not None and episode is not None else None
+    if match := re.match(r"aniskip:\d+:e(\d+)", key):
+        episode = _ordinal(match[1])
+        return f"E{episode:02d}" if episode is not None else None
+    return key
+
+
+def _intervals(values):
+    for interval in values if isinstance(values, list) else ():
+        if not isinstance(interval, dict):
+            continue
+        start = parse_float(interval.get("start"), -1.0)
+        end = parse_float(interval.get("end"), -1.0)
+        if 0 <= start < end:
+            kind = str(interval.get("kind") or "")
+            label = tr(KIND_LABELS[kind]) if kind in KIND_LABELS else kind or tr("Фрагмент")
+            yield dict(kind=kind, label=label, start=start, end=end)
 
 
 def read_intro_skip_cache(path: str) -> dict[str, Any]:
     raw = _read_json_file(path)
-    items: list[dict[str, Any]] = []
-    size = 0
-    exists = False
+    if not isinstance(raw, dict):
+        raw = {}
     try:
         size = os.path.getsize(path)
         exists = True
     except OSError:
-        pass
+        size, exists = 0, False
 
-    episodes = raw.get("episodes") if isinstance(raw, dict) else None
-    if isinstance(episodes, dict):
-        for key, entry in episodes.items():
-            if not isinstance(entry, dict):
-                continue
-            source = (
-                "TheIntroDB"
-                if str(key).startswith("theintrodb:")
-                else ("AniSkip" if str(key).startswith("aniskip:") else "?")
+    items = []
+    episodes = raw.get("episodes")
+    sources = {"theintrodb": "TheIntroDB", "aniskip": "AniSkip"}
+    for key, entry in episodes.items() if isinstance(episodes, dict) else ():
+        label = _intro_label(key)
+        if label is None or not isinstance(entry, dict):
+            continue
+        intervals = list(_intervals(entry.get("intervals")))
+        items.append(
+            dict(
+                key=key,
+                source=sources.get(key.partition(":")[0], "?") if ":" in key else "?",
+                label=label,
+                status=str(entry.get("status") or ("empty" if entry.get("empty") else "ok")),
+                empty=bool(entry.get("empty")),
+                intervals=intervals,
+                intervals_count=len(intervals),
+                updated=parse_float(entry.get("updated")),
             )
-            label = str(key)
-            match = re.match(r"theintrodb:(\d+):s(\d+):e(\d+)", str(key))
-            if match:
-                season = _ordinal(match.group(2))
-                episode = _ordinal(match.group(3))
-                if season is None or episode is None:
-                    continue
-                label = f"S{season:02d}E{episode:02d}"
-            else:
-                match = re.match(r"aniskip:(\d+):e(\d+)", str(key))
-                if match:
-                    episode = _ordinal(match.group(2))
-                    if episode is None:
-                        continue
-                    label = f"E{episode:02d}"
-            intervals = []
-            raw_intervals = entry.get("intervals") or []
-            if isinstance(raw_intervals, list):
-                for interval in raw_intervals:
-                    if not isinstance(interval, dict):
-                        continue
-                    start = parse_float(interval.get("start"), -1.0)
-                    end = parse_float(interval.get("end"), -1.0)
-                    if not 0 <= start < end:
-                        continue
-                    kind = str(interval.get("kind") or "")
-                    intervals.append(
-                        {
-                            "kind": kind,
-                            "label": _interval_kind_label(kind),
-                            "start": start,
-                            "end": end,
-                        }
-                    )
-            items.append(
-                {
-                    "key": str(key),
-                    "source": source,
-                    "label": label,
-                    "status": str(entry.get("status") or ("empty" if entry.get("empty") else "ok")),
-                    "empty": bool(entry.get("empty")),
-                    "intervals": intervals,
-                    "intervals_count": len(intervals),
-                    "updated": parse_float(entry.get("updated")),
-                }
-            )
+        )
     items.sort(key=lambda i: i["updated"], reverse=True)
-    return {
-        "path": path,
-        "exists": exists,
-        "size": size,
-        "entries": items,
-        "entries_count": len(items),
-        "updated": parse_int(raw.get("updated")) if isinstance(raw, dict) else 0,
-    }
+    return dict(
+        path=path,
+        exists=exists,
+        size=size,
+        entries=items,
+        entries_count=len(items),
+        updated=parse_int(raw.get("updated")),
+    )
 
 
 def clear_intro_skip_cache(path: str) -> bool:
