@@ -9,9 +9,9 @@ from datetime import date
 from typing import Any
 
 from config import parse_float, parse_int
+from metadata import _clean_title, _suggestion_queries, has_cyrillic, normalize_title, title_score
 from metadata.cache import MetadataCache
 from metadata.providers import TMDB_BASE, ProviderError
-from metadata.titles import _clean_title, _suggestion_queries, has_cyrillic, normalize_title, title_score
 
 class TitleLookup:
     def __init__(self, cache: MetadataCache, token: Callable[[], str], request: Callable[..., Any]):

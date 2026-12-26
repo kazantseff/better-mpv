@@ -75,6 +75,8 @@ Application paths below are relative to `app/`. The installer and icon builder a
 
 Keep QML properties, notifications and forwarding slots in `bridge.py`. Use `view` for notifying properties, `action` for direct slot forwarding and explicit methods for overloads. Assemble services in `desktop/application.py`. Construct controllers in dependency order with their typed dependencies. Keep local names for shared services and expose only the components needed after startup. Use `WindowContext` for bound signals, logging and worker lifetime. Use `ViewState` when a controller coordinates the catalog, selection, playback and scans. `CatalogPresenter` owns the cards, grid, navigation helpers and metadata requests for that state. Pass individual records to narrower components. Keep the Qt window and the composition root out of controllers. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
 
+The `metadata` package defines shared records and title matching. `metadata/episodes.py` owns the season queue and provider merge. `recommendations/cards.py` covers the card format and jobs that build and enrich it.
+
 The SQLite schema lives in `history/schema.sql`. Keep existing database upgrades in `history/repository.py` and progress conflict rules in `history/__init__.py`.
 
 The `library` and `views` packages expose their shared record types directly. Resume file parsing and watch rules live together in `library/progress.py`. File checks and deletion plans live beside their caller in `library/storage.py`.

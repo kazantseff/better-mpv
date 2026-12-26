@@ -10,8 +10,7 @@ from desktop.state import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowConte
 from i18n import tr
 
 from .backlog import BacklogController
-from .cards import Pick
-from .jobs import PickDetails, RecommendationJob, RecommendationWorker
+from .cards import Pick, PickDetails, RecommendationJob, RecommendationWorker
 from .profile import request_history
 
 class RecommendationState(TypedDict):

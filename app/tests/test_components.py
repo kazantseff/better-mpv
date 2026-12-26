@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from metadata.cache import EpisodeCache, MetadataCache
 from metadata.episodes import EpisodeQueue
 from metadata.refresh import ShowRefresh
-from metadata.models import SeasonRequest
+from metadata import SeasonRequest
 
 
 class MetadataCompositionTests(unittest.TestCase):
@@ -197,7 +197,7 @@ class RecommendationWorkerTests(unittest.TestCase):
         import json
         from threading import Event
         from chatgpt import Failure
-        from recommendations.jobs import RecommendationWorker, RecommendationJob
+        from recommendations.cards import RecommendationWorker, RecommendationJob
 
         profile = Mock()
         profile.read.return_value = {"notes": "Synthetic", "private": "do not export"}

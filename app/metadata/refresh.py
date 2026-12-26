@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from config import parse_float, parse_int
+from metadata import ShowMetadata
 from metadata.cache import MetadataCache
-from metadata.models import ShowMetadata
 from metadata.providers import IMAGE_BASE, RETRY_AFTER_FAILURE
 from metadata.search import TitleLookup
 

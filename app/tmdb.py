@@ -3,8 +3,9 @@
 from pathlib import Path
 from typing import Any
 
+from metadata import normalize_title, title_score
 from metadata.cache import EpisodeCache, MetadataCache
-from metadata.episodes import EpisodeQueue
+from metadata.episodes import EpisodeQueue, SeasonSource
 from metadata.providers import (
     CACHE_TTL,
     IMAGE_BASE,
@@ -19,8 +20,6 @@ from metadata.providers import (
 )
 from metadata.refresh import Artwork, ShowRefresh, ShowSource
 from metadata.search import TitleLookup
-from metadata.season_source import SeasonSource
-from metadata.titles import normalize_title, title_score
 
 __all__ = [
     "normalize_title", "MetadataService", "ProviderError", "TMDB_BASE", "IMAGE_BASE", "CACHE_TTL", "probe_providers",

@@ -7,7 +7,7 @@ from typing import Any
 
 from i18n import tr
 from library import Episode, LibraryShow, ProgressSummary
-from metadata.models import CachedMetadata, MetadataReader
+from metadata import CachedMetadata, MetadataReader
 from views import EpisodeFields, EpisodeView, ProgressView, SeasonView, ShowActions, ShowMetadataView, ShowView
 from views.formatting import fmt_human, fmt_time, hue_for, initials, local_file_url, plural
 

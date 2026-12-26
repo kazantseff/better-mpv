@@ -10,9 +10,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from config import parse_float, parse_int
-from metadata.models import CachedMetadata, EpisodeRating
+from metadata import CachedMetadata, EpisodeRating, _clean_title, normalize_title
 from metadata.providers import CACHE_TTL
-from metadata.titles import _clean_title, normalize_title
 
 class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""

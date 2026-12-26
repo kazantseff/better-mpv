@@ -50,7 +50,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         return {"Response": "True", "Episodes": list(episodes)}
 
     def test_tmdb_fills_only_local_rating_gaps_without_mutating_imdb(self):
-        from metadata.season_source import merge_sources
+        from metadata.episodes import merge_sources
 
         imdb = {"episodes": {"1": {"rating": 7, "source": "IMDb"}}, "unrated": [3]}
         rows = {str(n): {"title": f"Part {n}", "rating": 8, "votes": 4} for n in (1, 2, 3)}
