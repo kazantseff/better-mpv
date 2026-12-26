@@ -6,6 +6,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Mapping
+from contextlib import suppress
 from typing import Any
 
 from config import parse_int
@@ -49,18 +50,12 @@ class EpisodeQueue:
     def _season_list(seasons: Any) -> list[int]:
         if isinstance(seasons, (int, float, str)):
             seasons = [seasons]
-        result: list[int] = []
+        result: dict[int, None] = {}
         for value in seasons or []:
-            if isinstance(value, bool):
-                continue
-            try:
-                season = int(value)
-            except (TypeError, ValueError):
-                continue
-            if season < 0 or season in result:
-                continue
-            result.append(season)
-        return result
+            with suppress(TypeError, ValueError):
+                if not isinstance(value, bool) and (season := int(value)) >= 0:
+                    result[season] = None
+        return list(result)
 
     @staticmethod
     def _local_episode_map(show: Mapping[str, Any]) -> dict[int, list[int]]:
@@ -102,7 +97,6 @@ class EpisodeQueue:
         tmdb_id = self.episodes.tmdb_id_for(key, show)
         local_map = self._local_episode_map(show)
         title = self.episodes.show_title_for_ratings(key, show)
-        now = time.time()
         with self.cache.lock:
             if tmdb_id <= 0:
                 pending = self._rating_pending.setdefault(key, PendingSeasons(title))
@@ -114,14 +108,7 @@ class EpisodeQueue:
                         episodes[season] = list(local_map[season])
                 return False
             return self._queue_ratings_locked(
-                key,
-                tmdb_id,
-                seasons_list,
-                now=now,
-                priority=priority,
-                force=force,
-                local_map=local_map,
-                title=title,
+                key, tmdb_id, seasons_list, local_map, title, priority=priority, force=force
             )
 
     def _queue_ratings_locked(
@@ -129,17 +116,15 @@ class EpisodeQueue:
         key: str,
         tmdb_id: int,
         seasons: list[int],
+        local_map: dict[int, list[int]],
+        title: str,
         *,
-        now: float,
         priority: bool = False,
         force: bool = False,
-        local_map: dict[int, list[int]] | None = None,
-        title: str = "",
     ) -> bool:
+        now = time.time()
         queued = False
-        local_map = local_map or {}
-        for raw_season in seasons:
-            season = int(raw_season)
+        for season in seasons:
             if not force:
                 if not self.episodes.rating_needs_refresh_locked(key, season, now):
                     continue
@@ -167,25 +152,9 @@ class EpisodeQueue:
             return
         with self.cache.lock:
             pending = self._rating_pending.pop(key, None)
-            if pending is None:
-                return
-            seasons = sorted(pending.seasons)
-            if not seasons:
-                return
-            local_map = pending.episodes
-            title = pending.title
-            if not title:
-                entry = self.cache.data["shows"].get(key)
-                if isinstance(entry, dict):
-                    title = str(entry.get("original_title") or entry.get("title") or "").strip()
-            self._queue_ratings_locked(
-                key,
-                resolved,
-                seasons,
-                now=time.time(),
-                local_map=local_map,
-                title=title,
-            )
+            if pending and pending.seasons:
+                title = pending.title or self.episodes.show_title_for_ratings(key)
+                self._queue_ratings_locked(key, resolved, sorted(pending.seasons), pending.episodes, title)
 
     def _rating_worker_main(self) -> None:
         while True:
@@ -224,36 +193,26 @@ class EpisodeQueue:
                     if not self.cache.last_error:
                         self.cache.last_error = "ratings_failed"
                     return False
-                ratings = self.cache.data.setdefault("episode_ratings", {})
-                if not isinstance(ratings, dict):
-                    ratings = {}
-                    self.cache.data["episode_ratings"] = ratings
-                show_ratings = ratings.get(key)
-                if not isinstance(show_ratings, dict):
-                    show_ratings = {}
-                    ratings[key] = show_ratings
-                seasons = show_ratings.get("seasons")
-                if not isinstance(seasons, dict):
-                    seasons = {}
-                    show_ratings["seasons"] = seasons
-                tmdb_id = meta.tmdb_id
-                if tmdb_id > 0:
-                    show_ratings["tmdb_id"] = tmdb_id
-                imdb_id = self.source.valid_imdb_id(result.get("imdb_id"))
-                if imdb_id:
+                ratings = _section(self.cache.data, "episode_ratings")
+                show_ratings = _section(ratings, key)
+                seasons = _section(show_ratings, "seasons")
+                if meta.tmdb_id > 0:
+                    show_ratings["tmdb_id"] = meta.tmdb_id
+                if imdb_id := self.source.valid_imdb_id(result["imdb_id"]):
                     show_ratings["imdb_id"] = imdb_id
-                source = str(result.get("source") or "omdb")
-                season_entry: dict[str, Any] = {
-                    "updated": int(result.get("updated") or time.time()),
-                    "source": source,
-                    "stills_checked": bool(result.get("stills_checked")),
-                    "titles_checked": bool(result.get("titles_checked")),
-                    "episodes": result.get("episodes") or {},
-                }
-                if source == "tmdb":
+                season_entry = dict(result)
+                del season_entry["imdb_id"]
+                if result["source"] == "tmdb":
                     season_entry["retry_at"] = int(time.time() + RATING_RETRY_AFTER_FAILURE)
                 seasons[str(int(season))] = season_entry
                 self._rating_failed.pop((key, season), None)
                 snapshot = self.cache.publish_locked(key)
             self.cache.save_meta(snapshot)
             return True
+
+
+def _section(parent: dict[str, Any], key: str) -> dict[str, Any]:
+    """Repair a malformed cache section without discarding its siblings."""
+    if not isinstance(parent.get(key), dict):
+        parent[key] = {}
+    return parent[key]

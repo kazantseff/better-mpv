@@ -288,44 +288,25 @@ class EpisodeCache:
         item = self.rating_season_locked(key, season)
         if item is None:
             return True
-        source = str(item.get("source") or "")
-        if source == "tmdb":
-            # Refresh legacy TMDB fallback entries without titles once.
-            # Retry OMDb only after the backoff interval.
-            if not item.get("titles_checked"):
-                return True
-            return now >= parse_float(item.get("retry_at"), 0.0)
-        if source != "omdb":
-            return True
-        if not item.get("stills_checked"):
-            # Fetch stills once for older cache formats.
-            return True
+        # Legacy entries need a refresh to populate missing titles and stills.
         if not item.get("titles_checked"):
-            # Fetch episode titles once for older cache formats.
             return True
-        updated = parse_float(item.get("updated"), 0.0)
-        return not (0 <= now - updated <= CACHE_TTL)
+        if item.get("source") == "tmdb":
+            return now >= parse_float(item.get("retry_at"))
+        if item.get("source") != "omdb" or not item.get("stills_checked"):
+            return True
+        return not (0 <= now - parse_float(item.get("updated")) <= CACHE_TTL)
 
     def tmdb_id_for(self, key: str, show: Mapping[str, Any] | None = None) -> int:
         if show and show.get("tmdb_ref"):
             category, number = show["tmdb_ref"].split(":")
             return int(number) if category == "tv" else 0
         with self.cache.lock:
-            show_entry = self.cache.data["shows"].get(key)
-            if isinstance(show_entry, dict):
-                tmdb_id = parse_int(show_entry.get("tmdb_id"), 0)
-                if tmdb_id > 0:
+            for entry in (self.cache.data["shows"].get(key), self.rating_entry_locked(key)):
+                if isinstance(entry, dict) and (tmdb_id := parse_int(entry.get("tmdb_id"))) > 0:
                     return tmdb_id
-            entry = self.rating_entry_locked(key)
-            tmdb_id = parse_int(entry.get("tmdb_id"), 0) if entry else 0
-            if tmdb_id > 0:
-                return tmdb_id
-        if show is not None:
-            mapping = self.cache.mapping_for(show) or {}
-            tmdb_id = parse_int(mapping.get("tmdb_id"), 0)
-            if tmdb_id > 0:
-                return tmdb_id
-        return 0
+        mapping = self.cache.mapping_for(show) if show is not None else None
+        return max(0, parse_int((mapping or {}).get("tmdb_id")))
 
     def _episode(self, show: Mapping[str, Any], season: Any, episode: Any) -> dict[str, Any]:
         """Snapshot one episode under the cache lock, falling back only for absent seasons."""

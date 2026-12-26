@@ -8,6 +8,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from dataclasses import dataclass
 from typing import Any, cast
 
 from config import parse_float, parse_int
@@ -24,22 +26,14 @@ from metadata.titles import (
 )
 
 
+@dataclass(eq=False)
 class SeasonSource:
-    def __init__(
-        self,
-        cache: MetadataCache,
-        episodes: EpisodeCache,
-        token: Callable[[], str],
-        omdb_key: Callable[[], str],
-        request: Callable[..., Any],
-        download: Callable[[str, str, int], bool],
-    ):
-        self.cache = cache
-        self.episodes = episodes
-        self.token = token
-        self.omdb_key = omdb_key
-        self._request_json = request
-        self._download_image = download
+    cache: MetadataCache
+    episodes: EpisodeCache
+    token: Callable[[], str]
+    omdb_key: Callable[[], str]
+    _request_json: Callable[..., Any]
+    _download_image: Callable[[str, str, int], bool]
 
     @staticmethod
     def valid_imdb_id(value: Any) -> str:
@@ -102,8 +96,8 @@ class SeasonSource:
             if not isinstance(item, dict):
                 continue
             try:
-                number = int(str(item.get("Episode") or "").strip())
-            except (TypeError, ValueError):
+                number = int(str(item.get("Episode") or ""))
+            except ValueError:
                 continue
             if number <= 0:
                 continue
@@ -113,15 +107,8 @@ class SeasonSource:
                 entry["title"] = title
             rating = parse_float(str(item.get("imdbRating") or "").replace(",", "."), -1.0)
             if 0 < rating <= 10:
-                votes_text = str(item.get("imdbVotes") or "").replace(",", "").strip()
-                votes = max(0, parse_int(votes_text, 0)) if votes_text and votes_text.upper() != "N/A" else 0
-                entry.update(
-                    {
-                        "rating": round(rating, 1),
-                        "votes": votes,
-                        "source": "IMDb",
-                    }
-                )
+                votes = parse_int(str(item.get("imdbVotes") or "").replace(",", ""))
+                entry.update({"rating": round(rating, 1), "votes": max(0, votes), "source": "IMDb"})
             else:
                 unrated.append(number)
             if entry:
@@ -134,10 +121,15 @@ class SeasonSource:
         if not token:
             self.cache.last_error = "no_token"
             return None
-        params = urllib.parse.urlencode({"language": self.cache.locale})
-        url = f"{TMDB_BASE}/tv/{int(tmdb_id)}/season/{int(season)}?{params}"
+        url = f"{TMDB_BASE}/tv/{int(tmdb_id)}/season/{int(season)}"
+
+        def request(locale):
+            return self._request_json(
+                f"{url}?language={locale}", {"Authorization": "Bearer " + token}, timeout=self.cache.timeout
+            )
+
         try:
-            data = self._request_json(url, {"Authorization": "Bearer " + token}, timeout=self.cache.timeout)
+            data = request(self.cache.locale)
         except ProviderError as exc:
             if str(exc) == "HTTP 404":
                 # Avoid repeated requests for seasons absent from TMDB.
@@ -150,55 +142,36 @@ class SeasonSource:
             self.cache.last_error = "bad_episode_payload"
             return None
 
-        def item_title(item: dict[str, Any]) -> str:
-            for field in ("name", "original_name"):
-                title = _clean_title(item.get(field))
-                if title:
-                    return title
-            return ""
+        def numbered(rows):
+            for item in rows:
+                if isinstance(item, dict) and (number := parse_int(item.get("episode_number"))) > 0:
+                    yield number, item
 
-        raw_episodes = [item for item in data["episodes"] if isinstance(item, dict)]
-        titles: dict[int, str] = {}
-        for item in raw_episodes:
-            number = parse_int(item.get("episode_number"), 0)
-            if number > 0:
-                titles[number] = item_title(item)
+        def item_title(item):
+            return _clean_title(item.get("name")) or _clean_title(item.get("original_name"))
+
+        rows = list(numbered(data["episodes"]))
+        titles = {n: item_title(item) for n, item in rows}
         missing = {
-            number
-            for item in raw_episodes
-            for number in (parse_int(item.get("episode_number"), 0),)
-            if number > 0 and "name" in item and not _clean_title(item.get("name")) and not titles.get(number)
+            n for n, item in rows if "name" in item and not _clean_title(item["name"]) and not titles[n]
         }
         if missing and self.cache.language == "ru":
-            # Fill missing localized titles from the English response.
-            en_params = urllib.parse.urlencode({"language": "en-US"})
-            try:
-                en_data = self._request_json(
-                    f"{TMDB_BASE}/tv/{int(tmdb_id)}/season/{int(season)}?{en_params}",
-                    {"Authorization": "Bearer " + token},
-                    timeout=self.cache.timeout,
-                )
-            except ProviderError:
-                en_data = None
+            # Use English only for missing localized titles.
+            english = None
+            with suppress(ProviderError):
+                english = request("en-US")
             if epoch != self.cache.epoch:
                 return None
-            if isinstance(en_data, dict) and isinstance(en_data.get("episodes"), list):
-                for item in en_data["episodes"]:
-                    if not isinstance(item, dict):
-                        continue
-                    number = parse_int(item.get("episode_number"), 0)
-                    if number in missing and not titles.get(number):
+            if isinstance(english, dict) and isinstance(english.get("episodes"), list):
+                for number, item in numbered(english["episodes"]):
+                    if number in missing and not titles[number]:
                         titles[number] = item_title(item)
 
         episodes: dict[str, EpisodeDetails] = {}
-        for item in raw_episodes:
-            number = parse_int(item.get("episode_number"), 0)
-            if number <= 0:
-                continue
+        for number, item in rows:
             entry: EpisodeDetails = {"still_path": str(item.get("still_path") or "")}
-            title = titles.get(number) or ""
-            if title:
-                entry["title"] = title
+            if titles[number]:
+                entry["title"] = titles[number]
             rating = parse_float(item.get("vote_average"), -1.0)
             votes = max(0, parse_int(item.get("vote_count"), 0))
             if 0 < rating <= 10 and votes > 0:
@@ -233,10 +206,8 @@ class SeasonSource:
             jobs.append((str(number), still_path, filename))
         if not jobs:
             return {}
-        try:
+        with suppress(OSError):
             self.cache.cache_dir.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
 
         def fetch(job: tuple[str, str, str]) -> tuple[str, str] | None:
             number, still_path, filename = job
@@ -246,131 +217,65 @@ class SeasonSource:
                     return None
             return number, filename
 
-        result: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
-            for outcome in pool.map(fetch, jobs):
-                if outcome:
-                    result[outcome[0]] = outcome[1]
-        return result
+            return dict(row for row in pool.map(fetch, jobs) if row)
 
-    def fetch(
-        self,
-        key: str,
-        season: int,
-        meta: SeasonRequest,
-        epoch: int,
-    ) -> SeasonResult | None:
+    def fetch(self, key: str, season: int, meta: SeasonRequest, epoch: int) -> SeasonResult | None:
         token_tmdb = self.token()
         omdb_key = self.omdb_key()
         tmdb_id = meta.tmdb_id
-        title = meta.title
-        local_episodes = list(meta.local_episodes)
-        imdb_id = ""
-        omdb_result = None
-        if omdb_key:
-            imdb_id = self._resolve_imdb_id(key, tmdb_id, title, token_tmdb, omdb_key)
-            if imdb_id:
-                omdb_result = self._fetch_omdb_ratings(imdb_id, season, omdb_key)
-        if epoch != self.cache.epoch:
-            return None
-        tmdb_loaded = False
-        tmdb_eps: dict[str, Any] = {}
-        if tmdb_id > 0 and token_tmdb:
-            tmdb_data = self._fetch_episode_ratings(tmdb_id, season, epoch)
-            if epoch != self.cache.epoch:
-                return None
-            if isinstance(tmdb_data, dict):
-                tmdb_loaded = True
-                tmdb_eps = tmdb_data.get("episodes") or {}
-        stills = self._collect_stills(tmdb_id, season, tmdb_eps, epoch, local_episodes) if tmdb_loaded else {}
-        if epoch != self.cache.epoch:
-            return None
-        stills_checked = bool(tmdb_loaded or not token_tmdb or tmdb_id <= 0)
-        titles_checked = bool(tmdb_loaded or not token_tmdb or tmdb_id <= 0)
         if not omdb_key and not token_tmdb:
             self.cache.last_error = "no_token"
-        return merge_sources(
-            omdb_result,
-            tmdb_eps,
-            local_episodes,
-            stills,
-            imdb_id,
-            tmdb_loaded,
-            stills_checked,
-            titles_checked,
-        )
+            return None
+        imdb_id = self._resolve_imdb_id(key, tmdb_id, meta.title, token_tmdb, omdb_key) if omdb_key else ""
+        omdb = self._fetch_omdb_ratings(imdb_id, season, omdb_key) if imdb_id else None
+        if epoch != self.cache.epoch:
+            return None
+
+        use_tmdb = tmdb_id > 0 and bool(token_tmdb)
+        tmdb = self._fetch_episode_ratings(tmdb_id, season, epoch) if use_tmdb else None
+        if epoch != self.cache.epoch:
+            return None
+        local = list(meta.local_episodes)
+        rows = (tmdb or {}).get("episodes") or {}
+        stills = self._collect_stills(tmdb_id, season, rows, epoch, local)
+        if epoch != self.cache.epoch:
+            return None
+        return merge_sources(omdb, rows, local, stills, imdb_id, tmdb is not None or not use_tmdb)
 
 
-def merge_sources(
-    omdb_result, tmdb_eps, local_episodes, stills, imdb_id, tmdb_loaded, stills_checked, titles_checked
-) -> SeasonResult | None:
-    """Prefer IMDb ratings and localized TMDB titles, and fill gaps from TMDB."""
-    if omdb_result is not None:
-        episodes: dict[str, EpisodeDetails] = {}
-        for raw_number, raw_item in (omdb_result.get("episodes") or {}).items():
-            if isinstance(raw_item, dict):
-                episodes[str(raw_number)] = cast(EpisodeDetails, dict(raw_item))
-        # Find local episodes missing IMDb ratings. Without local episode
-        # numbers, use the entries marked N/A by OMDb.
-        needed = set(local_episodes) if local_episodes else set(omdb_result.get("unrated") or [])
-        for raw_number, item in tmdb_eps.items():
-            if not isinstance(item, dict):
-                continue
-            number = parse_int(raw_number, 0)
-            if number <= 0:
-                continue
-            episode_key = str(number)
-            entry = episodes.get(episode_key)
-            if not isinstance(entry, dict):
-                entry = {}
-            title = _clean_title(item.get("title"))
-            if title:
-                entry["title"] = title
-            current_rating = parse_float(entry.get("rating"), -1.0) if entry else -1.0
-            if not (0 < current_rating <= 10) and number in needed and item.get("rating"):
-                entry.update(
-                    {
-                        "rating": item["rating"],
-                        "votes": int(item.get("votes") or 0),
-                        "source": "TMDB",
-                    }
-                )
-            if entry:
-                episodes[episode_key] = entry
-        for episode_key, filename in stills.items():
-            episodes.setdefault(episode_key, {})["still"] = filename
-        return {
-            "updated": int(time.time()),
-            "episodes": episodes,
-            "source": "omdb",
-            "imdb_id": imdb_id,
-            "stills_checked": stills_checked,
-            "titles_checked": titles_checked,
-        }
-    if tmdb_loaded:
-        episodes = {}
-        for episode_key, item in tmdb_eps.items():
-            if not isinstance(item, dict):
-                continue
-            fallback: EpisodeDetails = {}
-            title = _clean_title(item.get("title"))
-            if title:
-                fallback["title"] = title
-            if item.get("rating"):
-                fallback.update(
-                    {"rating": item["rating"], "votes": int(item.get("votes") or 0), "source": "TMDB"}
-                )
-            if episode_key in stills:
-                fallback["still"] = stills[episode_key]
-            if fallback:
-                episodes[str(episode_key)] = fallback
-        if episodes:
-            return {
-                "updated": int(time.time()),
-                "episodes": episodes,
-                "source": "tmdb",
-                "imdb_id": imdb_id,
-                "stills_checked": True,
-                "titles_checked": True,
-            }
-    return None
+def merge_sources(omdb, rows, local, stills, imdb_id, checked) -> SeasonResult | None:
+    """Prefer IMDb ratings and localized TMDB titles. Only fill requested gaps in IMDb data."""
+    episodes: dict[str, EpisodeDetails] = {
+        str(n): cast(EpisodeDetails, item.copy())
+        for n, item in (omdb or {}).get("episodes", {}).items()
+        if isinstance(item, dict)
+    }
+    needed = set(local or (omdb or {}).get("unrated", []))
+    for key, item in rows.items():
+        number = parse_int(key)
+        if not isinstance(item, dict) or number <= 0:
+            continue
+        entry: EpisodeDetails = episodes.get(key, {})
+        if title := _clean_title(item.get("title")):
+            entry["title"] = title
+        if (
+            item.get("rating")
+            and (omdb is None or number in needed)
+            and not 0 < parse_float(entry.get("rating")) <= 10
+        ):
+            entry.update({"rating": item["rating"], "votes": int(item.get("votes") or 0), "source": "TMDB"})
+        if entry:
+            episodes[key] = entry
+    for key, filename in stills.items():
+        episodes.setdefault(key, {})["still"] = filename
+    if omdb is None and not episodes:
+        return None
+    return SeasonResult(
+        updated=int(time.time()),
+        episodes=episodes,
+        source="omdb" if omdb is not None else "tmdb",
+        imdb_id=imdb_id,
+        stills_checked=checked,
+        titles_checked=checked,
+    )
