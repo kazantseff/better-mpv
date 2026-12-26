@@ -142,7 +142,7 @@ class PlanTests(unittest.TestCase):
                 return super().read(size)
 
         response = Response(b" " * (JSON_LIMIT + 2))
-        with patch("tmdb.urllib.request.urlopen", return_value=response):
+        with patch("metadata.providers.urllib.request.urlopen", return_value=response):
             with self.assertRaises(ProviderError):
                 http_json("https://example.invalid")
         self.assertEqual(response.read_size, JSON_LIMIT + 1)

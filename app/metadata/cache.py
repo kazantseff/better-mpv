@@ -5,15 +5,13 @@ import os
 import shutil
 import threading
 import time
-from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from config import parse_float
 from metadata.providers import (
     CACHE_TTL,
-    RETRY_AFTER_FAILURE,
-    read_token_file,
 )
 from metadata.titles import (
     normalize_title,
@@ -24,30 +22,22 @@ class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""
 
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
+        self._invalidate: list[Callable[[bool], None]] = []
         self.settings = settings
         self.timeout = timeout
         self.language = "en" if settings.get("language") == "en" else "ru"
         self.control_dir = Path(settings["control_dir"])
         self.cache_dir = self.control_dir / "cache"
         self.image_dir = self.cache_dir / "images"
-        self._downloads = settings.get("features", {}).get("online", True)
+        self.downloads_enabled = settings.get("features", {}).get("online", True)
         self.meta_path = self.cache_dir / "metadata.json"
         self.mappings_file = settings.get("intro_mappings_file") or ""
         self.token_file = settings.get("intro_token_file") or ""
-        self._lock = threading.RLock()
-        self._disk_lock = threading.Lock()
-        self._epoch = 0
-        self._queued: dict[str, dict[str, Any]] = {}
-        self._revisions: dict[str, int] = {}
-        self._meta: dict[str, Any] = self._load_meta()
-        self._worker: threading.Thread | None = None
-        self._fetching: set[tuple[int, str]] = set()
-        self._failed: dict[str, float] = {}
-        self._rating_queue: OrderedDict[tuple[str, int], dict[str, Any]] = OrderedDict()
-        self._rating_worker: threading.Thread | None = None
-        self._rating_fetching: set[tuple[str, int]] = set()
-        self._rating_failed: dict[tuple[str, int], float] = {}
-        self._rating_pending: dict[str, dict[str, Any]] = {}
+        self.lock = threading.RLock()
+        self.disk_lock = threading.Lock()
+        self.epoch = 0
+        self.revisions_by_key: dict[str, int] = {}
+        self.data: dict[str, Any] = self._load_meta()
         self.last_error: str | None = None
         self.generation = 0  # Increment after every successful metadata refresh.
 
@@ -68,7 +58,17 @@ class MetadataCache:
             pass
         return {"version": 1, "shows": {}, "episode_ratings": {}}
 
-    def _save_meta(self, snapshot: dict[str, Any]) -> None:
+    def publish_locked(self, key: str) -> dict[str, Any]:
+        """Advance the title revision and capture both collections under the write lock."""
+        self.generation += 1
+        self.revisions_by_key[key] = self.generation
+        return {
+            "version": 1,
+            "shows": self.data["shows"].copy(),
+            "episode_ratings": self.data["episode_ratings"].copy(),
+        }
+
+    def save_meta(self, snapshot: dict[str, Any]) -> None:
         try:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             tmp = self.meta_path.with_suffix(".json.tmp")
@@ -78,11 +78,8 @@ class MetadataCache:
         except OSError:
             pass
 
-    def _token(self) -> str:
-        return read_token_file(self.token_file)
-
     def set_language(self, code: str) -> None:
-        with self._lock:
+        with self.lock:
             if self.language != code:
                 self.language = code
                 self._invalidate_requests()
@@ -102,7 +99,7 @@ class MetadataCache:
 
     # Title mappings
 
-    def _mapping_for(self, show: dict[str, Any]) -> dict[str, Any] | None:
+    def mapping_for(self, show: dict[str, Any]) -> dict[str, Any] | None:
         if not self.mappings_file:
             return None
         try:
@@ -134,7 +131,7 @@ class MetadataCache:
         name = os.path.basename(filename)
         return (self.image_dir / name).is_file()
 
-    def _entry_needs_refresh(self, key: str, entry: Any, now: float) -> bool:
+    def entry_needs_refresh(self, key: str, entry: Any, now: float) -> bool:
         if not isinstance(entry, dict):
             return True
         updated = parse_float(entry.get("updated"), 0.0)
@@ -146,51 +143,36 @@ class MetadataCache:
             return True
         return False
 
-    def _recently_failed(self, key: str, now: float) -> bool:
-        return now - self._failed.get(key, 0.0) < RETRY_AFTER_FAILURE
-
     def needs_refresh(self, show: dict[str, Any], now: float | None = None) -> bool:
         now = time.time() if now is None else now
         key = self.cache_key(show)
-        with self._lock:
-            entry = self._meta["shows"].get(key)
-        return self._entry_needs_refresh(key, entry, now)
+        with self.lock:
+            entry = self.data["shows"].get(key)
+        return self.entry_needs_refresh(key, entry, now)
 
     def revisions(self) -> tuple[int, dict[str, int]]:
-        with self._lock:
-            return self._epoch, self._revisions.copy()
+        with self.lock:
+            return self.epoch, self.revisions_by_key.copy()
 
     @property
     def cache_epoch(self) -> int:
-        with self._lock:
-            return self._epoch
-
-    def is_fetching(self) -> bool:
-        with self._lock:
-            worker = self._worker
-            rating_worker = self._rating_worker
-            return bool(
-                (worker is not None and worker.is_alive())
-                or (rating_worker is not None and rating_worker.is_alive())
-                or self._fetching
-                or self._rating_fetching
-                or self._rating_queue
-            )
+        with self.lock:
+            return self.epoch
 
     # Read-only access
 
     @staticmethod
-    def _other_language_key(key: str) -> str:
+    def other_language_key(key: str) -> str:
         return key[3:] if key.startswith("en:") else "en:" + key
 
-    def _other_language_entry(self, key: str) -> dict[str, Any]:
-        entry = self._meta["shows"].get(self._other_language_key(key))
+    def other_language_entry(self, key: str) -> dict[str, Any]:
+        entry = self.data["shows"].get(self.other_language_key(key))
         return entry if isinstance(entry, dict) else {}
 
     def cached(self, show: dict[str, Any]) -> dict[str, Any] | None:
         key = self.cache_key(show)
-        with self._lock:
-            entry = self._meta["shows"].get(key) or self._other_language_entry(key)
+        with self.lock:
+            entry = self.data["shows"].get(key) or self.other_language_entry(key)
             if not isinstance(entry, dict) or not entry:
                 return None
             data = dict(entry)
@@ -229,42 +211,41 @@ class MetadataCache:
         path = self.image_dir / filename
         return path if path.is_file() else None
 
+    def on_invalidate(self, callback: Callable[[bool], None]) -> None:
+        """Register a queue owner. Notifications run while holding the cache lock."""
+        self._invalidate.append(callback)
+
     def allow_downloads(self, enabled):
-        with self._lock:
-            self._downloads = enabled
+        with self.lock:
+            self.downloads_enabled = enabled
             if not enabled:
-                self._queued.clear()
-                self._rating_queue.clear()
-                self._rating_pending.clear()
+                for cancel in self._invalidate:
+                    cancel(False)
 
     # Cache cleanup and statistics
 
     def _invalidate_requests(self) -> None:
-        self._epoch += 1
+        self.epoch += 1
         self.generation += 1
-        self._queued.clear()
-        self._revisions.clear()
-        self._failed.clear()
-        self._rating_queue.clear()
-        self._rating_fetching.clear()
-        self._rating_failed.clear()
-        self._rating_pending.clear()
+        self.revisions_by_key.clear()
+        for cancel in self._invalidate:
+            cancel(True)
 
     def clear_cache(self) -> None:
-        with self._disk_lock:
+        with self.disk_lock:
             # Publish the empty snapshot and its generation together.
             self.meta_path.unlink(missing_ok=True)
-            with self._lock:
+            with self.lock:
                 self._invalidate_requests()
-                self._meta = {"version": 1, "shows": {}, "episode_ratings": {}}
+                self.data = {"version": 1, "shows": {}, "episode_ratings": {}}
             try:
                 shutil.rmtree(self.image_dir)
             except FileNotFoundError:
                 pass
 
     def cache_info(self) -> dict[str, Any]:
-        with self._lock:
-            count = len(self._meta["shows"])
+        with self.lock:
+            count = len(self.data["shows"])
         files = 0
         size = 0
         try:

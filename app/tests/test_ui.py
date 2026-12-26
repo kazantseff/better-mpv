@@ -1393,11 +1393,11 @@ class WindowTests(unittest.TestCase):
         raw_show = app._built_by_id[show_id]
         key = app.tmdb.cache_key(raw_show)
         now = int(time.time())
-        app.tmdb._meta["shows"][key] = {
+        app.tmdb.cache.data["shows"][key] = {
             "title": "Настоящее шоу", "original_title": "Real Show", "year": 2024,
             "updated": now, "tmdb_id": 99,
         }
-        app.tmdb._meta.setdefault("episode_ratings", {})[key] = {
+        app.tmdb.cache.data.setdefault("episode_ratings", {})[key] = {
             "tmdb_id": 99,
             "seasons": {
                 "1": {"updated": now, "source": "omdb", "stills_checked": True, "titles_checked": True,
@@ -1437,7 +1437,7 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(40)
         raw = app._built_by_id[show_id]
         key = app.tmdb.cache_key(raw)
-        app.tmdb._meta.setdefault("episode_ratings", {})[key] = {
+        app.tmdb.cache.data.setdefault("episode_ratings", {})[key] = {
             "tmdb_id": 123,
             "seasons": {"1": {"updated": int(time.time()),
                               "episodes": {"1": {"rating": 8.7, "votes": 321}}}},
@@ -1791,7 +1791,7 @@ class WindowTests(unittest.TestCase):
         key = app.latestCard["id"]
         raw = app._built_by_id[key]
         title = "Длинное название для проверки календаря " * 5
-        app.tmdb._meta["shows"][app.tmdb.cache_key(raw)] = dict(title=title, tmdb_id=72)
+        app.tmdb.cache.data["shows"][app.tmdb.cache_key(raw)] = dict(title=title, tmdb_id=72)
         app._rebuild_views_only()
         requests = []
         app.tmdb.upcoming = lambda number, day: requests.append(number) or [

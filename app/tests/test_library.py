@@ -422,7 +422,7 @@ class LibraryTests(unittest.TestCase):
         poster = app.tmdb.image_dir / "example.jpg"
         poster.parent.mkdir(parents=True, exist_ok=True)
         poster.touch()
-        app.tmdb._meta["shows"][cache_key] = dict(title="Example title", poster_file=poster.name)
+        app.tmdb.cache.data["shows"][cache_key] = dict(title="Example title", poster_file=poster.name)
         with app.journal.db() as db:
             db.execute("""INSERT INTO sessions(path, series, title, label, started, seconds, day, finished)
                           VALUES (?, ?, 'Example', 'Movie', 1714923000, 100, '2024-05-05', 1)""",
@@ -785,7 +785,7 @@ class LibraryTests(unittest.TestCase):
 
     def test_malformed_metadata(self):
         self.add()
-        self.app.tmdb._meta["shows"]["alpha"] = {"year": "?", "genres": 123}
+        self.app.tmdb.cache.data["shows"]["alpha"] = {"year": "?", "genres": 123}
         self.app._reload_library(True, True)
         self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
 

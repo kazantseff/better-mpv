@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from typing import TypedDict
 
 
@@ -23,3 +24,35 @@ class EpisodeRating(TypedDict):
     rating: float
     votes: int
     source: str
+
+
+@dataclass(frozen=True)
+class SeasonRequest:
+    tmdb_id: int
+    local_episodes: tuple[int, ...]
+    title: str
+
+
+@dataclass
+class PendingSeasons:
+    title: str
+    seasons: set[int] = field(default_factory=set)
+    episodes: dict[int, list[int]] = field(default_factory=dict)
+
+
+class EpisodeDetails(TypedDict, total=False):
+    title: str
+    votes: int
+    rating: float
+    source: str
+    still: str
+    still_path: str
+
+
+class SeasonResult(TypedDict):
+    updated: int
+    episodes: dict[str, EpisodeDetails]
+    source: str
+    imdb_id: str
+    stills_checked: bool
+    titles_checked: bool
