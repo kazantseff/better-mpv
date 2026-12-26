@@ -46,11 +46,16 @@ FILE_ACTIONS = frozenset(
 
 
 class PlayerCommands:
-    settings: dict[str, Any]
-    _before_boost: float | None
+    def __init__(self, settings: dict[str, Any]):
+        self.settings = settings
+        self._before_boost: float | None = None
+
+    def reset(self) -> None:
+        """A reconnected player has its own speed and holds no prior boost."""
+        self._before_boost = None
 
     @staticmethod
-    def _check_path(ipc: MpvIpc, path: str | None) -> None:
+    def check_path(ipc: MpvIpc, path: str | None) -> None:
         # Polling may lag. Check the current file directly with mpv
         # before applying a command for the item shown at click time.
         current = ipc.get_property("path")
@@ -63,18 +68,18 @@ class PlayerCommands:
         ):
             raise PlayerError(tr("Файл в плеере уже сменился"))
 
-    def _send_language(self, ipc: MpvIpc) -> None:
+    def send_language(self, ipc: MpvIpc) -> None:
         if "language" in self.settings:
             ipc.send(["set_property", "user-data/better_mpv/language", self.settings["language"]])
 
-    def _end_boost(self, ipc):
+    def end_boost(self, ipc):
         if self._before_boost is not None:
             ipc.command(["set_property", "speed", self._before_boost])
             self._before_boost = None
 
-    def _dispatch(self, ipc: MpvIpc, action: str, params: dict[str, Any]) -> None:
+    def dispatch(self, ipc: MpvIpc, action: str, params: dict[str, Any]) -> None:
         if action == "language":
-            self._send_language(ipc)
+            self.send_language(ipc)
         elif action == "keypress":
             ipc.command(["keypress", params["key"]])
         elif action == "play_pause":
@@ -102,7 +107,7 @@ class PlayerCommands:
                     ipc.command(["set_property", "speed", 2.0 if previous < 2 else 3.0])
                     self._before_boost = previous
         elif action == "end_boost":
-            self._end_boost(ipc)
+            self.end_boost(ipc)
 
     def _change_media(self, ipc, action, params):
         if action == "seek":
@@ -199,10 +204,10 @@ class PlayerCommands:
         try:
             for name in SUB_DEFAULTS:
                 if values.get(name) is not None:
-                    self._check_path(ipc, path)
+                    self.check_path(ipc, path)
                     ipc.command(["set_property", "file-local-options/" + name, str(values[name])])
         except IpcError:
-            self._check_path(ipc, path)
+            self.check_path(ipc, path)
             for name in SUB_DEFAULTS:
                 if baseline["values"].get(name) is not None:
                     ipc.send(["set_property", "file-local-options/" + name, str(baseline["values"][name])])

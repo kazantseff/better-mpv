@@ -90,3 +90,18 @@ class DesktopCompositionTests(unittest.TestCase):
         self.assertEqual(ControlBridge.__bases__, (QObject,))
         self.assertEqual(Recommendations.__bases__, (QObject,))
         self.assertEqual(MetadataService.__bases__, (object,))
+
+
+class CommandTests(unittest.TestCase):
+    def test_disconnect_forgets_boost_speed(self):
+        from playback.commands import PlayerCommands
+
+        ipc = Mock()
+        ipc.get_property.return_value = 1.25
+        commands = PlayerCommands({})
+        commands.dispatch(ipc, "boost", {})
+        ipc.command.assert_called()
+        commands.reset()
+        ipc.command.reset_mock()
+        commands.dispatch(ipc, "end_boost", {})
+        ipc.command.assert_not_called()

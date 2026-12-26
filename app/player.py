@@ -5,7 +5,6 @@ playback. Independently opened F9 sessions keep their own window and lifetime.
 from __future__ import annotations
 
 import copy
-import json
 import os
 import secrets
 import shutil
@@ -16,11 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from i18n import tr
+from playback.address import PlayerAddress
 from playback.commands import FILE_ACTIONS as FILE_ACTIONS
 from playback.commands import LEVEL_FILTER as LEVEL_FILTER
 from playback.commands import LEVEL_LABEL, PlayerCommands
 from playback.commands import SUB_DEFAULTS as SUB_DEFAULTS
 from playback.ipc import IS_WINDOWS, IpcError, MpvIpc, PipeBusyError, PlayerError
+from playback.launch import launch_arguments
 from playback.state import PlayerState, default_state, number, read_snapshot
 
 # F9 in a manually started mpv opens this shared pipe through
@@ -47,7 +48,7 @@ def resolve_mpv_exe(configured: str | None = None) -> str:
     raise PlayerError(tr("mpv.exe не найден (укажите --mpv-exe или добавьте mpv в PATH)"))
 
 
-class PlayerManager(PlayerCommands):
+class PlayerManager:
     def __init__(
         self,
         settings: dict[str, Any],
@@ -58,7 +59,7 @@ class PlayerManager(PlayerCommands):
     ):
         self.settings = settings
         self.control_dir = Path(settings["control_dir"])
-        self.player_json = self.control_dir / "player.json"
+        self.address = PlayerAddress(self.control_dir / "player.json")
         self.mpv_exe = mpv_exe or ""
         self.extra_args = list(extra_args or [])
         self.external_pipe = external_pipe
@@ -68,7 +69,7 @@ class PlayerManager(PlayerCommands):
         self._state_lock = threading.Lock()
         self._state: PlayerState = default_state()
         self._state_revision = 0
-        self._before_boost = None
+        self.commands = PlayerCommands(settings)
         self._process: subprocess.Popen[bytes] | None = None
         self._ipc: MpvIpc | None = None
         self._pipe_path: str | None = None
@@ -87,36 +88,6 @@ class PlayerManager(PlayerCommands):
             except (OSError, RuntimeError):
                 pass
 
-    # Saved player instance
-
-    def _read_player_json(self) -> dict[str, Any] | None:
-        try:
-            with open(self.player_json, "r", encoding="utf-8-sig") as handle:
-                data = json.load(handle)
-            return data if isinstance(data, dict) else None
-        except (OSError, ValueError, RecursionError):
-            return None
-
-    def _write_player_json(self, pipe: str, pid: int | None) -> None:
-        try:
-            self.control_dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.player_json.with_suffix(".json.tmp")
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump({"pipe": pipe, "pid": pid, "started": int(time.time())}, handle)
-            os.replace(tmp, self.player_json)
-        except OSError:
-            pass
-
-    def _remove_player_json(self, pipe: str | None = None) -> None:
-        try:
-            if pipe is not None:
-                data = self._read_player_json()
-                if data and data.get("pipe") != pipe:
-                    return
-            self.player_json.unlink()
-        except OSError:
-            pass
-
     def _attach_ipc_locked(
         self,
         ipc: MpvIpc,
@@ -126,7 +97,7 @@ class PlayerManager(PlayerCommands):
         remember: bool = False,
     ) -> bool:
         initial = self._query_state(ipc)
-        self._send_language(ipc)
+        self.commands.send_language(ipc)
         pid = initial["pid"]
         self._ipc = ipc
         self._pipe_path = pipe
@@ -137,7 +108,7 @@ class PlayerManager(PlayerCommands):
         gen = self._generation
         self._store_state(initial)
         if remember:
-            self._write_player_json(pipe, self._mpv_pid)
+            self.address.write(pipe, self._mpv_pid)
         monitor = threading.Thread(
             target=self._monitor_loop, args=(ipc, gen), name="mpv-monitor", daemon=True
         )
@@ -153,7 +124,7 @@ class PlayerManager(PlayerCommands):
                 return False
             if self._ipc is not None and not self._ipc.closed.is_set():
                 return True
-            saved = self._read_player_json()
+            saved = self.address.read()
             saved_pipe = ""
             if saved and isinstance(saved.get("pipe"), str) and saved["pipe"] and "\x00" not in saved["pipe"]:
                 saved_pipe = saved["pipe"]
@@ -175,7 +146,7 @@ class PlayerManager(PlayerCommands):
                 except PlayerError:
                     ipc.close()
                     if not is_external:
-                        self._remove_player_json(pipe)
+                        self.address.remove(pipe)
                     continue
                 try:
                     return self._attach_ipc_locked(ipc, pipe, meta, remember=is_external)
@@ -197,54 +168,9 @@ class PlayerManager(PlayerCommands):
         return os.path.join(str(self.control_dir), f"mpv-{os.getpid()}-{token}.sock")
 
     def _build_args(self, exe: str, pipe: str) -> list[str]:
-        """Combine script options in one argument to prevent overwrites. Extra options can override autoload=no."""
-        script_opts = ["resume_last-autoload=no"]
-        cleaned: list[str] = []
-        extra = list(self.extra_args)
-        index = 0
-        while index < len(extra):
-            arg = extra[index]
-            if isinstance(arg, str) and arg.startswith("--script-opts="):
-                value = arg.split("=", 1)[1].strip()
-                if value:
-                    script_opts.append(value)
-                index += 1
-            elif arg == "--script-opts" and index + 1 < len(extra):
-                value = str(extra[index + 1]).strip()
-                if value:
-                    script_opts.append(value)
-                index += 2
-            else:
-                cleaned.append(arg)
-                index += 1
-        if "features" in self.settings:
-            script_opts.append(
-                "intro_skip-enabled=" + ("yes" if self.settings["features"]["intro"] else "no")
-            )
-        args = [
-            exe,
-            f"--input-ipc-server={pipe}",
-            "--force-window=yes",
-            "--idle=yes",
-            "--resume-playback=no",
-            "--script-opts=" + ",".join(script_opts),
-        ]
-        args.extend(cleaned)
-        if self.video_handle is not None:
-            if not 0 < self.video_handle <= 0xFFFFFFFF:
-                raise PlayerError(tr("Недоступна область видео"))
-            args.extend(
-                [
-                    f"--wid={self.video_handle}",
-                    "--fullscreen=no",
-                    "--osc=no",
-                    "--input-cursor=no",
-                    "--input-vo-keyboard=no",
-                ]
-            )
-        return args
+        return launch_arguments(exe, pipe, self.extra_args, self.settings, self.video_handle)
 
-    def launch(self) -> dict[str, Any]:
+    def launch(self) -> PlayerState:
         with self._lock:
             if self._closed.is_set():
                 raise PlayerError(tr("Центр управления закрывается"))
@@ -281,16 +207,16 @@ class PlayerManager(PlayerCommands):
 
             # Save the address before waiting for IPC so a later launch
             # can reconnect even if the app closes during startup.
-            self._write_player_json(pipe, process.pid)
+            self.address.write(pipe, process.pid)
             ipc = MpvIpc(pipe, name="mpv")
             try:
                 ipc.connect(timeout=12.0)
-                self._send_language(ipc)
+                self.commands.send_language(ipc)
                 # Wait for a responsive IPC channel before returning state.
                 initial = self._query_state(ipc)
             except PlayerError as exc:
                 ipc.close()
-                self._remove_player_json(pipe)
+                self.address.remove(pipe)
                 try:
                     process.terminate()
                 except OSError:
@@ -380,13 +306,13 @@ class PlayerManager(PlayerCommands):
             pipe = self._pipe_path
             ipc.close()
             self._ipc = None
-            self._before_boost = None
+            self.commands.reset()
             self._process = None
             self._pipe_path = None
             self._mpv_pid = None
             self._expected_exit = False
             if not keep_address:
-                self._remove_player_json(pipe)
+                self.address.remove(pipe)
             self._store_state(default_state())
             self._generation += 1
 
@@ -420,7 +346,7 @@ class PlayerManager(PlayerCommands):
             raise PlayerError(tr("mpv не запущен"))
         return ipc
 
-    def play(self, path: str, position: float = 0.0, autoplay: bool = True) -> dict[str, Any]:
+    def play(self, path: str, position: float = 0.0, autoplay: bool = True) -> PlayerState:
         path = str(path or "")
         if not path or not os.path.isfile(path):
             raise PlayerError(tr("Файл не найден"))
@@ -428,7 +354,7 @@ class PlayerManager(PlayerCommands):
         with self._lock:
             ipc = self._require_ipc()
             try:
-                self._end_boost(ipc)
+                self.commands.end_boost(ipc)
                 ipc.command(["loadfile", path, "replace"], timeout=8.0)
                 deadline = time.monotonic() + 12.0
                 loaded = False
@@ -455,7 +381,7 @@ class PlayerManager(PlayerCommands):
                 if target >= 0.05:
                     seekable = ipc.get_property("seekable")
                     if seekable or (seekable is None and duration > 0):
-                        self._check_path(ipc, path)
+                        self.commands.check_path(ipc, path)
                         ipc.command(["seek", f"{target:.3f}", "absolute+exact"], timeout=5.0)
                 ipc.command(["set_property", "pause", not autoplay], timeout=3.0)
                 time.sleep(0.08)
@@ -467,7 +393,7 @@ class PlayerManager(PlayerCommands):
 
     def command(
         self, action: str, params: dict[str, Any] | None = None, *, expected_path: str | None = None
-    ) -> dict[str, Any]:
+    ) -> PlayerState:
         params = params or {}
         with self._state_lock:
             path = self._state.get("path") if expected_path is None else expected_path
@@ -477,8 +403,8 @@ class PlayerManager(PlayerCommands):
             ipc = self._require_ipc()
             try:
                 if action in FILE_ACTIONS:
-                    self._check_path(ipc, path)
-                self._dispatch(ipc, action, params)
+                    self.commands.check_path(ipc, path)
+                self.commands.dispatch(ipc, action, params)
                 time.sleep(0.04)
                 return self._refresh_now(ipc)
             except IpcError as exc:
@@ -496,7 +422,7 @@ class PlayerManager(PlayerCommands):
             if ipc is None or ipc.closed.is_set():
                 return False
             try:
-                self._check_path(ipc, expected_path)
+                self.commands.check_path(ipc, expected_path)
                 ipc.command(
                     ["set_property", "file-local-options/force-media-title", text],
                     timeout=2.0,
@@ -573,7 +499,7 @@ class PlayerManager(PlayerCommands):
                 # so the next launch can reconnect.
                 ipc.close()
             self._ipc = None
-            self._before_boost = None
+            self.commands.reset()
             self._process = None
             self._pipe_path = None
             self._generation += 1

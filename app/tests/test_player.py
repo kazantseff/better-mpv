@@ -64,23 +64,23 @@ class PlayerTests(unittest.TestCase):
 
     def test_mute_and_unknown_action_routing(self):
         ipc = Mock()
-        self.player._dispatch(ipc, "mute_toggle", {})
+        self.player.commands.dispatch(ipc, "mute_toggle", {})
         ipc.command.assert_called_once_with(["cycle", "mute"])
         with self.assertRaises(PlayerError):
-            self.player._dispatch(ipc, "unknown", {})
+            self.player.commands.dispatch(ipc, "unknown", {})
 
     def test_temporary_speed_restores_actual_rate(self):
         ipc = Mock()
         ipc.get_property.return_value = 1.375
         for speed in (0.5, 1.375, 3):
-            self.player._dispatch(ipc, "speed", {"value": speed})
+            self.player.commands.dispatch(ipc, "speed", {"value": speed})
             ipc.command.assert_called_with(["set_property", "speed", speed])
         for speed in (0, 3.01, float("nan")):
             with self.assertRaises(PlayerError):
-                self.player._dispatch(ipc, "speed", {"value": speed})
-        self.player._dispatch(ipc, "boost", {})
+                self.player.commands.dispatch(ipc, "speed", {"value": speed})
+        self.player.commands.dispatch(ipc, "boost", {})
         ipc.command.assert_called_with(["set_property", "speed", 2])
-        self.player._dispatch(ipc, "end_boost", {})
+        self.player.commands.dispatch(ipc, "end_boost", {})
         ipc.command.assert_called_with(["set_property", "speed", 1.375])
 
     def test_player_snapshot(self):
@@ -105,7 +105,7 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(self.player.state()["position"], 45)
 
     def test_reconnect_failure_never_attaches_partial_player(self):
-        self.player._write_player_json("isolated", 12)
+        self.player.address.write("isolated", 12)
         with patch("player.MpvIpc", return_value=self.ipc), patch.object(self.ipc, "connect"), \
                 patch.object(self.player, "_query_state", side_effect=IpcError("gone")):
             self.assertFalse(self.player.try_reconnect())
@@ -124,23 +124,23 @@ class PlayerTests(unittest.TestCase):
 
     def test_shutdown_keeps_reconnect_info(self):
         self.player.video_handle = 42
-        self.player._write_player_json("isolated", 12)
+        self.player.address.write("isolated", 12)
         self.player._ipc = self.ipc
         self.player._pipe_path = "isolated"
         self.player.shutdown()
-        self.assertEqual(self.player._read_player_json()["pid"], 12)
+        self.assertEqual(self.player.address.read()["pid"], 12)
         self.ipc._file.write.assert_not_called()
 
     def test_quit_timeout_keeps_reconnected_player(self):
         self.player._ipc = self.ipc
         self.player._pipe_path = "isolated"
-        self.player._write_player_json("isolated", 12)
+        self.player.address.write("isolated", 12)
         self.player._store_state(dict(default_state(), running=True, connected=True))
         self.ipc.command = Mock(side_effect=IpcError("timeout"))
         with patch.object(self.ipc.closed, "wait", return_value=False), self.assertRaises(PlayerError):
             self.player.quit()
         self.assertTrue(self.player.state()["connected"])
-        self.assertEqual(self.player._read_player_json()["pid"], 12)
+        self.assertEqual(self.player.address.read()["pid"], 12)
         self.assertFalse(self.player._expected_exit)
 
     def test_quit_waits_for_normal_exit_after_pipe_closes(self):
@@ -169,12 +169,12 @@ class PlayerTests(unittest.TestCase):
     def test_volume_steps_are_relative_to_live_mpv_volume(self):
         ipc = Mock()
         for delta in (5, 5, -5):
-            self.player._dispatch(ipc, "volume_by", {"delta": delta})
+            self.player.commands.dispatch(ipc, "volume_by", {"delta": delta})
             ipc.command.assert_called_with(["add", "volume", delta])
         self.assertEqual(ipc.command.call_count, 3)
 
     def test_initial_query_timeout_must_not_spawn_second_player(self):
-        self.player._write_player_json("isolated", 12)
+        self.player.address.write("isolated", 12)
         with patch("player.MpvIpc", return_value=self.ipc), patch.object(self.ipc, "connect"), \
                 patch.object(self.player, "_query_state", side_effect=IpcError("busy")), \
                 patch("player.resolve_mpv_exe", return_value="mpv"), patch("player.subprocess.Popen") as launch:
@@ -182,17 +182,17 @@ class PlayerTests(unittest.TestCase):
             with self.assertRaises(PlayerError):
                 self.player.launch()
             launch.assert_not_called()
-        self.assertEqual(self.player._read_player_json()["pipe"], "isolated")
+        self.assertEqual(self.player.address.read()["pipe"], "isolated")
 
     def test_busy_pipe_is_not_treated_as_missing(self):
-        self.player._write_player_json("isolated", 12)
+        self.player.address.write("isolated", 12)
         with patch("player.MpvIpc", return_value=self.ipc), \
                 patch.object(self.ipc, "connect", side_effect=PipeBusyError("busy")), \
                 patch("player.subprocess.Popen") as launch:
             with self.assertRaises(PipeBusyError):
                 self.player.launch()
             launch.assert_not_called()
-        self.assertEqual(self.player._read_player_json()["pipe"], "isolated")
+        self.assertEqual(self.player.address.read()["pipe"], "isolated")
 
     def test_close_while_player_lock_busy(self):
         started = threading.Event()
@@ -254,7 +254,7 @@ class PlayerTests(unittest.TestCase):
 
     def test_selecting_subtitle_reveals_hidden_track(self):
         self.ipc.command = Mock()
-        self.player._dispatch(self.ipc, "subtitle", {"id": 3})
+        self.player.commands.dispatch(self.ipc, "subtitle", {"id": 3})
         self.assertEqual([call.args[0] for call in self.ipc.command.call_args_list],
                          [["set_property", "sid", 3], ["set_property", "sub-visibility", True]])
 
@@ -271,7 +271,7 @@ class PlayerTests(unittest.TestCase):
             ("night", {}, ["script-binding", "comfort-night-mode"]),
             ("sleep", {}, ["script-binding", "comfort-sleep-timer"]),
         ]:
-            self.player._dispatch(self.ipc, action, params)
+            self.player.commands.dispatch(self.ipc, action, params)
             self.ipc.command.assert_called_with(expected)
 
 

@@ -199,7 +199,7 @@ def run(qt, exe, root, duration):
                  and app.latestCard["progress"]["position"] == last, "history refresh")
         app.quitMpv()
         wait(lambda: not app.playerBusy and not app.player["running"], "quit")
-        assert process.wait(timeout=5) == 0 and not app.player_manager.player_json.exists()
+        assert process.wait(timeout=5) == 0 and not app.player_manager.address.path.exists()
         print(f"PASS {samples} samples, 3 switches, normal exit, {time.monotonic()-started:.1f}s", flush=True)
     finally:
         try:

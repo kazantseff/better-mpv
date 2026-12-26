@@ -24,6 +24,7 @@ files = [
     "app/library",
     "app/metadata",
     "app/network_io.py",
+    "app/player.py",
     "app/playback",
     "app/desktop",
     "app/bridge.py",
