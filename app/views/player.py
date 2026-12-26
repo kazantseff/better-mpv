@@ -75,12 +75,6 @@ def _tracks(raw: PlayerState, kind: str) -> list[TrackView]:
     tracks = (track for track in raw.get("tracks") or [] if isinstance(track, dict) and track.get("type") == kind)
     return [_track_view(track, index) for index, track in enumerate(tracks)]
 
-def _current_file(raw: PlayerState, path: str) -> CurrentFileView:
-    return CurrentFileView(path=path, filename=raw.get("filename") or file_basename(path), showId="", showTitle="",
-                           folder="", kind="series", kindLabel="", label="", season=0, episodeNumber=0, inLibrary=False,
-                           posterUrl="", backdropUrl="", hue=hue_for(path), initials="", next=None, **EMPTY_EPISODE,
-                           originalTitle="", yearText="", hasYear=False, metaAvailable=False, subtitle="")
-
 def _next_episode(show: LibraryShow, following: Episode | None,
                   tmdb: MetadataReader | None) -> tuple[NextEpisodeView | None, str]:
     if not following:
@@ -90,7 +84,8 @@ def _next_episode(show: LibraryShow, following: Episode | None,
     item = NextEpisodeView(path=following["path"], label=code, title=title, filename=following["filename"])
     return item, " · ".join(part for part in (code, title) if part)
 
-def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: MetadataReader | None) -> str:
+def _library_file(path: str, filename: str, match: PlaybackLink,
+                  tmdb: MetadataReader | None) -> tuple[CurrentFileView, str]:
     show = match["show"]
     episode = match["episode"]
     following = match.get("next")
@@ -109,7 +104,6 @@ def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Metada
     season = int(episode.get("season") or 0)
     number = int(episode.get("episode") or 0)
     fields = episode_fields(tmdb, show, season, number)
-    filename = str(current["filename"])
     if movie:
         parts = (category, year_text if meta else filename)
     else:
@@ -118,48 +112,32 @@ def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Metada
     poster_url = local_file_url(tmdb.poster_file(show)) if tmdb is not None else ""
     backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""
     next_info, next_full = _next_episode(show, following, tmdb)
-    current.update({
-        "showId": show["id"],
-        "showTitle": title,
-        "folder": show["folder"],
-        "kind": kind,
-        "kindLabel": category,
-        "label": episode["label"],
-        "season": season,
-        "episodeNumber": number,
-        "inLibrary": True,
-        "posterUrl": poster_url,
-        "backdropUrl": backdrop_url,
-        "hue": hue_for(show["id"]),
-        "initials": initials(title),
-        "next": next_info,
-        **fields,
-        "originalTitle": original_title,
-        "yearText": year_text,
-        "hasYear": bool(year_text),
-        "metaAvailable": bool(meta),
-        "subtitle": subtitle,
-    })
-    return next_full
+    current = CurrentFileView(path=path, filename=filename, showId=show["id"], showTitle=title, folder=show["folder"],
+                              kind=kind, kindLabel=category, label=episode["label"], season=season,
+                              episodeNumber=number, inLibrary=True, posterUrl=poster_url, backdropUrl=backdrop_url,
+                              hue=hue_for(show["id"]), initials=initials(title), next=next_info, **fields,
+                              originalTitle=original_title, yearText=year_text, hasYear=bool(year_text),
+                              metaAvailable=bool(meta), subtitle=subtitle)
+    return current, next_full
 
-def _external_file(current: CurrentFileView, raw: PlayerState, path: str) -> None:
-    if not is_url(path):
+def _external_file(path: str, filename: str, media_title: str | None) -> CurrentFileView:
+    label = ""
+    season = number = 0
+    if is_url(path):
+        title = media_title or path
+        subtitle = str(filename or path)
+    else:
         info = parse_episode_info(path)
         title = info.get("title") or file_basename(info.get("show_dir") or "")
         label = episode_label(info, path)
-        filename = str(raw.get("filename") or file_basename(path))
-        current.update({
-            "showTitle": title,
-            "label": label,
-            "season": int(info.get("season") or 0),
-            "episodeNumber": int(info.get("episode") or 0),
-            "initials": initials(title),
-            "subtitle": " · ".join(part for part in (label, filename) if part),
-        })
-    else:
-        title = raw.get("media_title") or path
-        subtitle = str(raw.get("filename") or current["filename"] or path)
-        current.update({"showTitle": title, "initials": initials(title), "subtitle": subtitle})
+        season = int(info.get("season") or 0)
+        number = int(info.get("episode") or 0)
+        subtitle = " · ".join(part for part in (label, str(filename)) if part)
+    return CurrentFileView(path=path, filename=filename, showId="", showTitle=title, folder="", kind="series",
+                           kindLabel="", label=label, season=season, episodeNumber=number, inLibrary=False,
+                           posterUrl="", backdropUrl="", hue=hue_for(path), initials=initials(title), next=None,
+                           **EMPTY_EPISODE, originalTitle="", yearText="", hasYear=False, metaAvailable=False,
+                           subtitle=subtitle)
 
 def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink],
                       tmdb: MetadataReader | None) -> PlayerView:
@@ -167,15 +145,15 @@ def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink],
     if not player["hasCurrent"]:
         return player
     path = str(raw["path"])
-    current = _current_file(raw, path)
+    filename = raw.get("filename") or file_basename(path)
     key = path.replace("\\", "/").lower()
     match = episode_index.get(key)
     if match:
-        player["nextLabel"] = _library_details(current, match, tmdb)
+        current, player["nextLabel"] = _library_file(path, filename, match, tmdb)
         next_info = current["next"]
         player["nextAvailable"] = bool(next_info)
         player["nextPath"] = next_info["path"] if next_info else ""
     else:
-        _external_file(current, raw, path)
+        current = _external_file(path, filename, raw.get("media_title"))
     player["current"] = current
     return player
