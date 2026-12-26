@@ -42,14 +42,17 @@ def _read_json_file(path: str | None, *, previous: Any = None) -> Any:
         return previous
 
 
-def _make_entry(path: str, position: Any, duration: Any, updated: Any, finished: Any = None) -> ResumeEntry:
-    return {
-        "path": str(path),
-        "position": parse_float(position),
-        "duration": parse_float(duration),
-        "updated": parse_float(updated),
-        "finished": finished if isinstance(finished, bool) else None,
-    }
+def _entry(record: Any) -> ResumeEntry | None:
+    if not isinstance(record, dict) or not isinstance(record.get("path"), str) or not record["path"]:
+        return None
+    finished = record.get("finished")
+    return ResumeEntry(
+        path=record["path"],
+        position=parse_float(record.get("position")),
+        duration=parse_float(record.get("duration")),
+        updated=parse_float(record.get("updated")),
+        finished=finished if isinstance(finished, bool) else None,
+    )
 
 
 def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any] | None = None) -> ResumeFile:
@@ -65,56 +68,36 @@ def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any]
         if isinstance(data, dict) and data.get("entries") == []:
             # Lua can serialize an empty table as an array.
             data = dict(data, entries={})
-        if snapshots is None:
-            return data
-        if data is None:
-            snapshots.pop(path, None)
-        elif isinstance(data, dict) and (
-            isinstance(data.get("entries"), dict) or isinstance(data.get("path"), str)
+        if data is not None and not (
+            isinstance(data, dict)
+            and (isinstance(data.get("entries"), dict) or isinstance(data.get("path"), str))
         ):
-            snapshots[path] = data
-        else:
-            return snapshots.get(path)
+            return previous
+        if snapshots is not None:
+            if data is None:
+                snapshots.pop(path, None)
+            else:
+                snapshots[path] = data
         return data
 
     raw = read(state_file)
-
     entries: list[ResumeEntry] = []
+    if raw is not None:
+        records = raw.get("entries")
+        for record in records.values() if isinstance(records, dict) else [raw]:
+            if item := _entry(record):
+                entries.append(item)
+
     legacy_used = False
-    has_state = isinstance(raw, dict) and (
-        isinstance(raw.get("entries"), dict) or isinstance(raw.get("path"), str)
-    )
-
-    def append_record(record: Any) -> None:
-        if isinstance(record, dict) and isinstance(record.get("path"), str) and record["path"]:
-            entries.append(
-                _make_entry(
-                    record["path"],
-                    record.get("position"),
-                    record.get("duration"),
-                    record.get("updated"),
-                    record.get("finished"),
-                )
-            )
-
-    if has_state:
-        if isinstance(raw.get("entries"), dict):
-            for record in raw["entries"].values():
-                append_record(record)
-        else:
-            append_record(raw)
-
-    if legacy_file and (not has_state or raw.get("legacy_migrated") is not True):
-        legacy = read(legacy_file)
-        if isinstance(legacy, dict) and isinstance(legacy.get("path"), str) and legacy["path"]:
-            legacy_key = normalize_key(legacy["path"])
-            if all(normalize_key(entry["path"]) != legacy_key for entry in entries):
-                append_record(legacy)
-                legacy_used = True
+    if legacy_file and (raw is None or raw.get("legacy_migrated") is not True):
+        legacy = _entry(read(legacy_file))
+        if legacy and normalize_key(legacy["path"]) not in {normalize_key(e["path"]) for e in entries}:
+            entries.append(legacy)
+            legacy_used = True
 
     return {
         "entries": entries,
-        "source": "watch_progress" if has_state else ("legacy" if legacy_used else "none"),
+        "source": "watch_progress" if raw is not None else ("legacy" if legacy_used else "none"),
         "legacy_used": legacy_used,
         "state_file": state_file,
         "legacy_file": legacy_file,
@@ -132,52 +115,31 @@ def _resolve_missing_path(
         return None
 
     parent = split_dir(path)
-    parent_name = file_basename(parent)
-    season_comp: str | None = None
-    show_comp = parent_name
-    if parent_name and is_season_dir_name(parent_name):
-        season_comp = parent_name
-        show_comp = file_basename(split_dir(parent))
-
-    candidates: list[str] = []
-    for root in roots:
-        if show_comp:
-            if season_comp:
-                candidates.append(os.path.join(root, show_comp, season_comp, base))
-            else:
-                candidates.append(os.path.join(root, show_comp, base))
-
+    folder = file_basename(parent)
+    in_season = is_season_dir_name(folder)
+    show = file_basename(split_dir(parent)) if in_season else folder
+    suffix = (show, folder, base) if in_season else (show, base)
     exact = {
-        candidate_entry["path"]
-        for candidate in candidates
-        if (candidate_entry := by_norm.get(normalize_key(candidate))) and not candidate_entry.get("missing")
+        item["path"]
+        for root in roots
+        if show
+        and (item := by_norm.get(normalize_key(os.path.join(root, *suffix))))
+        and not item.get("missing")
     }
     if len(exact) == 1:
         return next(iter(exact))
 
-    matches = by_basename.get(base.lower()) or []
-    if not matches:
-        return None
-    if len(matches) == 1:
-        return matches[0]["path"]
-
-    # Break filename ties with the season and show directories.
-    matching_show = [
-        item for item in matches if parse_episode_info(item["path"])["title"].lower() == show_comp.lower()
-    ]
-    if season_comp:
-        same_season = [
+    matches = by_basename.get(base.lower(), [])
+    if len(matches) > 1:
+        # Never use directory order to decide an ambiguous filename.
+        season = season_number(folder) if in_season else None
+        matches = [
             item
-            for item in matching_show
-            if parse_episode_info(item["path"])["season"] == season_number(season_comp)
+            for item in matches
+            if (info := parse_episode_info(item["path"]))["title"].lower() == show.lower()
+            and (not in_season or info["season"] == season)
         ]
-        if len(same_season) == 1:
-            return same_season[0]["path"]
-        return None
-    if len(matching_show) == 1:
-        return matching_show[0]["path"]
-    # Directory order cannot identify the correct file for an ambiguous match.
-    return None
+    return matches[0]["path"] if len(matches) == 1 else None
 
 
 def path_index(raw_shows: list[ScannedShow]) -> PathIndex:
@@ -216,29 +178,28 @@ def resolve_all_progress(
         actual = source_path if key in by_norm else (moved or {}).get(key)
         if actual is None:
             actual = _resolve_missing_path(source_path, roots, by_norm, by_basename)
-        if actual is None or normalize_key(actual) not in by_norm:
+        target_key = normalize_key(actual)
+        if actual is None or target_key not in by_norm:
             unresolved += 1
             continue
-        target = by_norm[normalize_key(actual)]
-        position = float(entry["position"])
-        duration = float(entry["duration"])
-        finished = resume_finished(position, duration, threshold, entry["finished"])
+        target = by_norm[target_key]
+        position, duration = entry["position"], entry["duration"]
         item: PlaybackProgress = {
             "path": target["path"],
             "original_path": source_path,
             "position": max(0.0, position),
             "duration": max(0.0, duration),
             "updated": float(entry["updated"]),
-            "finished": bool(finished),
-            "relocated": normalize_key(source_path) != normalize_key(target["path"]),
+            "finished": resume_finished(position, duration, threshold, entry["finished"]),
+            "relocated": key != target_key,
         }
-        existing = resolved_map.get(normalize_key(target["path"]))
+        existing = resolved_map.get(target_key)
         # Prefer an exact path over a relocated match at the same timestamp.
         if existing is None or (item["updated"], not item["relocated"]) > (
             existing["updated"],
             not existing["relocated"],
         ):
-            resolved_map[normalize_key(target["path"])] = item
+            resolved_map[target_key] = item
 
     summary: ProgressReport = {
         "source": progress["source"],

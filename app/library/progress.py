@@ -101,21 +101,14 @@ def select_active_episode(episodes: list[Episode]) -> Episode | None:
 
 def find_next_episode(episodes: list[Episode], active: Episode) -> Episode | None:
     index = episodes.index(active)
-    if _is_finished(active) or active.get("missing"):
-        # Bulk marks can leave holes before or after the last finished item.
-        for offset in range(1, len(episodes)):
-            candidate = episodes[(index + offset) % len(episodes)]
-            if not candidate.get("missing") and not _is_finished(candidate):
-                return candidate
-        return None
-    return next(
-        (
-            episodes[offset]
-            for offset in range(index + 1, len(episodes))
-            if not episodes[offset].get("missing")
-        ),
-        None,
-    )
+    wrap = _is_finished(active) or active.get("missing")
+    # Bulk marks can leave holes before or after the last finished item.
+    stop = index + len(episodes) if wrap else len(episodes)
+    for offset in range(index + 1, stop):
+        candidate = episodes[offset % len(episodes)]
+        if not candidate.get("missing") and (not wrap or not _is_finished(candidate)):
+            return candidate
+    return None
 
 
 def calculate_resume_target(active: Episode, following: Episode | None, threshold: float) -> ResumeTarget:
