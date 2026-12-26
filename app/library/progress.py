@@ -5,7 +5,7 @@ from typing import Any, NamedTuple
 
 from config import parse_float
 
-from .models import Episode, PlaybackProgress, ScannedShow
+from .models import Episode, LibraryShow, PlaybackProgress, ProgressSummary, ScannedShow
 from .scanner import normalize_key
 
 
@@ -115,7 +115,7 @@ def _resume_target(active: Episode, following: Episode | None, threshold: float)
 
 def _summary(
     episodes: list[Episode], active: Episode, threshold: float, watched_count: int
-) -> dict[str, Any]:
+) -> ProgressSummary:
     active_progress = active["progress"]
     assert active_progress is not None
     next_ep = _next_episode(episodes, active)
@@ -151,7 +151,7 @@ def apply_progress(
     threshold: float,
     spoilers: bool,
     play_counts: dict[str, int],
-) -> dict[str, Any]:
+) -> LibraryShow:
     episodes = _episodes(raw, progress, threshold, spoilers, play_counts)
     seasons = {season["season"]: season.copy() for season in raw["seasons"]}
     with_progress = [episode for episode in episodes if episode.get("progress")]

@@ -5,10 +5,12 @@ from functools import lru_cache
 from typing import Any
 
 from i18n import tr
+from library.models import Episode
 from views.formatting import (
     fmt_time,
     local_file_url,
 )
+from views.models import EpisodeView, RatingFields
 
 
 def _episode_title(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
@@ -32,7 +34,7 @@ def _episode_still_url(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
     return local_file_url(path) if path is not None else ""
 
 
-def _episode_rating_fields(tmdb: Any, show: Any, season: Any, episode: Any) -> dict[str, Any]:
+def _episode_rating_fields(tmdb: Any, show: Any, season: Any, episode: Any) -> RatingFields:
     """Project the cached rating without network access."""
     info = None
     if tmdb is not None and isinstance(show, dict) and show:
@@ -57,7 +59,7 @@ def _episode_rating_fields(tmdb: Any, show: Any, season: Any, episode: Any) -> d
     }
 
 
-def build_episode_view(episode: dict[str, Any], index: int) -> dict[str, Any]:
+def build_episode_view(episode: Episode, index: int) -> EpisodeView:
     progress = episode.get("progress")
     number = int(episode.get("episode") or 0) or (index + 1)
     finished = bool(progress and progress.get("finished"))

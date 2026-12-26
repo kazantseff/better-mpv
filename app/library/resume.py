@@ -8,7 +8,7 @@ from typing import Any
 
 from config import parse_float
 
-from .models import ScannedShow
+from .models import ProgressReport, ScannedShow
 from .progress import end_threshold, reached_end
 from .scanner import (
     file_basename,
@@ -228,7 +228,7 @@ def resolve_all_progress(
     index: tuple[dict, dict] | None = None,
     snapshots: dict[str, Any] | None = None,
     moved=None,
-) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], ProgressReport]:
     progress = load_progress_entries(settings, snapshots=snapshots)
     threshold = end_threshold(settings)
     by_norm, by_basename = index or path_index(raw_shows)
@@ -266,7 +266,7 @@ def resolve_all_progress(
         ):
             resolved_map[normalize_key(target["path"])] = item
 
-    summary = {
+    summary: ProgressReport = {
         "source": progress["source"],
         "legacy_used": progress["legacy_used"],
         "unresolved": unresolved,

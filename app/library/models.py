@@ -45,3 +45,80 @@ class ScannedShow(TypedDict):
     episodes: list[Episode]
     added: NotRequired[float]
     missing: NotRequired[bool]
+
+
+class ProgressSummary(TypedDict):
+    active_path: str
+    active_missing: bool
+    active_episode_id: str
+    active_label: str
+    active_season: int
+    position: float
+    duration: float
+    percent: float
+    finished: bool
+    updated: float
+    next_path: str | None
+    next_label: str | None
+    resume_path: str
+    resume_position: float
+    resume_kind: str
+    remaining: float
+    finished_count: int
+
+
+class LibraryShow(TypedDict):
+    id: str
+    folder: str
+    kind: str
+    added: float
+    updated: float
+    show_dir: NotRequired[str]
+    root: NotRequired[str]
+    seasons: list[Season]
+    episodes: list[Episode]
+    episode_count: int
+    available_count: int
+    play_count: int
+    watched_count: NotRequired[int]
+    started_count: NotRequired[int]
+    is_watched: NotRequired[bool]
+    fileless: NotRequired[bool]
+    missing: NotRequired[bool]
+    personal_rating: NotRequired[int]
+    tmdb_ref: NotRequired[str]
+    can_continue: bool
+    has_progress: bool
+    progress: ProgressSummary | None
+
+
+class LibraryRoot(TypedDict):
+    path: str
+    kind: str
+    exists: bool
+    show_count: int
+    episode_count: int
+
+
+class ScanResult(TypedDict):
+    shows: list[ScannedShow]
+    roots: list[LibraryRoot]
+    episode_count: int
+
+
+class ProgressReport(TypedDict):
+    source: str
+    legacy_used: bool
+    unresolved: int
+    state_file: str
+    relocated_count: int
+
+
+class CatalogSnapshot(TypedDict):
+    shows: list[LibraryShow]
+    roots: list[LibraryRoot]
+    episode_count: int
+    show_count: int
+    progress: ProgressReport
+    scanned_at: int
+    catalog_revision: int

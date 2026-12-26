@@ -7,7 +7,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from .models import ScannedShow
+from .models import CatalogSnapshot, LibraryShow, ScannedShow, ScanResult
 from .progress import apply_progress, end_threshold
 from .progress import resume_position as episode_resume_position
 from .resume import path_index, resolve_all_progress
@@ -37,14 +37,14 @@ class MediaLibrary:
         self._lock = threading.RLock()
         self._snapshots: dict[str, Any] = {}
         self._catalog_revision = 0
-        self._indexed_shows = None
+        self._indexed_shows: list[ScannedShow] | None = None
         self._catalog: list[ScannedShow] = []
-        self._entries: dict[str, dict[str, Any]] = {}
+        self._entries: dict[str, LibraryShow] = {}
         self._index: tuple[dict, dict] = ({}, {})
-        self._per_show: dict[str, tuple[dict, float, dict, dict]] = {}
-        self._raw: dict[str, Any] | None = None
+        self._per_show: dict[str, tuple[dict, float, dict, LibraryShow]] = {}
+        self._raw: ScanResult | None = None
         self._raw_time = 0.0
-        self._last_built: dict[str, Any] | None = None
+        self._last_built: CatalogSnapshot | None = None
 
     def invalidate(self) -> None:
         with self._lock:
@@ -61,7 +61,7 @@ class MediaLibrary:
         with self._lock:
             self._raw_time = 0
 
-    def _raw_scan(self, force: bool = False) -> dict[str, Any]:
+    def _raw_scan(self, force: bool = False) -> ScanResult:
         now = time.time()
         with self._lock:
             flags = self.settings.get("features", {})
@@ -93,7 +93,7 @@ class MediaLibrary:
             self._raw_time = time.time()
             return self._raw
 
-    def build(self, force_scan: bool = False) -> dict[str, Any]:
+    def build(self, force_scan: bool = False) -> CatalogSnapshot:
         with self._lock:
             return self._build_snapshot(force_scan)
 
@@ -147,7 +147,7 @@ class MediaLibrary:
         current = {}
         for saved in entries:
             key = saved.id
-            entry = dict(
+            entry = LibraryShow(
                 id=key,
                 kind=saved.kind,
                 folder=saved.title,
@@ -172,7 +172,7 @@ class MediaLibrary:
         self._entries = current
         return current.values()
 
-    def _build_snapshot(self, force_scan: bool) -> dict[str, Any]:
+    def _build_snapshot(self, force_scan: bool) -> CatalogSnapshot:
         # Treat snapshots as read-only. A new scan invalidates
         # references to old episodes and their indexes.
         raw = self._raw_scan(force=force_scan)
@@ -223,12 +223,14 @@ class MediaLibrary:
             if show.get("personal_rating", 0) != ratings.get(key, 0) or show.get(
                 "tmdb_ref", ""
             ) != matches.get(key, ""):
-                show = dict(show, personal_rating=ratings.get(key, 0), tmdb_ref=matches.get(key, ""))
+                show = show.copy()
+                show["personal_rating"] = ratings.get(key, 0)
+                show["tmdb_ref"] = matches.get(key, "")
             self._per_show[key] = (group, threshold, counts, show)
             shows.append(show)
         shows.extend(self._fileless_entries(entries, ratings))
         shows.sort(key=lambda s: (-s["updated"], s["folder"].lower(), s["id"]))
-        result = {
+        result: CatalogSnapshot = {
             "shows": shows,
             "roots": raw["roots"],
             "episode_count": raw["episode_count"],
@@ -240,17 +242,17 @@ class MediaLibrary:
         self._last_built = result
         return result
 
-    def continue_items(self, force_scan: bool = False) -> list[dict[str, Any]]:
+    def continue_items(self, force_scan: bool = False) -> list[LibraryShow]:
         built = self.build(force_scan=force_scan)
         return [show for show in built["shows"] if show.get("has_progress") and not show.get("missing")]
 
-    def find_show(self, show_id: str, force_scan: bool = False) -> dict[str, Any] | None:
+    def find_show(self, show_id: str, force_scan: bool = False) -> LibraryShow | None:
         for show in self.build(force_scan=force_scan)["shows"]:
             if show["id"] == show_id:
                 return show
         return None
 
-    def find_raw_show(self, show_id: str) -> dict[str, Any] | None:
+    def find_raw_show(self, show_id: str) -> ScannedShow | None:
         for show in self._raw_scan()["shows"]:
             if show["id"] == show_id:
                 return show

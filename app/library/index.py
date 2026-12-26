@@ -1,14 +1,14 @@
 """One immutable publication of catalog identities and playback links."""
 
 from dataclasses import dataclass, field
-from typing import Any, TypedDict
+from typing import TypedDict
 
-from .models import Episode
+from .models import CatalogSnapshot, Episode, LibraryShow
 from .scanner import normalize_key
 
 
 class PlaybackLink(TypedDict):
-    show: dict[str, Any]
+    show: LibraryShow
     episode: Episode
     next: Episode | None
 
@@ -16,11 +16,11 @@ class PlaybackLink(TypedDict):
 @dataclass(frozen=True)
 class CatalogIndex:
     revision: int | None = None
-    shows: dict[str, dict[str, Any]] = field(default_factory=dict)
+    shows: dict[str, LibraryShow] = field(default_factory=dict)
     playable: dict[str, PlaybackLink] = field(default_factory=dict)
     retained: dict[str, tuple[str, str]] = field(default_factory=dict)
 
-    def update(self, catalog: dict[str, Any]) -> "CatalogIndex":
+    def update(self, catalog: CatalogSnapshot) -> "CatalogIndex":
         revision = catalog["catalog_revision"]
         shows = catalog["shows"]
         # Fileless entries can survive a scan unchanged. Only patch progress
@@ -44,7 +44,7 @@ class CatalogIndex:
         return CatalogIndex(revision, {show["id"]: show for show in shows}, _playable(shows), retained)
 
 
-def _playable(shows: list[dict[str, Any]]) -> dict[str, PlaybackLink]:
+def _playable(shows: list[LibraryShow]) -> dict[str, PlaybackLink]:
     index: dict[str, PlaybackLink] = {}
     for show in shows:
         if show.get("missing"):

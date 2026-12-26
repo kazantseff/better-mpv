@@ -10,6 +10,8 @@ from typing import Any
 from config import parse_int
 from i18n import tr
 
+from .models import Episode, LibraryRoot, ScannedShow, ScanResult
+
 VIDEO_EXTS = {
     "mkv",
     "mp4",
@@ -264,8 +266,8 @@ def _movie(path, root, info, previous):
 
 
 def scan_show(
-    show_dir: str, previous: list[dict[str, Any]] | None = None, *, sizes=True, dates=True, root_keys=()
-) -> list[dict[str, Any]]:
+    show_dir: str, previous: list[Episode] | None = None, *, sizes=True, dates=True, root_keys=()
+) -> list[Episode]:
     show_dir = norm_path(show_dir)
     direct: list[str] = []
     info_by_path = {}
@@ -326,7 +328,7 @@ def _episode_order(episode):
 
 
 def _episodes_from_paths(paths, info_by_path):
-    episodes: list[dict[str, Any]] = []
+    episodes: list[Episode] = []
     seen_paths: set[str] = set()
     for path in paths:
         key = normalize_key(path)
@@ -390,23 +392,23 @@ def _series(show_dir, root, kind, episodes):
 
 def scan_library(
     roots: list[str],
-    previous: dict[str, Any] | None = None,
+    previous: ScanResult | None = None,
     kinds: dict[str, str] | None = None,
     *,
     sizes=True,
     dates=True,
     excluded=(),
-) -> dict[str, Any]:
+) -> ScanResult:
     root_keys = {normalize_key(norm_path(r)) for r in (*roots, *excluded)}
-    old = {show["show_dir"]: show for show in (previous or {}).get("shows", [])}
-    shows: list[dict[str, Any]] = []
-    roots_info: list[dict[str, Any]] = []
+    old = {show["show_dir"]: show for show in (previous["shows"] if previous else [])}
+    shows: list[ScannedShow] = []
+    roots_info: list[LibraryRoot] = []
     seen_show_dirs: set[str] = set()
 
     for root in roots:
         root = norm_path(root)
         kind = library_kind(root, kinds or {})
-        info: dict[str, Any] = {
+        info: LibraryRoot = {
             "path": root,
             "exists": os.path.isdir(root),
             "kind": kind,

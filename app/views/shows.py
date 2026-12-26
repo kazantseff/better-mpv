@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from i18n import tr
+from library.models import LibraryShow
 from views.episodes import (
     _episode_rating_fields,
     _episode_still_url,
@@ -15,11 +16,12 @@ from views.formatting import (
     local_file_url,
     plural,
 )
+from views.models import EpisodeView, ProgressView, SeasonView, ShowActions, ShowView
 from views.progress import build_progress_model
 
 
-def _build_seasons(show: dict[str, Any], tmdb: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    by_season: dict[int, list[dict[str, Any]]] = {}
+def _build_seasons(show: LibraryShow, tmdb: Any) -> tuple[list[SeasonView], EpisodeView | None]:
+    by_season: dict[int, list[EpisodeView]] = {}
     first_playable = None
     is_movie = show.get("kind") == "movie"
     for index, episode in enumerate(show.get("episodes") or []):
@@ -31,7 +33,7 @@ def _build_seasons(show: dict[str, Any], tmdb: Any) -> tuple[list[dict[str, Any]
         by_season.setdefault(view["season"], []).append(view)
         if first_playable is None and not view["missing"]:
             first_playable = view
-    seasons: list[dict[str, Any]] = []
+    seasons: list[SeasonView] = []
     for season_info in show.get("seasons") or []:
         season_number = int(season_info.get("season") or 0)
         episodes = by_season.get(season_number, [])
@@ -50,8 +52,8 @@ def _build_seasons(show: dict[str, Any], tmdb: Any) -> tuple[list[dict[str, Any]
 
 
 def _show_actions(
-    show: dict[str, Any], progress: dict[str, Any] | None, first_playable: dict[str, Any] | None
-) -> dict[str, str]:
+    show: LibraryShow, progress: ProgressView | None, first_playable: EpisodeView | None
+) -> ShowActions:
     if progress:
         primary_label = progress["primaryLabel"]
         primary_path = progress["primaryPath"]
@@ -70,13 +72,15 @@ def _show_actions(
         if progress:
             primary_label = tr("Смотреть сначала") if progress["finished"] else tr("Продолжить")
             progress.update(
-                primaryLabel=primary_label,
-                restartLabel="" if progress["finished"] else tr("Сначала"),
-                cardStatus=tr("Просмотрено")
-                if progress["finished"]
-                else tr("{}% фильма").format(progress["percentInt"]),
-                caption=tr("Просмотрено") if progress["finished"] else progress["caption"],
-                statusLine=tr("Просмотрено") if progress["finished"] else progress["statusLine"],
+                {
+                    "primaryLabel": primary_label,
+                    "restartLabel": "" if progress["finished"] else tr("Сначала"),
+                    "cardStatus": tr("Просмотрено")
+                    if progress["finished"]
+                    else tr("{}% фильма").format(progress["percentInt"]),
+                    "caption": tr("Просмотрено") if progress["finished"] else progress["caption"],
+                    "statusLine": tr("Просмотрено") if progress["finished"] else progress["statusLine"],
+                }
             )
         restart_label = progress["restartLabel"] if progress else ""
     missing = show.get("missing", False)
@@ -86,7 +90,7 @@ def _show_actions(
     if missing:
         primary_path = restart_path = restart_label = ""
         if progress:
-            progress.update(primaryPath="", restartPath="", restartLabel="", showNext=False)
+            progress.update({"primaryPath": "", "restartPath": "", "restartLabel": "", "showNext": False})
     return {
         "primaryLabel": primary_label,
         "primaryPath": primary_path,
@@ -95,7 +99,7 @@ def _show_actions(
     }
 
 
-def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
+def build_show_view(show: LibraryShow, tmdb: Any) -> ShowView:
     title = show.get("folder") or ""
     entry = tmdb.cached(show) if tmdb is not None else None
     meta = entry or {}
