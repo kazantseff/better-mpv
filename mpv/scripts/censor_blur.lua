@@ -197,7 +197,7 @@ end
 local function vf_command(operation, value)
     local _, err = mp.command_native({ "vf", operation, value })
     if err then
-        mp.msg.error("Failed to change vf: " .. tostring(err))
+        mp.msg.error("Failed to change vf")
         return false
     end
     return true

@@ -61,7 +61,7 @@ local function ensure_ipc()
     end
     local ok_set, err = pcall(mp.set_property, "options/input-ipc-server", "\\\\.\\pipe\\better-mpv-gui")
     if not ok_set then
-        mp.msg.warn("open_gui: cannot enable mpv IPC for control center: " .. tostring(err))
+        mp.msg.warn("open_gui: cannot enable mpv IPC for control center")
     end
 end
 
@@ -89,7 +89,7 @@ local function launch_gui()
     local script = expand_path(trim(options.main_script) ~= "" and trim(options.main_script) or "~~/gui/main.py")
     local info = utils.file_info(script)
     if type(info) ~= "table" or not info.is_file then
-        mp.msg.error("open_gui: main.py not found: " .. tostring(script))
+        mp.msg.error("open_gui: main.py not found")
         mp.osd_message(tr("Центр управления не установлен: нет gui/main.py", "BetterMPV is not installed. main.py is missing."), 3)
         return
     end
@@ -110,13 +110,12 @@ local function launch_gui()
         detach = true,
     })
     if not result then
-        mp.msg.error("open_gui: failed to start control center: " .. tostring(err))
+        mp.msg.error("open_gui: failed to start control center")
         mp.osd_message(tr("Центр управления: не удалось запустить", "Couldn’t start BetterMPV"), 2.5)
         return
     end
     if type(result) == "table" and result.status and result.status ~= 0 then
-        local detail = trim(result.stderr or "")
-        mp.msg.error("open_gui: launcher exited with status " .. tostring(result.status) .. ": " .. detail)
+        mp.msg.error("open_gui: launcher exited with status " .. tostring(result.status))
         mp.osd_message(tr("Центр управления: ошибка запуска (проверьте open_gui.conf)", "Couldn’t start BetterMPV. Check open_gui.conf."), 3)
     end
 end

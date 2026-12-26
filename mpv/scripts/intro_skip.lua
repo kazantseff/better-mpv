@@ -405,26 +405,25 @@ local function on_helper_done(generation, path, success, result, error)
     end
 
     if not success then
-        mp.msg.verbose("intro_skip: helper failed: " .. tostring(error))
+        mp.msg.verbose("intro_skip: helper failed")
         return
     end
 
     local status = type(result) == "table" and tonumber(result.status) or nil
     local stdout = type(result) == "table" and tostring(result.stdout or "") or ""
-    local stderr = type(result) == "table" and tostring(result.stderr or "") or ""
 
     if status ~= 0 then
-        mp.msg.verbose("intro_skip: helper exit status " .. tostring(status) .. ": " .. stderr:sub(1, 200))
+        mp.msg.verbose("intro_skip: helper exit status " .. tostring(status))
         return
     end
 
     local data = utils.parse_json(stdout)
     if type(data) ~= "table" then
-        mp.msg.verbose("intro_skip: invalid helper JSON: " .. stdout:sub(1, 200))
+        mp.msg.verbose("intro_skip: invalid helper JSON")
         return
     end
     if data.ok ~= true then
-        mp.msg.verbose("intro_skip: " .. tostring(data.error) .. " (" .. tostring(data.detail or "") .. ")")
+        mp.msg.verbose("intro_skip: provider request failed")
         return
     end
     if type(data.intervals) ~= "table" or #data.intervals == 0 then
@@ -446,8 +445,7 @@ local function on_helper_done(generation, path, success, result, error)
     end)
 
     session.intervals = intervals
-    mp.msg.verbose(string.format("intro_skip: %d intervals (%s, %s) for %s",
-        #intervals, tostring(data.source or "?"), tostring(data.status or "?"), file_basename(path)))
+    mp.msg.verbose(string.format("intro_skip: %d intervals", #intervals))
 end
 
 local function fetch_intervals(generation, path, info)
@@ -484,7 +482,7 @@ local function fetch_intervals(generation, path, info)
         on_helper_done(generation, path, success, result, error)
     end)
     if not started then
-        mp.msg.verbose("intro_skip: cannot start helper: " .. tostring(start_err))
+        mp.msg.verbose("intro_skip: cannot start helper")
     end
 end
 

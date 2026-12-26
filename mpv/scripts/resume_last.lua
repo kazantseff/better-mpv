@@ -721,7 +721,7 @@ local function load_episode(path, position, duration, notice)
     local _, err = mp.command_native({ "loadfile", path, "replace" })
     if err then
         pending_resume = nil
-        mp.msg.error("Failed to open video: " .. tostring(err))
+        mp.msg.error("Failed to open video")
         return false
     end
     return true
@@ -1109,7 +1109,7 @@ menu_actions = {
         local _, err = mp.command_native({ "loadfile", target, "replace" })
         if err then
             pending_resume = nil
-            mp.msg.error("Failed to open video: " .. tostring(err))
+            mp.msg.error("Failed to open video")
         end
     end,
 
@@ -1132,7 +1132,7 @@ menu_actions = {
         local _, err = mp.command_native({ "loadfile", next_path, "replace" })
         if err then
             pending_resume = nil
-            mp.msg.error("Failed to open video: " .. tostring(err))
+            mp.msg.error("Failed to open video")
         end
     end,
 
@@ -1217,7 +1217,7 @@ local function queue_next_if_needed()
     -- without exiting between files.
     local _, err = mp.command_native({ "loadfile", next_path, "append" })
     if err then
-        mp.msg.error("Failed to queue next episode: " .. tostring(err))
+        mp.msg.error("Failed to queue next episode")
         return
     end
     queued_next_path = next_path
@@ -1341,7 +1341,7 @@ local function try_autoload()
     local _, err = mp.command_native({ "loadfile", candidate.path, "replace" })
     if err then
         pending_resume = nil
-        mp.msg.error("Failed to open previous video: " .. tostring(err))
+        mp.msg.error("Failed to open previous video")
     end
 end
 

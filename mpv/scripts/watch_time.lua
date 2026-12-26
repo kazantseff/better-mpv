@@ -55,7 +55,7 @@ local parent_dir = LEDGER:match("^(.*)[/\\][^/\\]+$")
 if parent_dir and parent_dir ~= "" and utils.mkdir then
     local ok, err = pcall(utils.mkdir, parent_dir)
     if not ok then
-        mp.msg.warn("watch_time: cannot create ledger directory: " .. tostring(err))
+        mp.msg.warn("watch_time: cannot create ledger directory")
     end
 end
 
