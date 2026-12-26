@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 from collections import deque
 from dataclasses import dataclass
@@ -10,17 +9,14 @@ from typing import Any
 
 from PySide6.QtCore import SignalInstance
 
-from desktop.events import WindowEvents
-from desktop.state import Lifetime, PlaybackSession, ScanState
+from desktop.state import PlaybackSession, ScanState, WindowContext
 from i18n import tr
 from player import FILE_ACTIONS, PlayerError, PlayerManager
 
 
 @dataclass(eq=False, kw_only=True)
 class CommandDispatcher:
-    events: WindowEvents
-    lifetime: Lifetime
-    logger: logging.Logger
+    window: WindowContext
     player_manager: PlayerManager
     request_sync: SignalInstance
     scan_state: ScanState
@@ -48,7 +44,7 @@ class CommandDispatcher:
         self.run_next_command()
 
     def run_next_command(self) -> None:
-        if self.active or self.lifetime.closing or not self.pending:
+        if self.active or self.window.lifetime.closing or not self.pending:
             return
         self.active = True
         threading.Thread(
@@ -62,29 +58,29 @@ class CommandDispatcher:
         return (self.session.raw.get("path") or "") if action in FILE_ACTIONS else None
 
     def command_worker(self, action: str, params: dict[str, Any], expected_path: str | None) -> None:
-        if self.lifetime.closing:
+        if self.window.lifetime.closing:
             return
         if self.session.busy:
-            self.events.command_finished.emit(action, "")
+            self.window.events.command_finished.emit(action, "")
             return
         error = ""
         try:
             self.player_manager.command(action, params, expected_path=expected_path)
         except Exception as exc:
-            self.logger.exception("player command failed: %s", action)
+            self.window.logger.exception("player command failed: %s", action)
             error = str(exc) or tr("Команда не выполнена")
-        if not self.lifetime.closing:
-            self.events.command_finished.emit(action, error)
+        if not self.window.lifetime.closing:
+            self.window.events.command_finished.emit(action, error)
 
     def on_command_finished(self, action: str, error: str) -> None:
         self.active = False
-        if self.lifetime.closing or self.session.busy:
+        if self.window.lifetime.closing or self.session.busy:
             return
         if error:
-            self.events.toast.emit(error, "error")
+            self.window.events.toast.emit(error, "error")
         self.request_sync.emit()
         if error and action in ("seek", "volume"):
-            self.events.sliders_reset.emit()
+            self.window.events.sliders_reset.emit()
         if not error and action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):
             self.scan_state.schedule(500 if action == "next_episode" else 900)
         self.run_next_command()
@@ -93,17 +89,17 @@ class CommandDispatcher:
         if self.session.busy:
             return
         if self.async_commands:
-            if not self.lifetime.closing:
+            if not self.window.lifetime.closing:
                 self.enqueue_command(action, params or {})
             return
         try:
             self.player_manager.command(action, params or {}, expected_path=self.command_path(action))
         except PlayerError as exc:
-            self.events.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
+            self.window.events.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
             return
         except Exception as exc:  # noqa: BLE001
-            self.logger.exception("player command failed: %s", action)
-            self.events.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
+            self.window.logger.exception("player command failed: %s", action)
+            self.window.events.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
             return
         self.request_sync.emit()
         if action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):

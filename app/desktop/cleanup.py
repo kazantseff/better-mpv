@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import sqlite3
 import threading
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.events import WindowEvents
-from desktop.state import Lifetime, ScanState
+from desktop.state import ScanState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
 from library.scans import ScanController
@@ -19,9 +17,7 @@ from tmdb import MetadataService
 
 @dataclass(eq=False, kw_only=True)
 class CacheController:
-    events: WindowEvents
-    lifetime: Lifetime
-    logger: logging.Logger
+    window: WindowContext
     scan_state: ScanState
     scans: ScanController
     settings: dict[str, Any]
@@ -38,7 +34,7 @@ class CacheController:
         if target not in ("intro_skip", "posters", "all"):
             return
         self.cache_busy = target
-        self.events.busy_changed.emit()
+        self.window.events.busy_changed.emit()
         if self.scan_state.asynchronous:
             threading.Thread(
                 target=self.clear_worker, args=(target,), name="native-cache", daemon=True
@@ -52,10 +48,10 @@ class CacheController:
         try:
             removed = self.remove_cache_files(target)
         except (OSError, ValueError, sqlite3.Error):
-            self.logger.exception("cache cleanup failed")
+            self.window.logger.exception("cache cleanup failed")
             error = tr("Не удалось очистить кэш. Проверьте права доступа и занятость файлов.")
-        if not self.lifetime.closing:
-            self.events.cache_finished.emit(target, error, removed)
+        if not self.window.lifetime.closing:
+            self.window.events.cache_finished.emit(target, error, removed)
 
     def remove_cache_files(self, target: str) -> list[str]:
         cleared: list[str] = []
@@ -67,16 +63,16 @@ class CacheController:
         return cleared
 
     def finish_cache_clear(self, target: str, error: str, cleared: list[str]) -> None:
-        if self.lifetime.closing:
+        if self.window.lifetime.closing:
             return
         if error:
             # Reload actual state even after a partial cleanup.
             self.refresh_after_cache_clear(target)
-            self.events.toast.emit(error, "error")
+            self.window.events.toast.emit(error, "error")
             return
         if target in ("posters", "all"):
             cleared.append("posters")
-        self.logger.info("cache cleared: %s", ",".join(cleared))
+        self.window.logger.info("cache cleared: %s", ",".join(cleared))
         self.refresh_after_cache_clear(target)
         self.cache_success(target)
 
@@ -87,12 +83,12 @@ class CacheController:
             self.scans.refresh_views()
         self.status_page.refresh()
         self.cache_busy = ""
-        self.events.busy_changed.emit()
+        self.window.events.busy_changed.emit()
 
     def cache_success(self, target: str) -> None:
         if target == "intro_skip":
-            self.events.toast.emit(tr("Кэш Intro Skip очищен"), "success")
+            self.window.events.toast.emit(tr("Кэш Intro Skip очищен"), "success")
         elif target == "posters":
-            self.events.toast.emit(tr("Кэш постеров и метаданных очищен"), "success")
+            self.window.events.toast.emit(tr("Кэш постеров и метаданных очищен"), "success")
         else:
-            self.events.toast.emit(tr("Кэши очищены"), "success")
+            self.window.events.toast.emit(tr("Кэши очищены"), "success")

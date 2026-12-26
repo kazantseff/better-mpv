@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 from pathlib import Path
 
 from PySide6.QtCore import QObject
@@ -16,7 +17,15 @@ from desktop.lifecycle import ApplicationLoop, PlaybackObserver
 from desktop.navigation import NavigationController
 from desktop.options import SettingsController
 from desktop.pages import Headings, Navigator
-from desktop.state import CatalogState, Lifetime, NavigationState, PlaybackSession, ScanState
+from desktop.state import (
+    CatalogState,
+    Lifetime,
+    NavigationState,
+    PlaybackSession,
+    ScanState,
+    ViewState,
+    WindowContext,
+)
 from desktop.status import StatusController
 from diagnostics import setup_logger
 from history.controller import HistoryController
@@ -37,7 +46,7 @@ from playback.dispatch import CommandDispatcher
 from playback.presentation import PlayerPresenter
 from playback.titles import MediaTitles
 from playback.tracks import PlaybackStyles, TrackPreferences
-from player import PlayerManager, default_state
+from player import PlayerError, PlayerManager, default_state
 from recommendations import Recommendations
 from releases import ReleaseCalendar
 from tmdb import MetadataService
@@ -70,24 +79,20 @@ class Desktop:
         self.lifetime = Lifetime()
         self.scan_state = ScanState(self.lifetime)
         self.catalog = CatalogState(self.settings, LibraryRows(parent))
-        self.preferences = Preferences(
-            catalog=self.catalog, events=events, journal=self.journal, settings=self.settings
-        )
+        self.preferences = Preferences(self.catalog, events, self.journal, self.settings)
         self.location = NavigationState(
             "continue" if self.preferences.features["continuePage"] else "library"
         )
         self.tmdb = MetadataService(self.settings)
+        self.window = WindowContext(events, self.logger, self.lifetime)
         self.calendar = ReleaseCalendar(
+            window=self.window,
             parent=parent,
             location=self.location,
             catalog=self.catalog,
             tmdb=self.tmdb,
             preferences=self.preferences,
-            events=events,
-            logger=self.logger,
-            lifetime=self.lifetime,
         )
-        self.events = events
         self.recommendations = self.create_recommendations(parent)
         self.player_manager = PlayerManager(
             self.settings,
@@ -103,21 +108,16 @@ class Desktop:
 
         initial = default_state()
         self.session = PlaybackSession(initial, vm.build_player_view(initial, {}, self.tmdb))
+        self.state = ViewState(self.catalog, self.location, self.scan_state, self.session)
         self.trigger = RefreshTrigger(parent)
         self._connect_controllers(events)
         self._library_actions(events)
-        self._playback_actions(events)
+        self._playback_actions()
         self.trigger.requested.connect(self.now_playing.sync)
 
     def _connect_controllers(self, events: WindowEvents) -> None:
-        self.headings = Headings(
-            catalog=self.catalog,
-            events=events,
-            location=self.location,
-            scan_state=self.scan_state,
-            session=self.session,
-        )
-        self.pages = Navigator(events=events, location=self.location)
+        self.headings = Headings(self.state, events)
+        self.pages = Navigator(events, self.location)
         self.grid = LibraryGrid(
             catalog=self.catalog,
             events=events,
@@ -125,13 +125,11 @@ class Desktop:
             location=self.location,
             preferences=self.preferences,
         )
-        self.cards = CardPresenter(catalog=self.catalog, location=self.location, preferences=self.preferences)
+        self.cards = CardPresenter(self.catalog, self.location, self.preferences)
         self.lookups = MetadataRequests(
+            window=self.window,
             catalog=self.catalog,
-            events=events,
-            lifetime=self.lifetime,
             location=self.location,
-            logger=self.logger,
             preferences=self.preferences,
             session=self.session,
             tmdb=self.tmdb,
@@ -148,19 +146,15 @@ class Desktop:
             tmdb=self.tmdb,
         )
         self.status_page = StatusController(
+            window=self.window,
             catalog=self.catalog,
-            events=events,
-            lifetime=self.lifetime,
-            logger=self.logger,
             player_manager=self.player_manager,
             scan_state=self.scan_state,
             settings=self.settings,
             tmdb=self.tmdb,
         )
         self.commands = CommandDispatcher(
-            events=events,
-            lifetime=self.lifetime,
-            logger=self.logger,
+            window=self.window,
             player_manager=self.player_manager,
             request_sync=self.trigger.requested,
             scan_state=self.scan_state,
@@ -176,26 +170,17 @@ class Desktop:
         self.controls = PlaybackControls(
             commands=self.commands, scan_state=self.scan_state, session=self.session, tracks=self.tracks
         )
-        self.titles = MediaTitles(
-            lifetime=self.lifetime,
-            logger=self.logger,
-            player_manager=self.player_manager,
-            session=self.session,
-        )
+        self.titles = MediaTitles(self.window, self.player_manager, self.session)
         self.now_playing = PlayerPresenter(
+            window=self.window,
+            state=self.state,
             cards=self.cards,
-            catalog=self.catalog,
             commands=self.commands,
             controls=self.controls,
-            events=events,
             headings=self.headings,
-            location=self.location,
-            logger=self.logger,
             lookups=self.lookups,
             player_manager=self.player_manager,
             preferences=self.preferences,
-            scan_state=self.scan_state,
-            session=self.session,
             status_page=self.status_page,
             titles=self.titles,
             tmdb=self.tmdb,
@@ -203,68 +188,54 @@ class Desktop:
 
     def _library_actions(self, events: WindowEvents) -> None:
         self.scans = ScanController(
-            catalog=self.catalog,
-            events=events,
+            window=self.window,
+            state=self.state,
             headings=self.headings,
             library=self.library,
-            lifetime=self.lifetime,
-            location=self.location,
-            logger=self.logger,
             lookups=self.lookups,
             now_playing=self.now_playing,
             preferences=self.preferences,
-            scan_state=self.scan_state,
-            session=self.session,
             settings=self.settings,
             status_page=self.status_page,
             tmdb=self.tmdb,
             views=self.views,
         )
         self.history_actions = HistoryController(
+            window=self.window,
             cards=self.cards,
             catalog=self.catalog,
-            events=events,
             journal=self.journal,
-            lifetime=self.lifetime,
-            logger=self.logger,
             preferences=self.preferences,
             scan_state=self.scan_state,
             scans=self.scans,
         )
         self.entries = EntryEditor(
+            window=self.window,
             catalog=self.catalog,
-            events=events,
             repository=self.journal.repository,
-            logger=self.logger,
             lookups=self.lookups,
             preferences=self.preferences,
             backlog=self.recommendations.backlog_store,
             scans=self.scans,
             tmdb=self.tmdb,
         )
-        self.folders = FolderController(
-            catalog=self.catalog, scan_state=self.scan_state, scans=self.scans, settings=self.settings
-        )
+        self.folders = FolderController(self.catalog, self.scan_state, self.scans, self.settings)
         self.storage_actions = StorageActions(
-            catalog=self.catalog,
+            state=self.state,
             events=events,
             repository=self.journal.repository,
-            location=self.location,
             player_manager=self.player_manager,
             preferences=self.preferences,
-            scan_state=self.scan_state,
             scans=self.scans,
-            session=self.session,
             settings=self.settings,
         )
         self.navigation = NavigationController(
+            window=self.window,
             catalog=self.catalog,
-            events=events,
             grid=self.grid,
             headings=self.headings,
             history_actions=self.history_actions,
             location=self.location,
-            logger=self.logger,
             lookups=self.lookups,
             now_playing=self.now_playing,
             pages=self.pages,
@@ -273,9 +244,7 @@ class Desktop:
             status_page=self.status_page,
         )
         self.cleanup = CacheController(
-            events=events,
-            lifetime=self.lifetime,
-            logger=self.logger,
+            window=self.window,
             scan_state=self.scan_state,
             scans=self.scans,
             settings=self.settings,
@@ -283,15 +252,12 @@ class Desktop:
             tmdb=self.tmdb,
         )
 
-    def _playback_actions(self, events: WindowEvents) -> None:
-        self.styles = PlaybackStyles(
-            commands=self.commands, preferences=self.preferences, session=self.session
-        )
+    def _playback_actions(self) -> None:
+        self.styles = PlaybackStyles(self.commands, self.preferences, self.session)
         self.autoplay_actions = AutoplayController(
-            events=events,
+            window=self.window,
             catalog=self.catalog,
             commands=self.commands,
-            logger=self.logger,
             preferences=self.preferences,
             session=self.session,
             settings=self.settings,
@@ -306,36 +272,25 @@ class Desktop:
             tracks=self.tracks,
         )
         self.playback = PlaybackController(
-            catalog=self.catalog,
-            events=events,
+            window=self.window,
+            state=self.state,
             headings=self.headings,
-            lifetime=self.lifetime,
-            location=self.location,
-            logger=self.logger,
             now_playing=self.now_playing,
             pages=self.pages,
             player_manager=self.player_manager,
             preferences=self.preferences,
-            scan_state=self.scan_state,
-            session=self.session,
             status_page=self.status_page,
             titles=self.titles,
         )
-        self.connection = PlayerConnection(
-            lifetime=self.lifetime,
-            logger=self.logger,
-            player_manager=self.player_manager,
-            session=self.session,
-        )
+        self.connection = PlayerConnection(self.window, self.player_manager, self.session)
         self.options = SettingsController(
+            window=self.window,
             autoplay_actions=self.autoplay_actions,
             catalog=self.catalog,
             commands=self.commands,
-            events=events,
             grid=self.grid,
             history_actions=self.history_actions,
             location=self.location,
-            logger=self.logger,
             now_playing=self.now_playing,
             preferences=self.preferences,
             scans=self.scans,
@@ -344,30 +299,40 @@ class Desktop:
             tmdb=self.tmdb,
         )
         self.loop = ApplicationLoop(
-            commands=self.commands,
             connection=self.connection,
-            journal=self.journal,
             lifetime=self.lifetime,
-            logger=self.logger,
             now_playing=self.now_playing,
             observer=self.observer,
-            player_manager=self.player_manager,
-            recommendations=self.recommendations,
             scan_state=self.scan_state,
             scans=self.scans,
             session=self.session,
-            titles=self.titles,
         )
 
     def create_recommendations(self, parent: QObject) -> Recommendations:
         return Recommendations(
+            window=self.window,
             parent=parent,
             directory=self.settings["control_dir"],
             preferences=self.preferences,
             catalog=self.catalog,
-            lifetime=self.lifetime,
-            events=self.events,
             journal=self.journal,
-            logger=self.logger,
             tmdb=self.tmdb,
         )
+
+    def shutdown(self) -> None:
+        """Close embedded playback and detach from external mpv."""
+        if self.lifetime.closing:
+            return
+        self.lifetime.closing = True
+        self.recommendations.shutdown()
+        self.titles.cancel()
+        try:
+            self.journal.flush()
+        except (OSError, sqlite3.Error):
+            self.logger.exception("Cannot save session")
+        self.commands.clear()
+        try:
+            self.loop.stop()
+            self.player_manager.shutdown(terminate=False)
+        except (RuntimeError, OSError, PlayerError):
+            self.logger.debug("player operation failed", exc_info=True)

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QTimer
 
+from desktop.events import WindowEvents
 from i18n import tr
 from library.index import CatalogIndex, PlaybackLink
 from library.models import CatalogSnapshot, LibraryRoot, LibraryShow
@@ -23,6 +25,15 @@ if TYPE_CHECKING:
 @dataclass(slots=True)
 class Lifetime:
     closing: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class WindowContext:
+    """Per-window signaling, diagnostics and worker lifetime. No reference to the bridge."""
+
+    events: WindowEvents
+    logger: logging.Logger
+    lifetime: Lifetime
 
 
 @dataclass
@@ -113,3 +124,13 @@ class PlaybackSession:
     style_path: str = ""
     track_path: str = ""
     rating_player_key: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ViewState:
+    """The four live records shared by components that coordinate multiple views."""
+
+    catalog: CatalogState
+    location: NavigationState
+    scan: ScanState
+    session: PlaybackSession

@@ -13,7 +13,7 @@ from personal import Preferences
 from views.models import ShowView
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class CardPresenter:
     catalog: CatalogState
     location: NavigationState

@@ -14,7 +14,7 @@ from i18n import tr
 from journal import Journal
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class Preferences:
     catalog: CatalogState
     events: WindowEvents

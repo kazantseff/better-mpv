@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 import sqlite3
 import time
 from dataclasses import dataclass
 
-from desktop.events import WindowEvents
-from desktop.state import CatalogState, Lifetime, ScanState
+from desktop.state import CatalogState, ScanState, WindowContext
 from i18n import tr
 from journal import Journal
 from library.cards import CardPresenter
@@ -20,12 +18,10 @@ from playback.state import PlayerState
 
 @dataclass(eq=False, kw_only=True)
 class HistoryController:
+    window: WindowContext
     cards: CardPresenter
     catalog: CatalogState
-    events: WindowEvents
     journal: Journal
-    lifetime: Lifetime
-    logger: logging.Logger
     preferences: Preferences
     scan_state: ScanState
     scans: ScanController
@@ -42,14 +38,14 @@ class HistoryController:
                 # When watch_time.lua tracks playback, live polling only
                 # closes an earlier session from a player without the script.
                 if self.journal.finish_session():
-                    self.events.activity_changed.emit()
+                    self.window.events.activity_changed.emit()
             elif (
                 self.preferences.features["record"] or self.preferences.features["progress"]
             ) and self.journal.sample(raw, episode_match, title):
-                self.events.activity_changed.emit()
+                self.window.events.activity_changed.emit()
                 self.scan_state.schedule(120)
         except sqlite3.Error:
-            self.logger.exception("Cannot save session")
+            self.window.logger.exception("Cannot save session")
         now = time.monotonic()
         if self.catalog.snapshot is not None and now - self.ledger_poll >= 1.0:
             self.ledger_poll = now
@@ -71,7 +67,7 @@ class HistoryController:
 
     def refresh(self) -> None:
         if self.journal.flush():
-            self.events.activity_changed.emit()
+            self.window.events.activity_changed.emit()
         self.ingest()
 
     def finish_session(self) -> None:
@@ -79,7 +75,7 @@ class HistoryController:
         self.journal.finish_session()
 
     def ingest(self, *, drain=False):
-        if self.lifetime.closing or self.catalog.snapshot is None:
+        if self.window.lifetime.closing or self.catalog.snapshot is None:
             return
         try:
             changed = self.journal.ingest_ledger(
@@ -91,10 +87,10 @@ class HistoryController:
         except (OSError, sqlite3.Error):
             if drain:
                 raise
-            self.logger.exception("watch time ledger import failed")
+            self.window.logger.exception("watch time ledger import failed")
             return
         if changed:
-            self.events.activity_changed.emit()
+            self.window.events.activity_changed.emit()
             self.scan_state.schedule(120)
 
     @property
@@ -105,19 +101,19 @@ class HistoryController:
 
     def more_history(self):
         self.history_limit += 100
-        self.events.activity_changed.emit()
+        self.window.events.activity_changed.emit()
 
     def remove_history(self, key, series, all_days):
         try:
             removed = self.journal.remove_history(key, series, all_days)
         except sqlite3.Error:
-            self.logger.exception("Cannot remove history")
+            self.window.logger.exception("Cannot remove history")
             removed = False
-        self.events.activity_changed.emit()
+        self.window.events.activity_changed.emit()
         if removed:
             self.scans.reload()
         else:
-            self.events.toast.emit(tr("Не удалось удалить запись из истории"), "error")
+            self.window.events.toast.emit(tr("Не удалось удалить запись из истории"), "error")
 
     @property
     def statistics(self):
@@ -144,9 +140,9 @@ class HistoryController:
         try:
             self.journal.mark(episodes, is_watched)
         except sqlite3.Error as exc:
-            self.events.toast.emit(str(exc), "error")
+            self.window.events.toast.emit(str(exc), "error")
             return
         self.scans.reload()
-        self.events.toast.emit(
+        self.window.events.toast.emit(
             tr("Отмечено как просмотренное") if is_watched else tr("Прогресс сброшен"), "success"
         )

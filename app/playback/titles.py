@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import logging
 import os
 import threading
 from dataclasses import dataclass
 
-from desktop.state import Lifetime, PlaybackSession
+from desktop.state import PlaybackSession, WindowContext
 from player import PlayerError, PlayerManager
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class MediaTitles:
-    lifetime: Lifetime
-    logger: logging.Logger
+    window: WindowContext
     player_manager: PlayerManager
     session: PlaybackSession
 
@@ -54,14 +52,14 @@ class MediaTitles:
         return path, " · ".join(parts)
 
     def sync(self, force: bool = False) -> None:
-        if self.lifetime.closing:
+        if self.window.lifetime.closing:
             return
         job = self.desired()
         path, title = job
         if not path or not title:
             return
         with self.media_title_lock:
-            if self.lifetime.closing:
+            if self.window.lifetime.closing:
                 return
             if not force and (job == self.media_title_sent or job == self.media_title_pending):
                 return
@@ -80,15 +78,15 @@ class MediaTitles:
         ok = False
         with self.media_title_apply_lock:
             with self.media_title_lock:
-                if self.lifetime.closing or seq != self.media_title_seq:
+                if self.window.lifetime.closing or seq != self.media_title_seq:
                     return
             try:
                 ok = self.player_manager.set_media_title(path, title)
             except (PlayerError, RuntimeError, OSError):
-                self.logger.debug("Could not update mpv title", exc_info=True)
+                self.window.logger.debug("Could not update mpv title", exc_info=True)
                 ok = False
             with self.media_title_lock:
-                if self.lifetime.closing or seq != self.media_title_seq:
+                if self.window.lifetime.closing or seq != self.media_title_seq:
                     return
                 if self.media_title_pending == job:
                     self.media_title_pending = None
@@ -96,7 +94,7 @@ class MediaTitles:
                     self.media_title_sent = job
                 else:
                     try:
-                        self.logger.debug("media title was not applied")
+                        self.window.logger.debug("media title was not applied")
                     except (RuntimeError, OSError):
                         pass
 

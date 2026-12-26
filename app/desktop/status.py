@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any
 
 import viewmodel as vm
-from desktop.events import WindowEvents
-from desktop.state import CatalogState, Lifetime, ScanState
+from desktop.state import CatalogState, ScanState, WindowContext
 from i18n import tr
 from player import PlayerManager
 from tmdb import MetadataService, probe_providers
@@ -18,10 +16,8 @@ from tmdb import MetadataService, probe_providers
 
 @dataclass(eq=False, kw_only=True)
 class StatusController:
+    window: WindowContext
     catalog: CatalogState
-    events: WindowEvents
-    lifetime: Lifetime
-    logger: logging.Logger
     player_manager: PlayerManager
     scan_state: ScanState
     settings: dict[str, Any]
@@ -52,38 +48,38 @@ class StatusController:
         if self.checks_busy:
             return
         self.checks_busy = True
-        self.events.busy_changed.emit()
+        self.window.events.busy_changed.emit()
         threading.Thread(target=self.check_worker, name="native-api-check", daemon=True).start()
 
     def check_worker(self) -> None:
         try:
             result = probe_providers(self.tmdb)
         except Exception as exc:  # noqa: BLE001
-            self.logger.exception("api check failed")
+            self.window.logger.exception("api check failed")
             result = {"checked_at": int(time.time()), "providers": {}, "error": type(exc).__name__}
-        if self.lifetime.closing:
+        if self.window.lifetime.closing:
             return
-        self.events.checks_finished.emit(result)
+        self.window.events.checks_finished.emit(result)
 
     def on_checks_finished(self, result: dict[str, Any]) -> None:
         self.checks = result
         self.checks_busy = False
-        self.events.busy_changed.emit()
+        self.window.events.busy_changed.emit()
         self.refresh()
         providers = (result or {}).get("providers") or {}
         all_ok = bool(providers) and all(
             bool(item.get("ok")) for item in providers.values() if isinstance(item, dict)
         )
         if all_ok:
-            self.events.toast.emit(tr("Все API доступны"), "success")
+            self.window.events.toast.emit(tr("Все API доступны"), "success")
         else:
-            self.events.toast.emit(tr("Проверка завершена — есть замечания"), "info")
+            self.window.events.toast.emit(tr("Проверка завершена — есть замечания"), "info")
 
     def refresh(self) -> None:
         if self.catalog.snapshot is None:
             return
         if self.scan_state.asynchronous:
-            if self.lifetime.closing:
+            if self.window.lifetime.closing:
                 return
             if self.status_active:
                 self.status_pending = True
@@ -95,8 +91,8 @@ class StatusController:
 
     def status_worker(self) -> None:
         status = self.build_status()
-        if not self.lifetime.closing:
-            self.events.status_finished.emit(status)
+        if not self.window.lifetime.closing:
+            self.window.events.status_finished.emit(status)
 
     def build_status(self) -> dict[str, Any] | None:
         if self.catalog.snapshot is None:
@@ -111,19 +107,19 @@ class StatusController:
                 started_at=self.started_at,
             )
         except Exception:  # noqa: BLE001
-            self.logger.exception("status build failed")
+            self.window.logger.exception("status build failed")
             return None
         return status
 
     def on_status_finished(self, status: dict[str, Any] | None) -> None:
         self.status_active = False
-        if self.lifetime.closing:
+        if self.window.lifetime.closing:
             return
         if self.status_pending:
             self.status_pending = False
             self.refresh()
         if status is None:
-            self.events.toast.emit(tr("Не удалось прочитать статус и кэш"), "error")
+            self.window.events.toast.emit(tr("Не удалось прочитать статус и кэш"), "error")
             return
         self.report = status
-        self.events.status_changed.emit()
+        self.window.events.status_changed.emit()

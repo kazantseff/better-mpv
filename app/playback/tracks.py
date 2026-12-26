@@ -119,7 +119,7 @@ def match_track(tracks, kind, saved_track):
             return hits[0]["id"]
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class PlaybackStyles:
     commands: CommandDispatcher
     preferences: Preferences

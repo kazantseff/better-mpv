@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 
 import links
-from desktop.events import WindowEvents
 from desktop.pages import LIST_PAGES, NAV_PAGES, Headings, Navigator
-from desktop.state import CatalogState, NavigationState, PlaybackSession
+from desktop.state import CatalogState, NavigationState, PlaybackSession, WindowContext
 from desktop.status import StatusController
 from history.controller import HistoryController
 from i18n import tr
@@ -21,13 +19,12 @@ from recommendations.backlog import BacklogController
 
 @dataclass(eq=False, kw_only=True)
 class NavigationController:
+    window: WindowContext
     catalog: CatalogState
-    events: WindowEvents
     grid: LibraryGrid
     headings: Headings
     history_actions: HistoryController
     location: NavigationState
-    logger: logging.Logger
     lookups: MetadataRequests
     now_playing: PlayerPresenter
     pages: Navigator
@@ -44,7 +41,7 @@ class NavigationController:
             self.history_actions.refresh()
         if self.location.search:
             self.location.search = ""
-            self.events.search_changed.emit()
+            self.window.events.search_changed.emit()
         if page in LIST_PAGES:
             self.location.return_page = page
         if page == "player":
@@ -83,7 +80,7 @@ class NavigationController:
             self.location.return_page = self.location.page
         self.location.selected_id = show_id
         self.location.selected_view = view
-        self.events.selected_show_changed.emit()
+        self.window.events.selected_show_changed.emit()
         self.pages.change_page("show")
         self.headings.refresh()
         raw = self.catalog.shows.get(show_id)
@@ -98,7 +95,7 @@ class NavigationController:
         self.location.return_page = "player"
         self.location.selected_id = show_id
         self.location.selected_view = self.catalog.cards[show_id]
-        self.events.selected_show_changed.emit()
+        self.window.events.selected_show_changed.emit()
         self.pages.change_page("show")
         self.headings.refresh()
         raw = self.catalog.shows.get(show_id)
@@ -110,7 +107,7 @@ class NavigationController:
         if text == self.location.search:
             return
         self.location.search = text
-        self.events.search_changed.emit()
+        self.window.events.search_changed.emit()
         if text.strip() and self.location.page not in ("library", "movie"):
             self.location.return_page = "library"
             self.pages.leave_show()
@@ -123,7 +120,7 @@ class NavigationController:
         if not self.location.search:
             return
         self.location.search = ""
-        self.events.search_changed.emit()
+        self.window.events.search_changed.emit()
         if self.location.page in LIST_PAGES:
             self.grid.refresh()
         self.headings.refresh()
@@ -132,10 +129,10 @@ class NavigationController:
         try:
             opened = links.open_url(url)
         except (OSError, RuntimeError, TypeError):
-            self.logger.exception("cannot open tracker search in browser")
+            self.window.logger.exception("cannot open tracker search in browser")
             opened = False
         if not opened:
-            self.events.toast.emit(tr("Не удалось открыть браузер"), "error")
+            self.window.events.toast.emit(tr("Не удалось открыть браузер"), "error")
         return bool(opened)
 
     def open_tracker_search(self, query: str) -> bool:
@@ -170,5 +167,5 @@ class NavigationController:
     def reveal_episode(self, path):
         key = normalize_key(path)
         self.catalog.revealed.symmetric_difference_update({key})
-        self.events.selected_show_changed.emit()
+        self.window.events.selected_show_changed.emit()
         self.now_playing.refresh()

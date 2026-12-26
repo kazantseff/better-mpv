@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 import re
 import sqlite3
 from dataclasses import dataclass
 
-from desktop.events import WindowEvents
-from desktop.state import CatalogState, NavigationState, PlaybackSession
+from desktop.state import CatalogState, NavigationState, PlaybackSession, WindowContext
 from history.controller import HistoryController
 from i18n import tr
 from library.grid import LibraryGrid
@@ -23,14 +21,13 @@ from tmdb import MetadataService
 
 @dataclass(eq=False, kw_only=True)
 class SettingsController:
+    window: WindowContext
     autoplay_actions: AutoplayController
     catalog: CatalogState
     commands: CommandDispatcher
-    events: WindowEvents
     grid: LibraryGrid
     history_actions: HistoryController
     location: NavigationState
-    logger: logging.Logger
     now_playing: PlayerPresenter
     preferences: Preferences
     scans: ScanController
@@ -48,8 +45,8 @@ class SettingsController:
                 self.history_actions.finish_session()
             self.preferences.save_features(values)
         except (OSError, sqlite3.Error) as exc:
-            self.logger.exception("Could not save feature settings")
-            self.events.toast.emit(
+            self.window.logger.exception("Could not save feature settings")
+            self.window.events.toast.emit(
                 tr("Не удалось сохранить изменения: {}").format(type(exc).__name__), "error"
             )
             return
@@ -57,7 +54,7 @@ class SettingsController:
             self.catalog.revealed.clear()
             self.scans.reload()
             self.autoplay_actions.update()
-            self.events.selected_show_changed.emit()
+            self.window.events.selected_show_changed.emit()
             self.now_playing.refresh()
         if key == "filters" and not enabled:
             self.grid.set_filter("", "")
@@ -75,7 +72,7 @@ class SettingsController:
             self.session.level_path = ""
             self.styles.sync_levels(self.session.raw)
         if key == "intro" and self.session.raw.get("running"):
-            self.events.toast.emit(tr("Настройка вступит в силу после перезапуска mpv"), "info")
+            self.window.events.toast.emit(tr("Настройка вступит в силу после перезапуска mpv"), "info")
 
     def set_language(self, code):
         if code not in ("ru", "en") or code == self.preferences.language_id:
@@ -83,7 +80,7 @@ class SettingsController:
         if not self.preferences.set_language(code, self.location.selected_filters):
             return
         self.tmdb.set_language(code)
-        self.events.language_changed.emit()
+        self.window.events.language_changed.emit()
         if self.session.raw.get("connected"):
             self.commands.send("language")
         self.scans.refresh_language()

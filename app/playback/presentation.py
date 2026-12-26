@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import Any
 
 import viewmodel as vm
-from desktop.events import WindowEvents
 from desktop.pages import Headings
-from desktop.state import CatalogState, NavigationState, PlaybackSession, ScanState
+from desktop.state import ViewState, WindowContext
 from desktop.status import StatusController
 from library.cards import CardPresenter
 from media import normalize_key
@@ -26,31 +24,27 @@ from views.models import PlayerView
 
 @dataclass(eq=False, kw_only=True)
 class PlayerPresenter:
+    window: WindowContext
+    state: ViewState
     cards: CardPresenter
-    catalog: CatalogState
     commands: CommandDispatcher
     controls: PlaybackControls
-    events: WindowEvents
     headings: Headings
-    location: NavigationState
-    logger: logging.Logger
     lookups: MetadataRequests
     player_manager: PlayerManager
     preferences: Preferences
-    scan_state: ScanState
-    session: PlaybackSession
     status_page: StatusController
     titles: MediaTitles
     tmdb: MetadataService
 
     def __post_init__(self) -> None:
-        self.panel_source = self.session.view
+        self.panel_source = self.state.session.view
 
     def playback_episodes(self):
-        current = self.session.view.get("current")
+        current = self.state.session.view.get("current")
         if not current:
             return []
-        show = self.catalog.cards.get(current.get("showId") or "")
+        show = self.state.catalog.cards.get(current.get("showId") or "")
         if not show:
             return []
         return [
@@ -60,7 +54,7 @@ class PlayerPresenter:
         ]
 
     def player_snapshot(self) -> PlayerView:
-        view = vm.build_player_view(self.session.raw, self.catalog.playable, self.tmdb)
+        view = vm.build_player_view(self.state.session.raw, self.state.catalog.playable, self.tmdb)
         current = view.get("current")
         if (
             not self.preferences.features["spoilers"]
@@ -69,13 +63,13 @@ class PlayerPresenter:
             or current["kind"] == "movie"
         ):
             return view
-        episode_match = self.catalog.playable[normalize_key(current["path"])]
+        episode_match = self.state.catalog.playable[normalize_key(current["path"])]
 
         def hidden(episode):
             return (
                 episode
                 and not (episode.get("progress") or {}).get("finished")
-                and normalize_key(episode["path"]) not in self.catalog.revealed
+                and normalize_key(episode["path"]) not in self.state.catalog.revealed
             )
 
         if hidden(episode_match["episode"]):
@@ -100,21 +94,22 @@ class PlayerPresenter:
     @property
     def playback_summary(self) -> dict[str, Any]:
         return {
-            field_name: self.session.view.get(field_name)
+            field_name: self.state.session.view.get(field_name)
             for field_name in ("running", "connected", "paused", "idle", "current")
         }
 
     @property
     def player_time(self) -> dict[str, Any]:
         return {
-            key: self.session.view[key] for key in ("position", "positionText", "duration", "remainingText")
+            key: self.state.session.view[key]
+            for key in ("position", "positionText", "duration", "remainingText")
         }
 
     @property
     def player_panel(self) -> dict[str, Any]:
         return {
             key: value
-            for key, value in self.session.view.items()
+            for key, value in self.state.session.view.items()
             if key not in ("tracks", "position", "positionText", "remainingText")
         }
 
@@ -124,52 +119,53 @@ class PlayerPresenter:
 
     def notify_panel(self) -> None:
         # Position updates can reuse artwork, menus and tracks.
-        if self.panel_source is not self.session.view:
-            self.panel_source = self.session.view
-            self.events.player_panel_changed.emit()
+        if self.panel_source is not self.state.session.view:
+            self.panel_source = self.state.session.view
+            self.window.events.player_panel_changed.emit()
 
     def refresh(self) -> None:
         view = self.player_snapshot()
-        if view != self.session.view:
-            self.session.view = view
-            self.events.player_changed.emit()
+        if view != self.state.session.view:
+            self.state.session.view = view
+            self.window.events.player_changed.emit()
             self.headings.refresh()
             self.titles.sync()
 
     def update_time_only(self, raw: PlayerState) -> bool:
-        if raw.get("position") == self.session.raw.get("position"):
+        session = self.state.session
+        if raw.get("position") == session.raw.get("position"):
             return False
-        previous = self.session.raw.copy()
+        previous = session.raw.copy()
         previous["position"] = raw["position"]
         if previous != raw:
             return False
-        self.session.raw = raw
-        self.session.view = vm.with_position(self.session.view, raw.get("position"))
-        self.panel_source = self.session.view
-        self.events.player_changed.emit()
+        session.raw = raw
+        session.view = vm.with_position(session.view, raw.get("position"))
+        self.panel_source = session.view
+        self.window.events.player_changed.emit()
         return True
 
     def sync(self) -> None:
+        session = self.state.session
         try:
             raw = self.player_manager.state()
         except (PlayerError, OSError):
-            self.logger.exception("player state unavailable")
+            self.window.logger.exception("player state unavailable")
             return
-        if raw == self.session.raw:
+        if raw == session.raw:
             return
         if self.update_time_only(raw):
             return
+        previous = session.raw
         old_playing_path = (
-            self.session.raw.get("path")
-            if (self.session.raw.get("running") and not self.session.raw.get("idle"))
-            else ""
+            previous.get("path") if (previous.get("running") and not previous.get("idle")) else ""
         )
-        old_idle = self.session.raw.get("idle")
-        old_paused = self.session.raw.get("paused")
-        old_running = bool(self.session.raw.get("running"))
-        self.session.raw = raw
-        self.session.view = self.player_snapshot()
-        self.events.player_changed.emit()
+        old_idle = previous.get("idle")
+        old_paused = previous.get("paused")
+        old_running = bool(previous.get("running"))
+        session.raw = raw
+        session.view = self.player_snapshot()
+        self.window.events.player_changed.emit()
         self.headings.refresh()
         self.lookups.request_current_episode_ratings(raw)
         new_playing_path = raw.get("path") if (raw.get("running") and not raw.get("idle")) else ""
@@ -181,10 +177,10 @@ class PlayerPresenter:
             self.titles.sync()
         if playing_changed:
             self.commands.playback_changed(bool(raw.get("running")), bool(old_playing_path))
-            self.scan_state.schedule(600)
-        if self.location.page == "status" and old_running != bool(raw.get("running")):
-            self.status_page.refresh()
-        elif self.location.page == "status" and (
-            old_idle != raw.get("idle") or old_paused != raw.get("paused")
+            self.state.scan.schedule(600)
+        if self.state.location.page == "status" and (
+            old_running != bool(raw.get("running"))
+            or old_idle != raw.get("idle")
+            or old_paused != raw.get("paused")
         ):
             self.status_page.refresh()

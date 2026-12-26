@@ -73,7 +73,7 @@ Application paths below are relative to `app/`. The installer and icon builder a
 
 ## Desktop responsibilities
 
-Keep QML properties, notifications and forwarding slots in `bridge.py`. Assemble services in `desktop/application.py`. Pass each controller its own dependencies. Controllers can share catalog, selection, playback and scan records without holding the window or the composition root. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
+Keep QML properties, notifications and forwarding slots in `bridge.py`. Assemble services in `desktop/application.py`. Pass each controller its own dependencies. Use `WindowContext` for bound signals, logging and worker lifetime. Use `ViewState` when a controller coordinates the catalog, selection, playback and scans. Pass individual records to narrower components. Keep the Qt window and the composition root out of controllers. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
 
 The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and `library/grid.py` applies filters. `playback/presentation.py` publishes player snapshots, `playback/dispatch.py` serializes commands and `desktop/lifecycle.py` coordinates polling. Track restoration lives in `playback/tracks.py` and history sampling in `history/controller.py`. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
 

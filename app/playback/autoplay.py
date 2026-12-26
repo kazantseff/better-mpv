@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import Any
 
 from config import parse_bool
-from desktop.events import WindowEvents
-from desktop.state import CatalogState, PlaybackSession
+from desktop.state import CatalogState, PlaybackSession, WindowContext
 from media import normalize_key
 from personal import Preferences
 from playback.dispatch import CommandDispatcher
@@ -17,10 +15,9 @@ from tmdb import MetadataService
 
 @dataclass(eq=False, kw_only=True)
 class AutoplayController:
-    events: WindowEvents
+    window: WindowContext
     catalog: CatalogState
     commands: CommandDispatcher
-    logger: logging.Logger
     preferences: Preferences
     session: PlaybackSession
     settings: dict[str, Any]
@@ -54,7 +51,7 @@ class AutoplayController:
         countdown = night if isinstance(night, dict) and night.get("seconds") else {}
         if countdown != self.active_countdown:
             self.active_countdown = countdown
-            self.events.countdown_changed.emit()
+            self.window.events.countdown_changed.emit()
         if self.session.busy:
             self.plan = None
             return
@@ -88,7 +85,7 @@ class AutoplayController:
                         or ""
                     )
                 except (KeyError, AttributeError, TypeError, ValueError):
-                    self.logger.exception("Invalid episode title in cache")
+                    self.window.logger.exception("Invalid episode title in cache")
                     title = ""
             if title and title != label:
                 label = f"{label} · {title}" if label else title

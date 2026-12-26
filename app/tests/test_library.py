@@ -619,6 +619,32 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(media.load_progress_entries(self.app.settings)["source"], "watch_progress")
         self.assertFalse(self.app.library.continue_items())
 
+    def test_window_polling_is_isolated_and_stops_on_shutdown(self):
+        app = self.app
+        app.components.scans.reload(True, True)
+        notifications = []
+        app.metaChanged.connect(lambda: notifications.append(app.metaFetching))
+        with tempfile.TemporaryDirectory() as root:
+            other = bridge.ControlBridge(root, root, logger=logging.getLogger("test"))
+            try:
+                other.metaChanged.connect(lambda: notifications.append("other"))
+                with patch.object(app.tmdb, "is_fetching", return_value=True):
+                    app.components.loop.tick()
+                self.assertEqual(notifications, [True])
+                self.assertFalse(other.metaFetching)
+            finally:
+                other.shutdown()
+        with patch.object(app.tmdb, "is_fetching", return_value=True) as fetching, \
+                patch.object(app.components.views, "rebuild") as rebuild:
+            app.components.loop.tick()
+            fetching.assert_called_once_with()
+            self.assertEqual(notifications, [True])
+            rebuild.assert_not_called()
+            app.shutdown()
+            fetching.reset_mock()
+            app.components.loop.tick()
+            fetching.assert_not_called()
+
     def test_legacy_changes_trigger_reload(self):
         self.add()
         self.app.components.scans.reload(True, True)

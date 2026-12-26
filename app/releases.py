@@ -7,6 +7,7 @@ from datetime import date
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from desktop.events import QVARIANT_LIST
+from desktop.state import WindowContext
 from i18n import tr
 from tmdb import ProviderError
 
@@ -15,21 +16,20 @@ class ReleaseCalendar(QObject):
     changed = Signal()
     _finished = Signal(object, object)
 
-    def __init__(self, *, parent, location, catalog, tmdb, preferences, events, logger, lifetime):
+    def __init__(self, *, parent, location, catalog, tmdb, preferences, window: WindowContext):
         super().__init__(parent)
         self.location = location
         self.catalog = catalog
         self.tmdb = tmdb
         self.preferences = preferences
-        self.logger = logger
-        self.lifetime = lifetime
+        self.window = window
         self._busy = False
-        self._failures = {}
+        self._failures: dict[str, str] = {}
         self._finished.connect(self._receive)
-        events.continue_shows_changed.connect(self._update)
-        events.page_changed.connect(self._update)
-        events.options_changed.connect(self._update)
-        events.language_changed.connect(self.changed)
+        window.events.continue_shows_changed.connect(self._update)
+        window.events.page_changed.connect(self._update)
+        window.events.options_changed.connect(self._update)
+        window.events.language_changed.connect(self.changed)
 
     def _shows(self):
         for key in self.preferences.following:
@@ -79,13 +79,13 @@ class ReleaseCalendar(QObject):
         return sorted(result, key=lambda row: (row["day"] or "z", row["title"]))
 
     def _update(self):
-        if self.location.page == "calendar" and not self.lifetime.closing:
+        if self.location.page == "calendar" and not self.window.lifetime.closing:
             self.refresh(False)
 
     @Slot(bool)
     def refresh(self, force):
         self.changed.emit()
-        if self._busy or not self.preferences.features["online"] or self.lifetime.closing:
+        if self._busy or not self.preferences.features["online"] or self.window.lifetime.closing:
             return
         cache = self.preferences.options.get("air_dates", {})
         ids = {series for _, series in self._shows() if series != "0"}
@@ -106,7 +106,7 @@ class ReleaseCalendar(QObject):
     def _load(self, ids):
         results, errors = {}, {}
         for series in ids:
-            if self.lifetime.closing or not self.preferences.features["online"]:
+            if self.window.lifetime.closing or not self.preferences.features["online"]:
                 break
             try:
                 episodes = self.tmdb.upcoming(int(series), date.today())
@@ -114,14 +114,14 @@ class ReleaseCalendar(QObject):
             except ProviderError as exc:
                 errors[series] = str(exc)
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
-                self.logger.exception("Invalid release schedule response")
+                self.window.logger.exception("Invalid release schedule response")
                 errors[series] = "network"
-        if not self.lifetime.closing:
+        if not self.window.lifetime.closing:
             self._finished.emit(results, errors)
 
     @Slot(object, object)
     def _receive(self, results, errors):
-        if self.lifetime.closing:
+        if self.window.lifetime.closing:
             return
         for series in results:
             self._failures.pop(series, None)

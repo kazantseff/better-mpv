@@ -57,7 +57,7 @@ class DesktopCompositionTests(unittest.TestCase):
         events.page_changed.emit.assert_called_once_with()
 
     def test_command_queue_coalesces_absolute_changes_and_drops_stale_file_actions(self):
-        from desktop.state import Lifetime, PlaybackSession, ScanState
+        from desktop.state import Lifetime, PlaybackSession, ScanState, WindowContext
         from playback.dispatch import CommandDispatcher
         from playback.state import default_state
 
@@ -67,8 +67,8 @@ class DesktopCompositionTests(unittest.TestCase):
         session = PlaybackSession(raw, build_player_view(raw, {}, None))
         lifetime = Lifetime()
         dispatch = CommandDispatcher(
-            player_manager=Mock(), events=Mock(), request_sync=Mock(), logger=Mock(),
-            lifetime=lifetime, session=session, scan_state=ScanState(lifetime),
+            player_manager=Mock(), window=WindowContext(Mock(), Mock(), lifetime),
+            request_sync=Mock(), session=session, scan_state=ScanState(lifetime),
         )
         dispatch.active = True
         dispatch.enqueue_command("volume", {"value": 20})

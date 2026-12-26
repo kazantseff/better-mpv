@@ -62,7 +62,7 @@ class ControlBridge(QObject):
         super().__init__(parent)
         self.components = Desktop(
             parent=self,
-            events=self._window_events(),
+            events=WindowEvents(self),
             config_dir=config_dir,
             state_dir=state_dir,
             mpv_exe=mpv_exe,
@@ -77,45 +77,6 @@ class ControlBridge(QObject):
         self.journal = self.components.journal
         self.tmdb = self.components.tmdb
         self._connect_signals()
-
-    def _window_events(self) -> WindowEvents:
-        return WindowEvents(
-            page_changed=self.pageChanged,
-            nav_section_changed=self.navSectionChanged,
-            search_changed=self.searchChanged,
-            header_changed=self.headerChanged,
-            continue_shows_changed=self.continueShowsChanged,
-            library_shows_changed=self.libraryShowsChanged,
-            storage_changed=self.storageChanged,
-            counts_changed=self.countsChanged,
-            selected_show_changed=self.selectedShowChanged,
-            status_changed=self.statusChanged,
-            meta_changed=self.metaChanged,
-            loading_changed=self.loadingChanged,
-            library_error_changed=self.libraryErrorChanged,
-            busy_changed=self.busyChanged,
-            toast=self.toast,
-            checks_finished=self.checksFinished,
-            scan_finished=self._scanFinished,
-            status_finished=self._statusFinished,
-            cache_finished=self._cacheFinished,
-            roots_changed=self.rootsChanged,
-            scan_active_changed=self.scanActiveChanged,
-            title_suggestions=self.titleSuggestions,
-            player_changed=self.playerChanged,
-            play_finished=self.playFinished,
-            quit_finished=self.quitFinished,
-            command_finished=self._commandFinished,
-            player_panel_changed=self.playerPanelChanged,
-            sliders_reset=self.slidersReset,
-            theme_changed=self.themeChanged,
-            language_changed=self.languageChanged,
-            options_changed=self.optionsChanged,
-            filters_changed=self.filtersChanged,
-            filter_selection_changed=self.filterSelectionChanged,
-            activity_changed=self.activityChanged,
-            countdown_changed=self.countdownChanged,
-        )
 
     def _connect_signals(self) -> None:
         self.checksFinished.connect(self._on_checks_finished)
@@ -393,7 +354,7 @@ class ControlBridge(QObject):
 
     @Slot()
     def shutdown(self) -> None:
-        return self.components.loop.shutdown()
+        return self.components.shutdown()
 
     @Slot()
     def clearMpvOsd(self) -> None:

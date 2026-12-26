@@ -15,7 +15,7 @@ import storage_delete
 import viewmodel as vm
 from config import save_library_folders
 from desktop.events import WindowEvents
-from desktop.state import CatalogState, NavigationState, PlaybackSession, ScanState
+from desktop.state import CatalogState, ScanState, ViewState
 from history.repository import HistoryRepository
 from i18n import tr
 from library.models import LibraryRoot
@@ -78,26 +78,23 @@ class DeletionPlan:
 
 @dataclass(eq=False, kw_only=True)
 class StorageActions:
-    catalog: CatalogState
+    state: ViewState
     events: WindowEvents
     repository: HistoryRepository
-    location: NavigationState
     player_manager: PlayerManager
     preferences: Preferences
-    scan_state: ScanState
     scans: ScanController
-    session: PlaybackSession
     settings: dict[str, Any]
 
     @property
     def storage(self):
-        return vm.storage_report(self.catalog.shows, self.catalog.cards)
+        return vm.storage_report(self.state.catalog.shows, self.state.catalog.cards)
 
     def missing_titles(self):
         return [
             dict(id=card["id"], title=card["displayTitle"])
-            for card in self.catalog.all_cards
-            if card.get("missing") and self.location.page in ("library", card["kind"])
+            for card in self.state.catalog.all_cards
+            if card.get("missing") and self.state.location.page in ("library", card["kind"])
         ]
 
     def remove_missing_titles(self, ids, erase):
@@ -105,7 +102,7 @@ class StorageActions:
         if not keys:
             return
         try:
-            validate_missing(keys, self.catalog.shows, self.settings["library_roots"])
+            validate_missing(keys, self.state.catalog.shows, self.settings["library_roots"])
             self.repository.remove_titles(keys, erase)
         except (ValueError, sqlite3.Error) as exc:
             self.events.toast.emit(str(exc), "error")
@@ -115,14 +112,14 @@ class StorageActions:
         self.scans.reload(force_scan=True)
 
     def deletion_snapshot(self, key):
-        show = self.catalog.shows.get(key)
+        show = self.state.catalog.shows.get(key)
         if (
-            self.location.page != "storage"
+            self.state.location.page != "storage"
             or not show
             or show.get("missing")
             or show.get("fileless")
-            or self.session.busy
-            or self.scan_state.rescan_busy
+            or self.state.session.busy
+            or self.state.scan.rescan_busy
         ):
             raise ValueError(tr("Обновите библиотеку и повторите попытку"))
         if not self.preferences.features.get("storage"):
@@ -133,36 +130,36 @@ class StorageActions:
         return DeletionPlan.capture(show, roots, active)
 
     def prepare_deletion(self, key):
-        self.location.pending_deletion = None
+        self.state.location.pending_deletion = None
         try:
             plan = self.deletion_snapshot(key)
         except (OSError, RuntimeError, ValueError) as exc:
             self.events.toast.emit(str(exc), "error")
             return {}
         token = secrets.token_hex(16)
-        self.location.pending_deletion = token, plan
+        self.state.location.pending_deletion = token, plan
         return dict(
             token=token,
-            title=self.catalog.cards[key]["displayTitle"],
-            kind=self.catalog.cards[key]["kind"],
+            title=self.state.catalog.cards[key]["displayTitle"],
+            kind=self.state.catalog.cards[key]["kind"],
             files=[str(file.path) for file in plan.files],
             amount=vm.fmt_bytes(sum(file.size for file in plan.files)),
         )
 
     def confirm_deletion(self, token):
-        pending, self.location.pending_deletion = self.location.pending_deletion, None
+        pending, self.state.location.pending_deletion = self.state.location.pending_deletion, None
         if not pending or pending[0] != token:
             return
         _, plan = pending
-        message, kind = plan.execute(self.deletion_snapshot, self.catalog.shows, self.repository)
-        if self.scan_state.asynchronous:
+        message, kind = plan.execute(self.deletion_snapshot, self.state.catalog.shows, self.repository)
+        if self.state.scan.asynchronous:
             self.scans.request_scan("deletion")
         else:
             self.scans.reload(force_scan=True)
         self.events.toast.emit(message, kind)
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class FolderController:
     catalog: CatalogState
     scan_state: ScanState

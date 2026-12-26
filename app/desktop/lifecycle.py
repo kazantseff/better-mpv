@@ -1,9 +1,7 @@
-"""Manage periodic updates, startup and shutdown."""
+"""Manage periodic updates, startup and timers."""
 
 from __future__ import annotations
 
-import logging
-import sqlite3
 import threading
 from dataclasses import dataclass
 
@@ -11,17 +9,12 @@ from PySide6.QtCore import QTimer
 
 from desktop.state import CatalogState, Lifetime, PlaybackSession, ScanState
 from history.controller import HistoryController
-from journal import Journal
 from library.scans import ScanController
 from media import normalize_key
 from playback.autoplay import AutoplayController
 from playback.controller import PlayerConnection
-from playback.dispatch import CommandDispatcher
 from playback.presentation import PlayerPresenter
-from playback.titles import MediaTitles
 from playback.tracks import PlaybackStyles, TrackPreferences
-from player import PlayerError, PlayerManager
-from recommendations import Recommendations
 
 
 @dataclass(eq=False, kw_only=True)
@@ -45,19 +38,13 @@ class PlaybackObserver:
 
 @dataclass(eq=False, kw_only=True)
 class ApplicationLoop:
-    commands: CommandDispatcher
     connection: PlayerConnection
-    journal: Journal
     lifetime: Lifetime
-    logger: logging.Logger
     now_playing: PlayerPresenter
     observer: PlaybackObserver
-    player_manager: PlayerManager
-    recommendations: Recommendations
     scan_state: ScanState
     scans: ScanController
     session: PlaybackSession
-    titles: MediaTitles
 
     def __post_init__(self) -> None:
         self.started = False
@@ -100,23 +87,8 @@ class ApplicationLoop:
                 self.timer.setInterval(interval)
         self.scans.poll_updates()
 
-    def shutdown(self) -> None:
-        """Close embedded playback and detach from external mpv."""
-        if self.lifetime.closing:
-            return
-        self.lifetime.closing = True
-        self.recommendations.shutdown()
-        self.titles.cancel()
-        try:
-            self.journal.flush()
-        except (OSError, sqlite3.Error):
-            self.logger.exception("Cannot save session")
-        self.commands.clear()
+    def stop(self) -> None:
         if self.scan_state.timer is not None:
             self.scan_state.timer.stop()
-        try:
-            if self.timer is not None:
-                self.timer.stop()
-            self.player_manager.shutdown(terminate=False)
-        except (RuntimeError, OSError, PlayerError):
-            self.logger.debug("player operation failed", exc_info=True)
+        if self.timer is not None:
+            self.timer.stop()

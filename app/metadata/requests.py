@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 import os
 import threading
 from dataclasses import dataclass
 
-from desktop.events import WindowEvents
-from desktop.state import CatalogState, Lifetime, NavigationState, PlaybackSession
+from desktop.state import CatalogState, NavigationState, PlaybackSession, WindowContext
 from library.models import LibraryShow
 from media import normalize_key
 from personal import Preferences
@@ -18,11 +16,9 @@ from tmdb import MetadataService, ProviderError
 
 @dataclass(eq=False, kw_only=True)
 class MetadataRequests:
+    window: WindowContext
     catalog: CatalogState
-    events: WindowEvents
-    lifetime: Lifetime
     location: NavigationState
-    logger: logging.Logger
     preferences: Preferences
     session: PlaybackSession
     tmdb: MetadataService
@@ -48,7 +44,7 @@ class MetadataRequests:
             return 0
 
         def cancelled():
-            return self.lifetime.closing or seq != self.suggestion_seq
+            return self.window.lifetime.closing or seq != self.suggestion_seq
 
         def lookup():
             with self.suggestion_slots:
@@ -60,10 +56,10 @@ class MetadataRequests:
                 except ProviderError as exc:
                     error = "token" if str(exc) == "no_token" else "network"
                 except (OSError, KeyError, TypeError, ValueError, AttributeError):
-                    self.logger.exception("Invalid title search response")
+                    self.window.logger.exception("Invalid title search response")
                     error = "network"
                 if not cancelled():
-                    self.events.title_suggestions.emit(seq, results, error)
+                    self.window.events.title_suggestions.emit(seq, results, error)
 
         threading.Thread(target=lookup, name="title-search", daemon=True).start()
         return seq
@@ -82,7 +78,7 @@ class MetadataRequests:
         try:
             self.tmdb.request_episode_ratings(raw, [season_number], priority=True)
         except (OSError, ValueError, TypeError, RuntimeError):
-            self.logger.exception("episode ratings request failed")
+            self.window.logger.exception("episode ratings request failed")
 
     def show_seasons(self, raw: LibraryShow) -> list[int]:
         seasons: list[int] = []
@@ -142,7 +138,7 @@ class MetadataRequests:
         try:
             self.tmdb.request_episode_ratings(raw, seasons)
         except (OSError, ValueError, TypeError, RuntimeError):
-            self.logger.exception("episode ratings request failed")
+            self.window.logger.exception("episode ratings request failed")
 
     def request_current_episode_ratings(self, raw: PlayerState) -> None:
         if not self.preferences.features.get("online", True):
@@ -166,4 +162,4 @@ class MetadataRequests:
             season = int(episode.get("season") or 0)
             self.tmdb.request_episode_ratings(show, [season], priority=True)
         except (OSError, ValueError, TypeError, RuntimeError):
-            self.logger.exception("episode rating request failed")
+            self.window.logger.exception("episode rating request failed")

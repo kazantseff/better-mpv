@@ -7,6 +7,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from chatgpt import PRESETS, STORAGE_ERRORS, Plan, ProtectedFile
 from desktop.events import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP
+from desktop.state import WindowContext
 from i18n import tr
 
 from .backlog import BacklogController
@@ -86,15 +87,15 @@ class Recommendations(QObject):
     def addManual(self, kind, title, search_result):
         return self.backlog_store.add_manual(kind, title, search_result)
 
-    def __init__(self, *, parent, directory, preferences, catalog, lifetime, events, journal, logger, tmdb):
+    def __init__(self, *, parent, directory, preferences, catalog, window: WindowContext, journal, tmdb):
         super().__init__(parent)
         self.catalog = catalog
         self.preferences = preferences
-        self.lifetime = lifetime
+        self.lifetime = window.lifetime
         self.backlog_store = BacklogController(
             catalog=catalog,
             preferences=preferences,
-            events=events,
+            events=window.events,
             changed=self.backlogChanged,
             directory=directory,
         )
@@ -120,18 +121,22 @@ class Recommendations(QObject):
         self._turns: list[tuple[str, list[Pick]]] = []
         self._conversation_id = 0
         self.client = ""
-        self.models = {}
+        self.models: list[str] = []
         self.status.update({"modelNames": [], "modelIndex": -1, "modelReady": False})
         self.completed.connect(self._finish)
         self.details = PickDetails(
-            tmdb=tmdb, lifetime=lifetime, ready=self._detailsReady, updated=self.pickUpdated, logger=logger
+            tmdb=tmdb,
+            lifetime=window.lifetime,
+            ready=self._detailsReady,
+            updated=self.pickUpdated,
+            logger=window.logger,
         )
         self.worker = RecommendationWorker(
             plan=self.plan,
             profile=self.profile,
             tmdb=tmdb,
             journal=journal,
-            logger=logger,
+            logger=window.logger,
             cancel=self.cancel,
             completed=self.completed,
         )
@@ -198,7 +203,7 @@ class Recommendations(QObject):
             profile = self.profile.read()
             client = account.get("client_id", "") if account.get("tokens") else ""
             if self.client != client:
-                self.models = {}
+                self.models = []
                 self.client = client
                 self.newConversation()
             # A removed or expired request must not be sent again, even if another
@@ -416,7 +421,7 @@ class Recommendations(QObject):
         if action == "models" and result.get("client") == self.client:
             self.models = result["models"]
         if result.get("error") in ("model", "unavailable"):
-            self.models = {}
+            self.models = []
         if "cards" in result:
             turn = (result["prompt"], result["cards"])
             # Find similar can start a fresh draft while a request is running.

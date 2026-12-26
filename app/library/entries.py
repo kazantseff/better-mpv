@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 import sqlite3
 from dataclasses import dataclass
 
-from desktop.events import WindowEvents
-from desktop.state import CatalogState
+from desktop.state import CatalogState, WindowContext
 from history.repository import HistoryRepository
 from i18n import tr
 from library.scans import ScanController
@@ -21,10 +19,9 @@ from tmdb import MetadataService
 
 @dataclass(eq=False, kw_only=True)
 class EntryEditor:
+    window: WindowContext
     catalog: CatalogState
-    events: WindowEvents
     repository: HistoryRepository
-    logger: logging.Logger
     lookups: MetadataRequests
     preferences: Preferences
     backlog: BacklogController
@@ -34,10 +31,10 @@ class EntryEditor:
     def remove_entry(self, key):
         try:
             if self.repository.remove_entry(key):
-                self.events.options_changed.emit()
+                self.window.events.options_changed.emit()
                 self.scans.reload()
         except sqlite3.Error:
-            self.events.toast.emit(tr("Не удалось удалить запись"), "error")
+            self.window.events.toast.emit(tr("Не удалось удалить запись"), "error")
 
     def rate_title(self, key, score):
         view = self.catalog.cards.get(key)
@@ -47,7 +44,7 @@ class EntryEditor:
             self.repository.rate(key, score)
             self.scans.reload()
         except sqlite3.Error:
-            self.events.toast.emit(tr("Не удалось сохранить оценку"), "error")
+            self.window.events.toast.emit(tr("Не удалось сохранить оценку"), "error")
 
     def fix_match(self, key, ref):
         show = self.catalog.shows.get(key)
@@ -106,11 +103,11 @@ class EntryEditor:
                     try:
                         self.repository.remove_entry(key)
                     except sqlite3.Error:
-                        self.logger.error("Could not undo a partial backlog transfer")
+                        self.window.logger.error("Could not undo a partial backlog transfer")
                     else:
                         return error
                 self.scans.reload()
                 return tr("Запись сохранена, но список на потом не обновлён")
         self.scans.reload()
-        self.events.toast.emit(tr("Запись сохранена"), "success")
+        self.window.events.toast.emit(tr("Запись сохранена"), "success")
         return ""
