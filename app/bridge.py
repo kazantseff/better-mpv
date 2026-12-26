@@ -998,6 +998,7 @@ class ControlBridge(PersonalBridge):
             self._facets = facets
             self.filtersChanged.emit()
         self._by_id = {view["id"]: view for view in views}
+        self._recommendations.sync_library()
         if storage_dirty:
             self.storageChanged.emit()
         if refresh_history:

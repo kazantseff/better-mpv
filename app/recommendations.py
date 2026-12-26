@@ -141,6 +141,39 @@ def enrich(card, tmdb):
         return
 
 
+def library_matches(cards, views):
+    """Match only playable, unambiguous releases. Explicitly conflicting IDs always win over names."""
+    by_ref, by_name = {}, {}
+    for view in views:
+        if view.get("missing") or view.get("fileless"):
+            continue
+        key = view["id"]
+        ref = view.get("catalogRef", "")
+        if ref:
+            by_ref.setdefault(ref, set()).add(key)
+        folder = normalize_title(view["folder"].replace("_", " "))
+        folder = re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web dl|webrip)\b", folder)[0].strip()
+        match = re.fullmatch(r"(.+) ((?:18|19|20|21)\d\d)", folder)
+        year = view["year"] or (int(match[2]) if match else 0)
+        aliases = {normalize_title(view["displayTitle"]), normalize_title(view["originalTitle"])}
+        if not ref:
+            aliases.add(match[1] if match else folder)
+        for name in aliases - {""}:
+            by_name.setdefault((view["kind"], name), []).append((key, year, ref))
+
+    moves = []
+    for card in cards:
+        ref = card.get("tmdbRef", "")
+        candidates = by_ref.get(ref, set())
+        if not candidates:
+            names = by_name.get((card["kind"], normalize_title(card["title"])), [])
+            candidates = {key for key, year, other in names
+                          if not (ref and other) and (not card["year"] or card["year"] == year)}
+        if len(candidates) == 1:
+            moves.append((card["key"], next(iter(candidates)), card["why"]))
+    return moves
+
+
 def request_history(profile):
     # Keep the prompt-only list compatible with older profiles and the ChatGPT payload.
     prompts = profile.get("requests", [])
@@ -227,6 +260,13 @@ class Recommendations(QObject):
             self.bridge.toast.emit(tr("Не удалось открыть список на потом"), "error")
             return
         self._install_backlog(saved)
+        self.sync_library()
+
+    def sync_library(self):
+        if self._backlog and getattr(self.bridge, "_by_id", None):
+            moves = library_matches(self._backlog.values(), self.bridge._by_id.values())
+            if moves:
+                self.move_to_library(moves)
 
     @Property("QVariantMap", notify=backlogChanged)
     def libraryReasons(self):
@@ -266,6 +306,8 @@ class Recommendations(QObject):
         if save and not card:
             return
         self._change_backlog(lambda saved: saved.setdefault(key, card) if save else saved.pop(key, None))
+        if save:
+            self.sync_library()
 
     @Slot(str, str, "QVariantMap", result=str)
     def addManual(self, kind, title, hit):
@@ -297,7 +339,10 @@ class Recommendations(QObject):
             saved[key] = card
             return ""
 
-        return self._change_backlog(add)
+        error = self._change_backlog(add)
+        if not error:
+            self.sync_library()
+        return error
 
     def _change_backlog(self, change):
         lock = QLockFile(str(self.saved.path) + ".lock")

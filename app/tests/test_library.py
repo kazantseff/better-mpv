@@ -327,6 +327,41 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(app._built_by_id[media.show_id_for(video.parent)]["missing"])
         self.assertEqual(len(app._built_by_id), 3)
 
+    def test_backlog_moves_with_reason_after_scan_for_each_category(self):
+        from recommendations import Recommendations, parse_cards
+        app = self.app
+        api = app.recommendations
+        roots = []
+        for i, kind in enumerate(("movie", "series", "anime")):
+            title = f"Example {i}"
+            media_format = "movie" if kind == "movie" else "tv"
+            api.cards = parse_cards(json.dumps([dict(title=title, year=2020, kind=kind,
+                format=media_format, synopsis="Synopsis", why=f"Reason {i}")]))
+            api.setSaved(api.cards[0]["key"], True)
+            root = self.root / kind
+            roots.append(dict(path=str(root), kind=kind))
+            path = root / (title + ".2020.1080p.mkv" if i == 0 else title + " (2020)/S01E01.mkv")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.assertEqual(len(api.backlog), 3)
+        self.assertFalse(app.saveLibraryFolders(roots))
+        restored = Recommendations(app)
+        self.assertFalse(restored.backlog)
+        self.assertEqual(set(restored.libraryReasons.values()), {"Reason 0", "Reason 1", "Reason 2"})
+        self.assertEqual(set(restored.libraryReasons), set(app._by_id))
+
+    def test_backlog_waits_for_confident_playable_match(self):
+        from recommendations import library_matches
+        card = dict(key="a", title="Example", year=2010, kind="series", tmdbRef="tv:18", why="Good")
+        view = dict(id="one", folder="Example", displayTitle="Example", originalTitle="", year=2010,
+                    catalogRef="", kind="series")
+        for change in (dict(missing=True), dict(fileless=True), dict(catalogRef="tv:21"),
+                       dict(year=2008), dict(year=0), dict(kind="movie")):
+            self.assertFalse(library_matches([card], [view | change]))
+        self.assertFalse(library_matches([card], [view, dict(view, id="two")]))
+        translated = dict(view, id="two", displayTitle="Другое название", catalogRef="tv:18")
+        self.assertEqual(library_matches([card], [view, translated]), [("a", "two", "Good")])
+
     def test_retained_movie_survives_restart_and_restores_at_same_path(self):
         app = self.app
         video = self.add("Film", "Example.mkv").resolve()

@@ -137,3 +137,8 @@ and **TMDB rating** sort highest first. Unrated titles come last when sorting by
 
 When a pick moves to the library, the original ChatGPT explanation appears on
 its title page, even after the request drops out of your recent prompts.
+
+Scanning your media folders automatically removes a Backlog pick once a unique
+playable release matches. The matcher uses TMDB IDs first, then a matching title
+and category, requiring the same year if the pick specifies one. Missing files,
+manual library records and ambiguous matches stay out of automatic matching.
