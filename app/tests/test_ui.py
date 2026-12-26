@@ -776,6 +776,8 @@ class WindowTests(unittest.TestCase):
             QTest.qWait(60)
             entries = [item for item in walk(self.window.contentItem()) if item.property("section")]
             self.assertEqual(len(entries), 13)
+            self.assertEqual([item.property("section") for item in entries[:6]],
+                             ["continue", "movie", "series", "anime", "backlog", "calendar"])
             self.assertNotIn("recent", [item.property("section") for item in entries])
             bottom = 0
             for entry in entries:
