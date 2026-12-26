@@ -70,6 +70,8 @@ INSTRUCTIONS = """You recommend real films, TV series and anime. Return only a J
 distinct recommendations. Each object has title (international search title), year (integer
 release year), kind (movie, series or anime), format (movie or tv), synopsis and why (short,
 personal, spoiler-free sentences in the requested language). Prioritize the current request.
+For similar picks, exclude the reference itself and explain how each pick meets the selected
+criteria and the viewer’s own description of what they liked. Respect same-director requests.
 Use relevant genres and progress as evidence of familiarity, not proof of preference. Prefer
 explicit feedback (+1 means more like this, -1 means avoid) and preferences over past requests.
 Personal ratings are the strongest taste signal (1 = strongly disliked, 10 = loved).
@@ -254,6 +256,7 @@ class Recommendations(QObject):
                                                           and self.bridge.features["record"]),
                                accounts=[r["email"] + " · " + r["client_id"][-6:]
                                          for r in account.get("registrations", [])],
+                               titleNotes=profile.get("title_notes", {}),
                                notes=profile.get("notes", ""), count=len(profile.get("requests", [])),
                                requests=profile.get("requests", []), feedback=profile.get("feedback", []),
                                requestPicks=[cards for _, cards in request_history(profile)],
@@ -276,13 +279,28 @@ class Recommendations(QObject):
     def saveNotes(self, notes):
         self._save(notes=notes.strip()[:1000])
 
+    @Slot(str, str, result=bool)
+    def saveTitleNote(self, key, note):
+        if key not in self.bridge._by_id or len(note) > 800:
+            return False
+        try:
+            notes = self.profile.read().get("title_notes", {})
+            if note.strip():
+                notes[key] = note.strip()
+            else:
+                notes.pop(key, None)
+            self._save(title_notes=notes)
+            return self.status["error"] != "storage"
+        except Exception:
+            return False
+
     @Slot(bool)
     def setHistory(self, enabled):
         self._save(include_history=enabled)
 
     @Slot()
     def resetTaste(self):
-        self._save(notes="", feedback=[], requests=[], request_picks=[])
+        self._save(notes="", title_notes={}, feedback=[], requests=[], request_picks=[])
 
     def _save_history(self, history):
         recent = history[-5:]

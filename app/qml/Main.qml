@@ -165,6 +165,7 @@ ApplicationWindow {
         onActivated: app.adjustVolume(-5)
     }
     function openLibraryFolders() { folders.open() }
+    function reviewSimilar(text) { picks.review(text) }
     Recommendations { id: picks }
     LibraryFolders { id: folders; objectName: 'libraryFolders' }
 

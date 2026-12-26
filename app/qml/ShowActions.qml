@@ -76,16 +76,26 @@ RowLayout {
 
     Item { Layout.fillWidth: true }
     UiButton {
+        objectName: 'find-similar'
+        flatStyle: true
+        text: T.t('Найти похожее')
+        glyph: 'auto_awesome'
+        onClicked: similar.begin()
+    }
+    Similar { id: similar; show: actions.show }
+    UiButton {
         id: follow
         objectName: 'follow-releases'
         visible: actions.show.kind !== 'movie' && !(actions.show.tmdbRef || '').startsWith('movie:')
         Accessible.checked: actions.following
         glyph: actions.following ? 'notifications_active' : 'notifications_none'
-        text: actions.following ? T.t('Отслеживается') : T.t('Следить за выходом')
+        readonly property string caption: actions.following ? T.t('Отслеживается') : T.t('Следить за выходом')
+        text: actions.width < 1020 ? '' : caption
+        Accessible.name: caption
         implicitHeight: 38
         ink: actions.following ? T.accent : T.ink
-        ToolTip.visible: hovered && actions.following
-        ToolTip.text: T.t('Перестать следить')
+        ToolTip.visible: hovered && (actions.following || !text)
+        ToolTip.text: actions.following ? T.t('Перестать следить') : caption
         background: Rectangle {
             radius: T.radius
             color: follow.hovered ? T.hover : actions.following ? T.tint : T.transparent
@@ -96,7 +106,10 @@ RowLayout {
     UiButton {
         visible: app.features.collections
         flatStyle: true
-        text: T.t('Коллекции')
+        text: actions.width < 1020 ? '' : T.t('Коллекции')
+        Accessible.name: T.t('Коллекции')
+        ToolTip.visible: hovered && !text
+        ToolTip.text: T.t('Коллекции')
         glyph: 'collections_bookmark'
         onClicked: groups.open()
     }

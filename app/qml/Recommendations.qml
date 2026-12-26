@@ -16,6 +16,12 @@ Popup {
     readonly property var api: app.recommendations
     readonly property var stateData: api.state
     readonly property bool idle: stateData.busy === ''
+    function review(text) {
+        editing = false
+        prompt.text = text
+        prompt.cursorPosition = 0
+        open()
+    }
     property bool editing: false
     property bool showRatings: false
     property bool confirming: false

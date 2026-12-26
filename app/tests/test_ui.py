@@ -250,6 +250,31 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(reopened.state["requestPicks"], [])
         self.assertEqual(Recommendations(self.app).backlog[0]["why"], "Причина 0")
 
+    def test_similar_prompt_with_personal_note_and_optional_criteria(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.openShow(key)
+        QTest.qWait(70)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.click(self.find("objectName", "find-similar"))
+            note = self.find("objectName", "title-note")
+            self.assertEqual(note.property("text"), "" if width == 1020 else "Slow build")
+            note.setProperty("text", "Slow build")
+            for i in (0, 4, 6):
+                self.click(self.find("objectName", "criterion-" + str(i)))
+            self.click(self.find("objectName", "review-similar"))
+            prompt = self.find("objectName", "recommendation-prompt").property("text")
+            for expected in ("Sample 00", "Slow build", "Тот же режиссёр", "Менее предсказуемо"):
+                self.assertIn(expected, prompt)
+            self.assertNotIn("Похожий сюжет", prompt)
+            self.assertEqual(app.recommendations.profile.read()["title_notes"], {key: "Slow build"})
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            QTest.qWait(40)
+        app.recommendations.resetTaste()
+        self.assertEqual(app.recommendations.state["titleNotes"], {})
+
     def test_taste_profile_details_and_preview(self):
         api = self.app.recommendations
         self.click(self.find("objectName", "recommendations-open"))

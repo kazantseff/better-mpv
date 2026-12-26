@@ -118,3 +118,10 @@ Scan once before moving videos. On the next scan, BetterMPV checks file size and
 fingerprint of up to three 64 KiB samples. A unique match in the same library category
 keeps the original card, metadata, history and preferences. Copies, ambiguous matches
 and empty files are skipped. A re-encode may need a new match. No video is modified.
+
+### Find similar
+
+Open any title and choose **Find similar**. Save what you liked as a private note or
+combine any of the seven optional criteria and review the editable prompt. The note
+is stored with your taste profile. Only the selected title's note is inserted into
+the prompt. Sending a request also saves that prompt to the usual request history.

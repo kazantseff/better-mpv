@@ -45,6 +45,23 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Найти похожее": "Find similar",
+    "Подбери другие произведения, похожие на «%1».": "Recommend other titles similar to “%1”.",
+    "Мне понравилось": "What I liked",
+    "Что мне понравилось": "What I liked",
+    "Необязательно. Заметка сохранится для этого названия.": "Optional. Your note will be saved for this title.",
+    "Что учесть при подборе": "What should the picks have in common?",
+    "Похожая атмосфера": "Similar atmosphere",
+    "Похожий сюжет": "Similar story",
+    "Похожие персонажи": "Similar characters",
+    "Похожий визуальный стиль": "Similar visual style",
+    "Тот же режиссёр": "Same director",
+    "Взрослее или мрачнее": "More mature or darker",
+    "Менее предсказуемо": "Less predictable",
+    "Сократите заметку до 800 символов": "Shorten your note to 800 characters",
+    "Не удалось сохранить заметку": "Could not save your note",
+    "Сохранить заметку": "Save note",
+    "Проверить запрос": "Review prompt",
     "Для календаря нужен токен TMDB.": "The calendar requires a TMDB token.",
     "Статус просмотра": "Watch status",
     "Изменить статус просмотра": "Set watch status",
