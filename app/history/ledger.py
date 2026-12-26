@@ -192,7 +192,25 @@ def _store_progress(db, event):
     return cursor.rowcount > 0
 
 
-def apply_events(db, events, resolve, record, progress, moved_paths, settings):
+def _before_switch(raw, totals, record_since):
+    """Exclude the mixed second because Lua timestamps have one-second precision."""
+    points = raw.get("checkpoints")
+    excluded: dict[str, float] = {}
+    if not record_since or not isinstance(points, list):
+        return excluded
+    for point in points[-60:]:
+        if not isinstance(point, list) or len(point) != 3:
+            continue
+        stamp, day, value = point
+        if not isinstance(day, str) or day not in totals or not 0 < _finite(stamp) <= record_since:
+            continue
+        seconds = _finite(value)
+        if 0 < seconds <= totals[day]:
+            excluded[day] = max(seconds, excluded.get(day, 0))
+    return excluded
+
+
+def apply_events(db, events, resolve, record, progress, moved_paths, settings, record_since=0):
     now = time.time()
     cleared = dict(db.execute("SELECT id, cleared FROM cleared_movies"))
     threshold = end_threshold(settings)
@@ -201,13 +219,14 @@ def apply_events(db, events, resolve, record, progress, moved_paths, settings):
         counters = _counters(raw)
         if counters is None:
             continue
-        if not record:
-            # Even an unknown path may become a library file before a replay.
-            # Only retain the opaque session/day counters for excluded time.
-            session_id, _, totals = counters
-            _recordable_days(db, session_id, totals, False)
-            if not progress:
-                continue
+        session_id, _, totals = counters
+        # A file may join the library after this import. Save only opaque
+        # session/day offsets for excluded time, even before path resolution.
+        excluded = _before_switch(raw, totals, record_since) if record else totals
+        if excluded:
+            _recordable_days(db, session_id, excluded, False)
+        if not record and not progress:
+            continue
         event = _parse(raw, counters, resolve, moved_paths, threshold, now)
         if event is None or event.started <= cleared.get(event.series, 0):
             continue

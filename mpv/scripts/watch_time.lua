@@ -48,6 +48,7 @@ end
 
 local LEDGER = option_path(options.ledger_file, "~~state/watch_time.jsonl")
 local FLUSH_INTERVAL = math.max(1, tonumber(options.flush_interval) or 5)
+local CHECKPOINT_LIMIT = 60
 local PID = (utils.getpid and utils.getpid()) or 0
 local counter = 0
 
@@ -139,6 +140,7 @@ local function emit_event(finished)
         at = at,
         total = round_number(session.seconds, 3),
         days = days,
+        checkpoints = session.checkpoints,
         eof = finished == true or session.eof == true,
         finished = finished == true or session.eof == true or near_end(),
         position = round_number(session.position or 0, 3),
@@ -156,6 +158,7 @@ local function emit_event(finished)
     handle:write(raw, "\n")
     handle:close()
     session.sent_seconds = session.seconds
+    session.checkpoints = {}
     return true
 end
 
@@ -180,6 +183,7 @@ local function start_session(path)
         started = nil,
         seconds = 0,
         days = {},
+        checkpoints = {},
         position = 0,
         duration = 0,
         sent_seconds = 0,
@@ -240,10 +244,23 @@ local function tick()
         local day = local_day(stamp)
         session.days[day] = (session.days[day] or 0) + credit
         session.seconds = session.seconds + credit
+        -- A recording preference can change between writes. Keep the final
+        -- cumulative value for each second of this batch, bounded on I/O failure.
+        local points = session.checkpoints
+        local point = points[#points]
+        if not point or point[1] ~= stamp then
+            if #points >= CHECKPOINT_LIMIT then
+                table.remove(points, 1)
+            end
+            point = {stamp, day, 0}
+            points[#points + 1] = point
+        end
+        point[3] = round_number(session.days[day], 3)
     end
 
     local dirty = session.seconds - (session.sent_seconds or 0)
-    if dirty >= FLUSH_INTERVAL or (dirty > 0 and (not active or get_bool("pause"))) then
+    if dirty >= FLUSH_INTERVAL or #session.checkpoints >= CHECKPOINT_LIMIT
+            or (dirty > 0 and (not active or get_bool("pause"))) then
         emit_event(false)
     end
 end

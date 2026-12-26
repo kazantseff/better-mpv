@@ -114,9 +114,20 @@ class HistoryRepository:
             yield db
 
     def save(self, name, value):
+        changes = {name: value}
+        if (
+            name == "features"
+            and value.get("record")
+            and not self.options.get("features", {}).get("record", True)
+        ):
+            # Persist the new policy and its boundary in a single transaction.
+            changes["record_since"] = int(time.time())
         with self.db() as db:
-            db.execute("INSERT OR REPLACE INTO options VALUES (?,?)", (name, json.dumps(value)))
-        self.options[name] = value
+            db.executemany(
+                "INSERT OR REPLACE INTO options VALUES (?,?)",
+                ((key, json.dumps(item)) for key, item in changes.items()),
+            )
+        self.options.update(changes)
 
     @staticmethod
     def _save_card(db, show, prior, moved=None):

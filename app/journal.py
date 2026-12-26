@@ -131,7 +131,16 @@ class Journal(HistoryRepository):
         return ingest_ledger(self, resolve, record, progress, limit_bytes, drain=drain)
 
     def _apply_ledger_events(self, db, events, resolve, record, progress):
-        return apply_events(db, events, resolve, record, progress, self.moved_paths, self.settings)
+        return apply_events(
+            db,
+            events,
+            resolve,
+            record,
+            progress,
+            self.moved_paths,
+            self.settings,
+            self.options.get("record_since", 0),
+        )
 
     def remove_history(self, key, series, all_days):
         """Delete a displayed file/day or the recorded title, including off-screen days."""

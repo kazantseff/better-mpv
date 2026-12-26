@@ -356,6 +356,22 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(self.session_seconds(), {today: 30.0})
         self.assertIsNone(self.progress_row(self.paths[1]))
 
+    def test_first_script_flush_straddles_recording_change(self):
+        day = date.today().isoformat()
+        app = self.app
+        app.setFeature("record", False)
+        app.setFeature("record", True)
+        cutoff = app.journal.options["record_since"]
+        event = self.event("split", self.paths[0], {day: 5}, started=cutoff-3, at=cutoff+2,
+                           extra={"checkpoints": [[cutoff-1,day,2], [cutoff,day,3], [cutoff+2,day,5]]})
+        self.append_ledger([event])
+        app = self.open()
+        app._ingest_watch_time()
+        self.assertEqual(self.session_seconds(), {day: 2})
+        self.append_ledger([event, dict(event, days={day: 10}, checkpoints=[], at=cutoff+7)])
+        app._ingest_watch_time()
+        self.assertEqual(self.session_seconds(), {day: 7})
+
     def test_excluded_time_stays_excluded_if_title_is_added_after_playback(self):
         day = date.today().isoformat()
         now = time.time()
@@ -547,6 +563,7 @@ class WatchTimeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             events = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
             self.assertTrue(events)
+            self.assertTrue(any(event.get("checkpoints") for event in events))
             self.assertEqual(events[-1]["path"], str(media))
             self.assertGreater(events[-1]["total"], 1.0)
             from journal import Journal
