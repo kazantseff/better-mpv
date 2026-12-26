@@ -45,6 +45,9 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Статус просмотра": "Watch status",
+    "Изменить статус просмотра": "Set watch status",
+    "Другие действия": "More actions",
     " (недоступно)": " (unavailable)",
     "Модель ChatGPT": "ChatGPT model",
     "Загрузка моделей…": "Loading models…",

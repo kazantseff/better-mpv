@@ -132,6 +132,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.libraryCard(0)["tmdbRef"], "movie:2")
         app.openShow(app.libraryCard(0)["id"])
         QTest.qWait(60)
+        self.click(self.find("objectName", "show-more"))
         self.click(self.find("objectName", "entry-edit"))
         QTest.keyClick(self.window, Qt.Key_E)
         self.click(self.find("objectName", "entry-save"))
@@ -196,6 +197,7 @@ class WindowTests(unittest.TestCase):
             self.click(self.find("objectName", "score-3"))
             self.wait_for(lambda: not app.scanActive)
             self.assertEqual(app.selectedOverview["personalRating"], 3)
+            self.click(self.find("objectName", "show-more"))
             self.click(self.find("objectName", "entry-edit"))
             self.click(self.find("text", "Удалить"))
             self.click(self.find("text", "Подтвердить удаление"))
@@ -572,10 +574,11 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.collections["Offline"], [])
         QTest.keyClick(self.window, Qt.Key_Escape)
         QTest.qWait(50)
+        self.click(self.find("objectName", "watch-status"))
         self.click(self.find("text", "Весь сериал"))
         self.click(self.find("text", "Просмотрено"))
         self.assertEqual(app.selectedOverview["watchedCount"], 2)
-        self.click(self.find("text", "Сезон 1"))
+        self.click(self.find("objectName", "watch-status"))
         self.click(self.find("text", "Не просмотрено"))
         self.assertEqual(app.selectedOverview["watchedCount"], 1)
         self.click(self.find("section", "history"))
@@ -1260,6 +1263,7 @@ class WindowTests(unittest.TestCase):
                 self.find("text", "Сезон 2  0/1")
                 self.assertFalse(any(item.property("glyph") in ("play_arrow", "restart_alt", "skip_next")
                                      for item in walk(self.window.contentItem())))
+            self.click(self.find("objectName", "show-more"))
             self.click(self.find("objectName", "remove-title"))
             self.click(self.find("objectName", "confirm-removal"))
             self.assertEqual(app.page, kind)
@@ -1335,6 +1339,7 @@ class WindowTests(unittest.TestCase):
         self.assertIn(key, app._by_id)
         app.openShow(key)
         QTest.qWait(60)
+        self.click(self.find("objectName", "show-more"))
         self.click(self.find("objectName", "remove-title"))
         self.assertFalse(self.find("objectName", "erase-watch-data").property("checked"))
         self.click(self.find("objectName", "confirm-removal"))
@@ -1499,6 +1504,16 @@ class WindowTests(unittest.TestCase):
         app.navigate("storage")
         app.confirmDeletion(token)
         self.assertTrue(Path(self.first).exists())
+
+    def test_correct_scanned_match_and_hide_spoilers(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.openShow(key)
+        QTest.qWait(50)
+        self.click(self.find("objectName", "score-7"))
+        self.assertEqual(app.selectedOverview["personalRating"], 7)
+        self.click(self.find("objectName", "clear-rating"))
+        self.assertEqual(app.selectedOverview["personalRating"], 0)
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True
