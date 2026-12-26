@@ -58,7 +58,7 @@ Item {
         delegate: PickCard {
             width: picks.width - 16
             inBacklog: true
-            onAddRequested: entry.beginPick(modelData)
+            onAddRequested: entry.beginPick(pick)
         }
     }
 }

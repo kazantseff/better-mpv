@@ -45,6 +45,7 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Для загрузки постеров нужен токен TMDB.": "A TMDB token is required to download posters.",
     "Уже в библиотеке: {}": "Found in your library: {}",
     "Перенесено из списка на потом в библиотеку: {}": "Moved from Backlog to your library: {}",
     "Без названия": "Untitled",

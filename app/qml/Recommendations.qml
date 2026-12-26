@@ -113,7 +113,7 @@ Popup {
                 delegate: PickCard {
                     width: pastList.width - 16
                     requestIndex: past.requestIndex
-                    onAddRequested: entry.beginPick(modelData)
+                    onAddRequested: entry.beginPick(pick)
                 }
             }
         }
@@ -519,7 +519,7 @@ Popup {
                 ScrollBar.vertical: ScrollBar {}
                 delegate: PickCard {
                     width: results.width - 16
-                    onAddRequested: entry.beginPick(modelData)
+                    onAddRequested: entry.beginPick(pick)
                 }
             }
         }

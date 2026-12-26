@@ -4,13 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import threading
+import time
 from urllib.parse import urlencode
 
 from PySide6.QtCore import QObject, Property, QLockFile, Signal, Slot
 
 from chatgpt import PRESETS, Failure, Plan, ProtectedFile
 from i18n import tr
-from tmdb import IMAGE_BASE, TMDB_BASE, http_json, normalize_title, title_score
+from tmdb import IMAGE_BASE, TMDB_BASE, ProviderError, http_json, normalize_title, title_score
 
 
 def viewing(journal, views):
@@ -68,7 +69,8 @@ def viewing(journal, views):
 
 INSTRUCTIONS = """You recommend real films, TV series and anime. Return only a JSON array of five
 distinct recommendations. Each object has title (international search title), year (integer
-release year), kind (movie, series or anime), format (movie or tv), synopsis and why (short,
+release year), original_title (in its original language), kind (movie, series or anime),
+format (movie or tv), synopsis and why (short,
 personal, spoiler-free sentences in the requested language). Prioritize the current request.
 For similar picks, exclude the reference itself and explain how each pick meets the selected
 criteria and the viewer’s own description of what they liked. Respect same-director requests.
@@ -103,7 +105,9 @@ def parse_cards(raw):
         if key in seen:
             continue
         seen.add(key)
+        original = item.get("original_title")
         cards.append(dict(key=key, title=title, year=item["year"], kind=item["kind"],
+                          originalTitle=original.strip()[:180] if isinstance(original, str) else "",
                           format=item["format"], synopsis=item["synopsis"], why=item["why"],
                           poster="", rating="", url=""))
         if len(cards) == 5:
@@ -113,31 +117,72 @@ def parse_cards(raw):
     return cards
 
 
-def enrich(card, tmdb):
-    """TMDB is optional. Only link confident matches and never follow a model-provided URL."""
-    try:
-        token = tmdb._token() if tmdb.settings["features"]["online"] else ""
-        if not token:
-            return
-        category = card["format"]
-        query = urlencode(dict(query=card["title"], language=tmdb.locale, include_adult="false"))
-        data = http_json(f"{TMDB_BASE}/search/{category}?{query}", {"Authorization": "Bearer " + token}, timeout=4)
-        for hit in data["results"]:
+def _pick_match(card, tmdb, token):
+    """Search the international title, with an original-language or English retry."""
+    titles = list(dict.fromkeys(filter(None, (card["title"], card.get("originalTitle")))))
+    queries = [(titles[0], tmdb.locale), (titles[-1], "en-US")]
+    candidates = {}
+    for term, language in dict.fromkeys(queries):
+        query = urlencode(dict(query=term, language=language, include_adult="false"))
+        data = http_json(f"{TMDB_BASE}/search/{card['format']}?{query}",
+                         {"Authorization": "Bearer " + token}, timeout=4)
+        for hit in data.get("results", []):
             date = hit.get("release_date") or hit.get("first_air_date") or ""
-            names = [hit.get(k) for k in ("title", "original_title", "name", "original_name") if hit.get(k)]
-            if date[:4] != str(card["year"]) or title_score(card["title"], names) < 0.85:
+            if not date[:4].isdigit() or not hit.get("id"):
                 continue
-            card["url"] = f'https://www.themoviedb.org/{category}/{int(hit["id"])}'
-            if (normalize_title(card["title"]) in {normalize_title(name) for name in names}
-                    and (card["kind"] == "anime" or (card["kind"] == "movie") == (category == "movie"))):
-                card["tmdbRef"] = f'{category}:{int(hit["id"])}'
-            if hit.get("vote_average"):
-                card["rating"] = f'★ {float(hit["vote_average"]):.1f}'
-            path = hit.get("poster_path") or ""
-            if re.fullmatch(r"/[\w-]+\.\w+", path):
-                card["poster"] = IMAGE_BASE + "/w342" + path
+            distance = abs(int(date[:4]) - card["year"])
+            names = [hit.get(k) for k in ("title", "original_title", "name", "original_name") if hit.get(k)]
+            scores = [title_score(title, names) for title in titles]
+            exact = max(scores) == 1
+            if distance > 1 or (distance and not exact) or max(scores) < 0.85:
+                continue
+            rank = (not distance, exact, sum(scores))
+            if hit["id"] not in candidates or rank > candidates[hit["id"]][0]:
+                candidates[hit["id"]] = rank, hit
+        if any(rank[:2] == (True, True) for rank, _ in candidates.values()):
+            break
+    ordered = sorted(candidates.values(), key=lambda pair: pair[0], reverse=True)
+    if not ordered or (len(ordered) > 1 and ordered[0][0] == ordered[1][0]):
+        return None, False
+    rank, hit = ordered[0]
+    # Festival and theatrical years may differ. Only exact releases can become library links.
+    return hit, all(rank[:2])
+
+
+def enrich(card, tmdb):
+    """Only trust poster paths and IDs from TMDB. A failed lookup must not discard a pick."""
+    try:
+        if not tmdb.settings.get("features", {}).get("online", True):
             return
-    except Exception:
+        token = tmdb._token()
+        if not token:
+            return "token"
+        category = card["format"]
+        ref = card.get("tmdbRef", "")
+        if ref and re.fullmatch(category + r":[1-9]\d*", ref):
+            number = int(ref.split(":")[1])
+            hit = tmdb._fetch_details(number, token, category)
+        elif card.get("year"):
+            hit, exact = _pick_match(card, tmdb, token)
+            if not hit:
+                return
+            number = int(hit["id"])
+            if exact and (card["kind"] == "anime" or (card["kind"] == "movie") == (category == "movie")):
+                card["tmdbRef"] = f"{category}:{number}"
+        else:
+            return
+        if not hit:
+            return
+        card["url"] = f"https://www.themoviedb.org/{category}/{number}"
+        if hit.get("vote_average"):
+            card["rating"] = f'★ {float(hit["vote_average"]):.1f}'
+        path = hit.get("poster_path") or ""
+        if not path and not ref:
+            details = tmdb._fetch_details(number, token, category) or {}
+            path = details.get("poster_path") or ""
+        if re.fullmatch(r"/[\w-]+\.\w+", path):
+            card["poster"] = IMAGE_BASE + "/w342" + path
+    except (ProviderError, OSError, TypeError, ValueError, KeyError, AttributeError):
         return
 
 
@@ -190,6 +235,8 @@ class Recommendations(QObject):
     welcome = Signal()
     completed = Signal(object)
     previewReady = Signal(str)
+    pickUpdated = Signal(str)
+    _detailsReady = Signal(object)
 
     def __init__(self, bridge):
         super().__init__(bridge)
@@ -210,6 +257,67 @@ class Recommendations(QObject):
         self.models = {}
         self.status.update(modelNames=[], modelIndex=-1, modelReady=False)
         self.completed.connect(self._finish)
+        self._images = ThreadPoolExecutor(max_workers=3, thread_name_prefix="pick-metadata")
+        self._pending = set()
+        self._details = {}
+        self._detailsReady.connect(self._show_details)
+
+    def shutdown(self):
+        self.stopLogin()
+        self._images.shutdown(wait=False, cancel_futures=True)
+
+    @Slot(str, int, result="QVariantMap")
+    def pickDetails(self, key, request):
+        """Load metadata for visible cards only, including older Backlog and request records."""
+        tmdb = self.bridge.tmdb
+        if self.bridge._closing or not key:
+            return {}
+        if request == -2:
+            source = self._backlog.get(key)
+        else:
+            source = next((c for c in self._cards_for(request) if c["key"] == key), None)
+        if not source:
+            return {}
+        epoch = tmdb.cache_epoch
+        online = self.bridge.features["online"]
+        identity = (key, source.get("tmdbRef", ""), epoch, online, source.get("poster", ""))
+        until, result = self._details.get(identity, (0, {}))
+        if identity in self._pending or time.monotonic() < until:
+            return result
+        self._pending.add(identity)
+        card = source.copy()
+
+        def work():
+            result = {}
+            try:
+                if epoch != tmdb.cache_epoch or self.bridge._closing:
+                    return
+                reason = enrich(card, tmdb) if online and not card.get("poster") else ""
+                result = {k: card[k] for k in ("rating", "url", "tmdbRef") if card.get(k)}
+                result["needsToken"] = reason == "token"
+                result["posterUrl"] = tmdb.pick_poster(card.get("poster", ""), card.get("tmdbRef", ""), epoch, online)
+            except OSError:
+                pass
+            finally:
+                try:
+                    self._detailsReady.emit((identity, result))
+                except RuntimeError:
+                    pass
+
+        self._images.submit(work)
+        return result
+
+    @Slot(object)
+    def _show_details(self, payload):
+        identity, result = payload
+        self._pending.discard(identity)
+        if self.bridge._closing or identity[2] != self.bridge.tmdb.cache_epoch:
+            return
+        lifetime = 3600 if result.get("posterUrl") else 60
+        if len(self._details) >= 256:
+            self._details.pop(next(iter(self._details)))
+        self._details[identity] = time.monotonic() + lifetime, result
+        self.pickUpdated.emit(identity[0])
 
     @Property("QVariantMap", notify=changed)
     def state(self):

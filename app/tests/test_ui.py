@@ -243,6 +243,39 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(app.page, "anime")
             self.assertEqual(app.librarySize, 0)
 
+    def test_recommendation_artwork_for_older_cards_and_offline_cache(self):
+        from unittest.mock import patch
+        from PySide6.QtGui import QImage
+        from recommendations import parse_cards
+        from tmdb import IMAGE_BASE
+        app = self.app
+        api = app.recommendations
+        title = "Необыкновенно длинное название вымышленного сериала " * 3
+        card = parse_cards(json.dumps([dict(title=title, year=2016, format="tv", kind="series",
+                                            synopsis="Synopsis", why="Original reason")]))[0]
+        api._finish(dict(prompt="Test", cards=[card]))
+        api.setSaved(card["key"], True)
+        app.tmdb._token = lambda: "test"
+        hit = dict(id=14, name=title.strip(), first_air_date="2016-01-01", poster_path="/art.jpg")
+        def download(url, destination):
+            image = QImage(112, 168, QImage.Format_RGB32)
+            image.fill(0xff126e80)
+            return image.save(str(destination))
+        with patch("recommendations.http_json", return_value={"results": [hit]}), \
+                patch("tmdb._download_file", side_effect=download) as fetch:
+            app.navigate("backlog")
+            QTest.qWait(70)
+            poster = self.find("objectName", "pick-poster-0")
+            self.wait_for(lambda: poster.property("path").startswith("file:") and not poster.property("typographic"))
+            fetch.assert_called_once()
+            self.assertEqual(fetch.call_args.args[0], IMAGE_BASE + "/w342/art.jpg")
+            self.assertEqual(api.backlog[0]["why"], "Original reason")
+            self.assertFalse(app.tmdb.pick_poster("file:///ignored", "", app.tmdb.cache_epoch, True))
+            app.tmdb.allow_downloads(False)
+            self.assertEqual(app.tmdb.pick_poster(IMAGE_BASE + "/w342/art.jpg", "", app.tmdb.cache_epoch, False),
+                             poster.property("path"))
+            fetch.assert_called_once()
+
     def test_past_recommendations_backlog_and_votes(self):
         from recommendations import Recommendations, parse_cards
         api = self.app.recommendations

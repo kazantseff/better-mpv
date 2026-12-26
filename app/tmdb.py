@@ -1227,6 +1227,25 @@ class MetadataService:
                 os.replace(image, self.image_dir / filename)
                 return True
 
+    def pick_poster(self, url, ref, epoch, online):
+        """Share local library posters and cache provider images for the recommendation UI."""
+        if re.fullmatch(r"(?:movie|tv):[1-9]\d*", ref):
+            category, number = ref.split(":")
+            media_id = "movie_" + number if category == "movie" else number
+            for prefix in (("en_", "") if self.language == "en" else ("", "en_")):
+                local = self.image_dir / f"poster_{prefix}{media_id}.jpg"
+                if local.is_file():
+                    return local.resolve().as_uri()
+        match = re.fullmatch(re.escape(IMAGE_BASE) + r"/w342/([\w-]+\.(?:jpg|jpeg|png|webp))", url)
+        if not match:
+            return ""
+        filename = "pick_" + match[1]
+        local = self.image_dir / filename
+        if not local.is_file() and online and self._downloads and epoch == self.cache_epoch:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            self._download_image(url, filename, epoch)
+        return local.resolve().as_uri() if local.is_file() else ""
+
     def _fetch_metadata(self, show: dict[str, Any], epoch: int) -> dict[str, Any] | None:
         token = self._token()
         if not token:

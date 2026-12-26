@@ -10,6 +10,17 @@ Rectangle {
     property int requestIndex: -1
     readonly property var api: app.recommendations
     readonly property bool saved: api.backlogKeys.includes(modelData.key)
+    property int revision: 0
+    readonly property var details: {
+        // Re-evaluate the cached result when a worker finishes or the metadata settings change.
+        const refresh = [revision, app.languageId, app.features.online]
+        return visible ? api.pickDetails(modelData.key, inBacklog ? -2 : requestIndex) : {}
+    }
+    readonly property var pick: Object.assign({}, modelData, details)
+    Connections {
+        target: card.api
+        function onPickUpdated(key) { if (key === card.modelData.key) ++card.revision }
+    }
     signal addRequested()
     component Copy: Text {
         Layout.fillWidth: true
@@ -29,9 +40,15 @@ Rectangle {
         width: 112
         height: 168
         hue: card.index
-        path: app.features.online ? card.modelData.poster : ''
+        objectName: 'pick-poster-' + card.index
+        path: card.details.posterUrl || ''
         title: card.modelData.title
         imageRadius: T.radius
+        HoverHandler { id: posterHover }
+        ToolTip.visible: posterHover.hovered && typographic && (!app.features.online || !!card.details.needsToken)
+        ToolTip.text: !app.features.online ? T.t('Включите загрузку TMDB в настройках.') :
+                      T.t('Для загрузки постеров нужен токен TMDB.')
+        ToolTip.delay: 400
     }
     ColumnLayout {
         id: info
@@ -94,7 +111,7 @@ Rectangle {
         Copy {
             text: (card.modelData.kind === 'movie' ? T.t('Фильм') :
                    card.modelData.kind === 'anime' ? T.t('Аниме') : T.t('Сериал')) +
-                  (card.modelData.year ? '  ·  ' + card.modelData.year : '') + '     ' + card.modelData.rating
+                  (card.modelData.year ? '  ·  ' + card.modelData.year : '') + '     ' + card.pick.rating
             font.weight: Font.Bold
         }
         Copy { visible: !!text; text: card.modelData.synopsis; color: T.ink2 }
@@ -131,14 +148,14 @@ Rectangle {
                 onClicked: card.addRequested()
             }
             UiButton {
-                visible: !!card.modelData.url
+                visible: !!card.pick.url
                 text: card.inBacklog ? 'TMDB' : ''
                 ToolTip.visible: hovered && !card.inBacklog
                 ToolTip.text: 'TMDB'
                 Accessible.name: 'TMDB'
                 glyph: 'open_in_new'
                 flatStyle: true
-                onClicked: Qt.openUrlExternally(card.modelData.url)
+                onClicked: Qt.openUrlExternally(card.pick.url)
             }
         }
     }

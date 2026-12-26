@@ -156,6 +156,30 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["recent"][0]["watched"], 1)
         self.assertEqual(len(result["recent"]), 1)
 
+    def test_international_pick_retries_original_title_and_checks_release(self):
+        item = dict(kind="movie", title="Coast", original_title="Побережье", year=2015,
+                    format="movie", synopsis="short", why="match")
+        provider = Mock(settings={"features": {"online": True}}, locale="ru-RU")
+        provider._token.return_value = "test"
+        card = parse_cards(json.dumps([item]))[0]
+        hit = dict(title="Побережье", release_date="2015-03-04", id=11)
+        provider._fetch_details.return_value = {"poster_path": "/cover.jpg"}
+        with patch("recommendations.http_json", side_effect=[{"results": []}, {"results": [hit]}]) as fetch:
+            enrich(card, provider)
+        self.assertEqual(parse_qs(urlsplit(fetch.call_args.args[0]).query)["query"], ["Побережье"])
+        self.assertTrue(card["poster"].endswith("/cover.jpg"))
+        self.assertEqual(card["tmdbRef"], "movie:11")
+        card = parse_cards(json.dumps([item]))[0]
+        adjacent = dict(hit, release_date="2016-01-02", poster_path="/near.jpg")
+        with patch("recommendations.http_json", return_value={"results": [adjacent]}):
+            enrich(card, provider)
+        self.assertTrue(card["poster"].endswith("/near.jpg"))
+        self.assertNotIn("tmdbRef", card)
+        card = parse_cards(json.dumps([item]))[0]
+        with patch("recommendations.http_json", return_value={"results": [hit, dict(hit, id=12)]}):
+            enrich(card, provider)
+        self.assertFalse(card["poster"] or card["url"])
+
     def test_untrusted_output_and_optional_metadata(self):
         item = dict(kind="movie", title="Synthetic Tide", year=2015, format="movie",
                     synopsis="short", why="match", url="file:///ignored", poster="ignored")

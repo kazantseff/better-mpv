@@ -2307,7 +2307,7 @@ class ControlBridge(PersonalBridge):
         if self._closing:
             return
         self._closing = True
-        self._recommendations.stopLogin()
+        self._recommendations.shutdown()
         with self._media_title_lock:
             self._media_title_seq += 1
             self._media_title_pending = None
