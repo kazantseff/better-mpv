@@ -13,7 +13,7 @@ def show_header(selected):
         year = str(selected.get("yearText") or "").strip()
         if year:
             parts.append(year)
-        subtitle = " · ".join(p for p in parts if p)
+        subtitle = " · ".join(part for part in parts if part)
     else:
         title = tr("Сериал")
         subtitle = ""

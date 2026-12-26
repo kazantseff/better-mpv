@@ -214,7 +214,7 @@ def _folder_options(settings: dict[str, Any], folders: list[dict[str, str]]) -> 
         kind = folder.get("kind")
         if kind not in ("series", "anime", "movie") or not root:
             raise ValueError(tr("Выберите папку и раздел библиотеки."))
-        if any(c in root for c in ",;\r\n\0"):
+        if any(character in root for character in ",;\r\n\0"):
             raise ValueError(tr("В пути к папке нельзя использовать запятую или точку с запятой."))
         root = os.path.normpath(root)
         if root not in existing and not Path(root).is_absolute():
@@ -346,9 +346,9 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
         "open_gui": open_gui,
         "library_roots": roots,
         "library_kinds": {
-            p: kinds[p]
-            for p in roots
-            if isinstance(kinds, dict) and kinds.get(p) in ("series", "anime", "movie")
+            folder_path: kinds[folder_path]
+            for folder_path in roots
+            if isinstance(kinds, dict) and kinds.get(folder_path) in ("series", "anime", "movie")
         },
         "resume_state_file": state_file,
         "resume_legacy_state_file": legacy_state_file,

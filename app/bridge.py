@@ -570,8 +570,8 @@ class ControlBridge(QObject):
         return self.components.history_actions.annual_report(year)
 
     @Slot(str, str, int, bool)
-    def markProgress(self, key, path, season, watched):
-        return self.components.history_actions.mark_progress(key, path, season, watched)
+    def markProgress(self, key, path, season, is_watched):
+        return self.components.history_actions.mark_progress(key, path, season, is_watched)
 
     @Slot(str, str, str, result=bool)
     def editCollection(self, operation, name, value):

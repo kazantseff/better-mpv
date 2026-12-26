@@ -36,7 +36,7 @@ def viewing(journal, views):
             dict(title=name[:140], minutes=round((seconds or 0) / 60), finished_at_least_one=bool(finished)),
         )
     genres: Counter[str] = Counter()
-    for view in sorted(views.values(), key=lambda v: v["updated"], reverse=True):
+    for view in sorted(views.values(), key=lambda card: card["updated"], reverse=True):
         name = view["displayTitle"]
         if not _shareable_title(name):
             continue

@@ -387,7 +387,7 @@ def _series(show_dir, root, kind, episodes):
         "root": root,
         "kind": kind,
         "episode_count": len(episodes),
-        "seasons": [seasons_map[k] for k in sorted(seasons_map)],
+        "seasons": [seasons_map[season_number_key] for season_number_key in sorted(seasons_map)],
         "episodes": episodes,
     }
 
@@ -401,7 +401,7 @@ def scan_library(
     dates=True,
     excluded=(),
 ) -> ScanResult:
-    root_keys = {normalize_key(norm_path(r)) for r in (*roots, *excluded)}
+    root_keys = {normalize_key(norm_path(library_root)) for library_root in (*roots, *excluded)}
     old = {show["show_dir"]: show for show in (previous["shows"] if previous else [])}
     shows: list[ScannedShow] = []
     roots_info: list[LibraryRoot] = []
@@ -472,7 +472,9 @@ def scan_library(
     if (
         previous
         and len(previous["shows"]) == len(shows)
-        and all(a is b for a, b in zip(shows, previous["shows"]))
+        and all(
+            scanned_show is previous_show for scanned_show, previous_show in zip(shows, previous["shows"])
+        )
     ):
         shows = previous["shows"]
     return {

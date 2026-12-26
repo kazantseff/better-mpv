@@ -101,11 +101,11 @@ class ApplicationLoop:
             if interval != self.timer.interval():
                 self.timer.setInterval(interval)
         # Background title and artwork updates
-        gen_now = self.tmdb.generation
+        current_generation = self.tmdb.generation
         fetching_now = self.tmdb.is_fetching()
         changed = False
-        if gen_now != self.scan_state.metadata_generation:
-            self.scan_state.metadata_generation = gen_now
+        if current_generation != self.scan_state.metadata_generation:
+            self.scan_state.metadata_generation = current_generation
             changed = True
         if fetching_now != self.scan_state.fetching_metadata:
             self.scan_state.fetching_metadata = fetching_now

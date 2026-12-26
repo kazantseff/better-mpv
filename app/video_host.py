@@ -46,9 +46,9 @@ class VideoHost(QObject):
             QEvent.Type.MouseButtonRelease,
         ):
             if source.property("cinema"):
-                pos = event.position().toPoint()
-                if self._cursor != pos or event.type() != QEvent.Type.MouseMove:
-                    self._cursor = pos
+                cursor_position = event.position().toPoint()
+                if self._cursor != cursor_position or event.type() != QEvent.Type.MouseMove:
+                    self._cursor = cursor_position
                     source.setProperty("controlsShown", True)
                     self._hide.start()
         return False

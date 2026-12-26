@@ -186,9 +186,9 @@ def build_status_view(
         tr("auto · отсчёт {:g} с").format(countdown_s) if mode != "prompt" else tr("prompt · только Enter")
     )
     categories = [
-        c.strip()
-        for c in str(intro_cfg.get("skip_categories") or "").replace(";", ",").split(",")
-        if c.strip()
+        category.strip()
+        for category in str(intro_cfg.get("skip_categories") or "").replace(";", ",").split(",")
+        if category.strip()
     ]
     enabled = str(intro_cfg.get("enabled") or "yes").strip().lower() in ("yes", "true", "1", "on")
 
@@ -204,11 +204,11 @@ def build_status_view(
     player_ok = running
 
     uptime = max(0.0, time.time() - started_at)
-    series_count = sum(1 for s in built_shows if s.get("kind") == "series")
-    movies = sum(1 for s in built_shows if s.get("kind") == "movie")
-    anime_count = sum(1 for s in built_shows if s.get("kind") == "anime")
+    series_count = sum(1 for show in built_shows if show.get("kind") == "series")
+    movies = sum(1 for show in built_shows if show.get("kind") == "movie")
+    anime_count = sum(1 for show in built_shows if show.get("kind") == "anime")
     show_count = len(built_shows)
-    episode_count = sum(s["available_count"] for s in built_shows if s.get("kind") != "movie")
+    episode_count = sum(show["available_count"] for show in built_shows if show.get("kind") != "movie")
 
     return {
         "app": {
@@ -272,7 +272,7 @@ def build_status_view(
         },
         "providers": providers,
         "checksCheckedText": checks_text,
-        "providersAllOk": all(p["ok"] for p in providers),
+        "providersAllOk": all(provider["ok"] for provider in providers),
         "note": tr(
             "Папки библиотеки сохраняются в script-opts\\resume_last.conf. Токен TMDB хранится в intro_skip\\.env и в интерфейс не передаётся."
         ),
@@ -291,22 +291,22 @@ def storage_report(shows, views):
             continue
         by_season: dict[int, int] = {}
         size = count = 0
-        for ep in show["episodes"]:
-            if ep.get("missing"):
+        for episode in show["episodes"]:
+            if episode.get("missing"):
                 continue
-            path = ep["path"].replace(chr(92), "/").casefold()
+            path = episode["path"].replace(chr(92), "/").casefold()
             if path in seen:
                 continue
             seen.add(path)
             count += 1
-            if ep.get("bytes") is None:
+            if episode.get("bytes") is None:
                 unavailable += 1
                 continue
-            amount = ep["bytes"]
+            amount = episode["bytes"]
             size += amount
-            season = ep["season"]
-            by_season[season] = by_season.get(season, 0) + amount
-            labels = quality_labels(ep["filename"]) or quality_labels(show["folder"])
+            season_number = episode["season"]
+            by_season[season_number] = by_season.get(season_number, 0) + amount
+            labels = quality_labels(episode["filename"]) or quality_labels(show["folder"])
             label = next(iter(labels)) if len(labels) == 1 else tr("Без метки")
             quality[label] = quality.get(label, 0) + amount
         if not count:
@@ -314,9 +314,9 @@ def storage_report(shows, views):
         totals[show["kind"]] += size
         view = views.get(key, {})
         seasons = [
-            f"{s['label']}   {fmt_bytes(by_season[s['season']])}"
-            for s in show["seasons"]
-            if s["season"] in by_season and show["kind"] != "movie"
+            f"{season['label']}   {fmt_bytes(by_season[season['season']])}"
+            for season in show["seasons"]
+            if season["season"] in by_season and show["kind"] != "movie"
         ]
         rows.append(
             dict(
@@ -331,15 +331,19 @@ def storage_report(shows, views):
                 seasons=seasons,
             )
         )
-    rows.sort(key=lambda r: (-r["size"], r["title"].casefold()))
+    rows.sort(key=lambda row: (-row["size"], row["title"].casefold()))
     total = sum(totals.values())
     for row in rows:
         row["fraction"] = row.pop("size") / max(1, total)
 
     def segments(values):
         return [
-            dict(label=groups.get(k, k), amount=fmt_bytes(n), fraction=n / max(1, total))
-            for k, n in values.items()
+            dict(
+                label=groups.get(group_key, group_key),
+                amount=fmt_bytes(byte_count),
+                fraction=byte_count / max(1, total),
+            )
+            for group_key, byte_count in values.items()
         ]
 
     return dict(
@@ -347,6 +351,6 @@ def storage_report(shows, views):
         files=len(seen),
         unavailable=unavailable,
         groups=segments(totals),
-        qualities=segments(dict(sorted(quality.items(), key=lambda p: -p[1]))),
+        qualities=segments(dict(sorted(quality.items(), key=lambda quality_total: -quality_total[1]))),
         rows=rows,
     )

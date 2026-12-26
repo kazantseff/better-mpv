@@ -84,8 +84,8 @@ class Recommendations(QObject):
         self.backlog_store.set_saved(key, save, card)
 
     @Slot(str, str, QVARIANT_MAP, result=str)
-    def addManual(self, kind, title, hit):
-        return self.backlog_store.add_manual(kind, title, hit)
+    def addManual(self, kind, title, search_result):
+        return self.backlog_store.add_manual(kind, title, search_result)
 
     def __init__(self, *, parent, directory, preferences, catalog, lifetime, events, journal, logger, tmdb):
         super().__init__(parent)
@@ -151,7 +151,7 @@ class Recommendations(QObject):
         if request == -2:
             source = self.backlog_store.lookup(key)
         else:
-            source = next((c for c in self._cards_for(request) if c["key"] == key), None)
+            source = next((card for card in self._cards_for(request) if card["key"] == key), None)
         if not source:
             return {}
         return self.details.request(key, source, self.preferences.features["online"])
@@ -234,7 +234,8 @@ class Recommendations(QObject):
                         self.preferences.features["history"] and self.preferences.features["record"],
                     ),
                     "accounts": [
-                        r["email"] + " · " + r["client_id"][-6:] for r in account.get("registrations", [])
+                        registration["email"] + " · " + registration["client_id"][-6:]
+                        for registration in account.get("registrations", [])
                     ],
                     "titleNotes": profile.get("title_notes", {}),
                     "notes": profile.get("notes", ""),
@@ -242,7 +243,9 @@ class Recommendations(QObject):
                     "requests": profile.get("requests", []),
                     "feedback": profile.get("feedback", []),
                     "requestPicks": [cards for _, cards in saved],
-                    "votes": {v["key"]: v["vote"] for v in profile.get("feedback", [])},
+                    "votes": {
+                        vote_entry["key"]: vote_entry["vote"] for vote_entry in profile.get("feedback", [])
+                    },
                 }
             )
         except STORAGE_ERRORS:
@@ -308,7 +311,7 @@ class Recommendations(QObject):
 
     @Slot(str, int)
     def changeFeedback(self, key, vote):
-        item = next((v for v in self.status["feedback"] if v["key"] == key), None)
+        item = next((vote_entry for vote_entry in self.status["feedback"] if vote_entry["key"] == key), None)
         if item and vote in (-1, 0, 1):
             self._vote(item, vote)
 
@@ -327,8 +330,10 @@ class Recommendations(QObject):
             self.status.update({"error": "storage"})
             self.changed.emit()
             return
-        items = [v for v in feedback if v["key"] != card["key"]]
-        if vote and not any(v["key"] == card["key"] and v["vote"] == vote for v in feedback):
+        items = [vote_entry for vote_entry in feedback if vote_entry["key"] != card["key"]]
+        if vote and not any(
+            vote_entry["key"] == card["key"] and vote_entry["vote"] == vote for vote_entry in feedback
+        ):
             items.append(dict(key=card["key"], title=card["title"], year=card["year"], vote=vote))
         self._save(feedback=items[-60:])
 

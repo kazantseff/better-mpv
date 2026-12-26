@@ -26,24 +26,26 @@ def has_cyrillic(text: Any) -> bool:
 
 
 def title_score(query: str, names: list[str]) -> float:
-    q = normalize_title(query)
-    if not q:
+    normalized_query = normalize_title(query)
+    if not normalized_query:
         return 0.0
     best = 0.0
-    q_tokens = set(q.split())
+    query_tokens = set(normalized_query.split())
     for raw in names:
-        n = normalize_title(raw)
-        if not n:
+        normalized_title = normalize_title(raw)
+        if not normalized_title:
             continue
-        if q == n:
+        if normalized_query == normalized_title:
             return 1.0
-        if n.startswith(q) or q.startswith(n):
-            score = 0.85 + 0.1 * min(len(q), len(n)) / max(len(q), len(n))
+        if normalized_title.startswith(normalized_query) or normalized_query.startswith(normalized_title):
+            score = 0.85 + 0.1 * min(len(normalized_query), len(normalized_title)) / max(
+                len(normalized_query), len(normalized_title)
+            )
         else:
-            ratio = difflib.SequenceMatcher(None, q, n).ratio()
-            n_tokens = set(n.split())
-            union = q_tokens | n_tokens
-            jaccard = len(q_tokens & n_tokens) / len(q_tokens | n_tokens) if union else 0.0
+            ratio = difflib.SequenceMatcher(None, normalized_query, normalized_title).ratio()
+            title_tokens = set(normalized_title.split())
+            union = query_tokens | title_tokens
+            jaccard = len(query_tokens & title_tokens) / len(query_tokens | title_tokens) if union else 0.0
             score = max(ratio, 0.6 * ratio + 0.4 * jaccard)
         if score > best:
             best = score

@@ -83,7 +83,9 @@ class MediaLibrary:
             roots = list(self.settings.get("library_roots") or [])
             if not flags.get("movie", True):
                 roots = [
-                    r for r in roots if library_kind(r, self.settings.get("library_kinds", {})) != "movie"
+                    library_root
+                    for library_root in roots
+                    if library_kind(library_root, self.settings.get("library_kinds", {})) != "movie"
                 ]
             self._raw = scan_library(
                 roots,
@@ -108,11 +110,13 @@ class MediaLibrary:
 
     def _catalog_with_retained_titles(self, raw):
         # Keep the disk scan and its file counts independent of retained cards.
-        roots = {normalize_key(r["path"]): r["kind"] for r in raw["roots"]}
+        roots = {normalize_key(library_root["path"]): library_root["kind"] for library_root in raw["roots"]}
         if not roots or not self.repository:
             return raw["shows"]
-        shows = {s["id"]: s for s in raw["shows"]}
-        configured = {normalize_key(norm_path(r)) for r in self.settings["library_roots"]}
+        shows = {scanned_show["id"]: scanned_show for scanned_show in raw["shows"]}
+        configured = {
+            normalize_key(norm_path(library_root)) for library_root in self.settings["library_roots"]
+        }
         for key, path, root, added, kind, saved in self.repository.sync_titles(raw["shows"]):
             current = shows.get(key)
             if roots.get(normalize_key(root)) != kind or (current and current["kind"] != kind):
@@ -129,9 +133,9 @@ class MediaLibrary:
                 if normalize_key(path) in configured:
                     continue
                 paths = {
-                    p: stamp
-                    for p, stamp in saved.items()
-                    if normalize_key(os.path.dirname(p)) not in configured
+                    episode_path: stamp
+                    for episode_path, stamp in saved.items()
+                    if normalize_key(os.path.dirname(episode_path)) not in configured
                 }
                 if not paths:
                     continue
@@ -238,7 +242,13 @@ class MediaLibrary:
             self._per_show[key] = CachedShow(group, threshold, counts, show)
             shows.append(show)
         shows.extend(self._fileless_entries(entries, ratings))
-        shows.sort(key=lambda s: (-s["updated"], s["folder"].lower(), s["id"]))
+        shows.sort(
+            key=lambda scanned_show: (
+                -scanned_show["updated"],
+                scanned_show["folder"].lower(),
+                scanned_show["id"],
+            )
+        )
         result: CatalogSnapshot = {
             "shows": shows,
             "roots": raw["roots"],

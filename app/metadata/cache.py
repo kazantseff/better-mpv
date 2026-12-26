@@ -183,7 +183,11 @@ class MetadataCache:
             if not isinstance(data.get(field), str):
                 data[field] = ""
         genres = data.get("genres")
-        data["genres"] = [s for s in genres if isinstance(s, str) and s] if isinstance(genres, list) else []
+        data["genres"] = (
+            [genre for genre in genres if isinstance(genre, str) and genre]
+            if isinstance(genres, list)
+            else []
+        )
         rating = parse_float(data.get("rating"), -1.0)
         data["rating"] = rating if 0 <= rating <= 10 else None
         for field in ("poster_file", "backdrop_file"):

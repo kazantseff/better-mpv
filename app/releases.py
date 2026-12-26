@@ -50,7 +50,7 @@ class ReleaseCalendar(QObject):
         for key, series in self._shows():
             view = self.catalog.cards[key]
             entries = cache.get(series, {}).get("episodes", [])
-            items = [ep for ep in entries if ep["day"] >= today]
+            items = [episode for episode in entries if episode["day"] >= today]
             if not self.preferences.features["online"]:
                 note = tr("Загрузка TMDB отключена")
             elif series == "0":
@@ -65,7 +65,7 @@ class ReleaseCalendar(QObject):
                 note = tr("Обновление…")
             else:
                 note = "" if items else tr("Дата пока неизвестна")
-            items.sort(key=lambda ep: ep["day"])
+            items.sort(key=lambda episode: episode["day"])
             first = items[0] if items else dict(day="", label="")
             result.append(
                 dict(
@@ -91,10 +91,13 @@ class ReleaseCalendar(QObject):
         cache = self.journal.options.get("air_dates", {})
         ids = {series for _, series in self._shows() if series != "0"}
         due = [
-            s
-            for s in ids
+            series_id
+            for series_id in ids
             if force
-            or (s not in self._failures and time.time() - cache.get(s, {}).get("updated", 0) > 6 * 3600)
+            or (
+                series_id not in self._failures
+                and time.time() - cache.get(series_id, {}).get("updated", 0) > 6 * 3600
+            )
         ]
         if due:
             self._busy = True

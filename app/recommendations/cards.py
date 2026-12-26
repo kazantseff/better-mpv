@@ -53,8 +53,10 @@ def parse_cards(raw: str) -> list[Pick]:
         if item.get("format") not in ("movie", "tv") or type(item.get("year")) is not int:
             continue
         if not 1800 <= item["year"] <= 2100 or not all(
-            isinstance(item.get(k), str) and item[k].strip() and len(item[k]) <= limit
-            for k, limit in (("title", 180), ("synopsis", 800), ("why", 800))
+            isinstance(item.get(field_name), str)
+            and item[field_name].strip()
+            and len(item[field_name]) <= limit
+            for field_name, limit in (("title", 180), ("synopsis", 800), ("why", 800))
         ):
             continue
         title = item["title"].strip()
@@ -102,9 +104,9 @@ def _pick_match(card, tmdb, token):
                 continue
             distance = abs(int(date[:4]) - card["year"])
             names = [
-                candidate.get(k)
-                for k in ("title", "original_title", "name", "original_name")
-                if candidate.get(k)
+                candidate.get(field_name)
+                for field_name in ("title", "original_title", "name", "original_name")
+                if candidate.get(field_name)
             ]
             scores = [title_score(title, names) for title in titles]
             exact = max(scores) == 1

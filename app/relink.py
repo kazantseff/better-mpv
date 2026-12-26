@@ -84,10 +84,10 @@ def identify(journal, shows):
     for path, (size, _, digest, key, kind, _) in saved.items():
         sources[kind, size, digest].append(path)
     for show in shows:
-        for ep in show["episodes"]:
-            path = normalize_key(ep["path"])
+        for episode in show["episodes"]:
+            path = normalize_key(episode["path"])
             live[path] = show
-            sample = fingerprint(ep["path"], saved.get(path))
+            sample = fingerprint(episode["path"], saved.get(path))
             if sample:
                 samples[path] = sample[:3]
                 targets[show["kind"], sample[0], sample[2]].append(path)
@@ -132,8 +132,8 @@ def identify(journal, shows):
                 db.execute(
                     f"UPDATE {table} SET path=?, root=? WHERE id=?", (show["show_dir"], show["root"], key)
                 )
-            for ep in show["episodes"]:
-                path = normalize_key(ep["path"])
+            for episode in show["episodes"]:
+                path = normalize_key(episode["path"])
                 old = moves.get(path)
                 if old and saved[old][3] == key:
                     _move_path(db, old, path)

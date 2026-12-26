@@ -25,7 +25,7 @@ class LibraryGrid:
         kind = self.location.page if self.location.page in ("series", "anime", "movie") else "all"
         views = self.catalog.all_cards
         if kind != "all":
-            views = [v for v in views if v.get("kind") == kind]
+            views = [card for card in views if card.get("kind") == kind]
         query = self.location.search.strip().lower()
         if query:
             tokens = query.split()
@@ -43,7 +43,9 @@ class LibraryGrid:
                     filtered.append(view)
             views = filtered
         views = self.filter_library(views)
-        views = sorted(views, key=lambda v: str(v.get("displayTitle") or v.get("folder") or "").casefold())
+        views = sorted(
+            views, key=lambda card: str(card.get("displayTitle") or card.get("folder") or "").casefold()
+        )
         self.catalog.visible_cards = views
         self.catalog.rows.update_rows(views)
         self.events.library_shows_changed.emit()
@@ -91,7 +93,11 @@ class LibraryGrid:
             if (
                 not value
                 or len(value) > 60
-                or any(k.casefold() == value.casefold() for k in groups if k != name)
+                or any(
+                    collection_name.casefold() == value.casefold()
+                    for collection_name in groups
+                    if collection_name != name
+                )
             ):
                 self.events.toast.emit(tr("Введите уникальное название коллекции"), "error")
                 return False
@@ -102,7 +108,9 @@ class LibraryGrid:
             del groups[name]
         elif operation == "toggle" and name in groups and value in self.catalog.cards:
             members = groups[name]
-            groups[name] = [s for s in members if s != value] if value in members else members + [value]
+            groups[name] = (
+                [member for member in members if member != value] if value in members else members + [value]
+            )
         else:
             return False
         if not self.preferences.save("collections", groups):

@@ -219,7 +219,7 @@ class SeasonSource:
         """Cache missing episode stills at w300 resolution."""
         if tmdb_id <= 0 or not episodes:
             return {}
-        wanted = {int(x) for x in (only or []) if int(x) > 0}
+        wanted = {int(episode_number) for episode_number in (only or []) if int(episode_number) > 0}
         jobs: list[tuple[str, str, str]] = []
         for raw_number, item in episodes.items():
             if not isinstance(item, dict):

@@ -16,9 +16,13 @@ KIND_LABELS = {
 
 def fmt_time(seconds: Any) -> str:
     total = max(0, int(float(seconds or 0)))
-    h, rem = divmod(total, 3600)
-    m, s = divmod(rem, 60)
-    return f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m}:{s:02d}"
+    hours, remainder = divmod(total, 3600)
+    minutes, remaining_seconds = divmod(remainder, 60)
+    return (
+        f"{hours}:{minutes:02d}:{remaining_seconds:02d}"
+        if hours > 0
+        else f"{minutes}:{remaining_seconds:02d}"
+    )
 
 
 def fmt_human(seconds: Any) -> str:
@@ -28,8 +32,8 @@ def fmt_human(seconds: Any) -> str:
     mins = int(round(total / 60.0))
     if mins < 60:
         return tr("{} мин").format(mins)
-    h, m = divmod(mins, 60)
-    return tr("{} ч {} мин").format(h, m) if m else tr("{} ч").format(h)
+    hours, minutes = divmod(mins, 60)
+    return tr("{} ч {} мин").format(hours, minutes) if minutes else tr("{} ч").format(hours)
 
 
 def fmt_bytes(value: Any) -> str:
@@ -92,10 +96,10 @@ def local_file_url(path: Any) -> str:
     if not path:
         return ""
     try:
-        p = Path(path)
-        if not p.is_file():
+        local_path = Path(path)
+        if not local_path.is_file():
             return ""
-        return p.resolve().as_uri()
+        return local_path.resolve().as_uri()
     except (OSError, ValueError):
         return ""
 

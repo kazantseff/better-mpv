@@ -209,7 +209,12 @@ class SessionReports:
             peakTime=elapsed(duration),
             bestMonth=best,
             bestTime=elapsed(maximum),
-            genres=[name for name, _ in sorted(genres.items(), key=lambda p: (-p[1], p[0]))[:3]],
+            genres=[
+                name
+                for name, _ in sorted(
+                    genres.items(), key=lambda genre_total: (-genre_total[1], genre_total[0])
+                )[:3]
+            ],
             months=[dict(time=elapsed(months[i]), fraction=months[i] / maximum) for i in range(1, 13)],
         )
 
@@ -236,13 +241,13 @@ class SessionReports:
         start = today - timedelta(days=7 * 25 + today.weekday())
         calendar = []
         for i in range(26 * 7):
-            d = start + timedelta(days=i)
-            seconds = days[d.isoformat()]
+            calendar_day = start + timedelta(days=i)
+            seconds = days[calendar_day.isoformat()]
             calendar.append(
                 dict(
-                    future=d > today,
-                    today=d == today,
-                    label=d.strftime("%d.%m.%Y"),
+                    future=calendar_day > today,
+                    today=calendar_day == today,
+                    label=calendar_day.strftime("%d.%m.%Y"),
                     time=elapsed(seconds),
                     level=min(1.0, (seconds / 7200) ** 0.5),
                     hour=seconds >= 3600,
@@ -261,8 +266,16 @@ class SessionReports:
             total=elapsed(sum(days.values())),
             days=len(days),
             completed=completed,
-            year=elapsed(sum(v for k, v in days.items() if k.startswith(str(today.year)))),
-            month=elapsed(sum(v for k, v in days.items() if k.startswith(month))),
+            year=elapsed(
+                sum(
+                    daily_seconds
+                    for date_key, daily_seconds in days.items()
+                    if date_key.startswith(str(today.year))
+                )
+            ),
+            month=elapsed(
+                sum(daily_seconds for date_key, daily_seconds in days.items() if date_key.startswith(month))
+            ),
             calendar=calendar,
             top=top,
             start=start.strftime("%d.%m"),

@@ -25,10 +25,15 @@ class TrackPreferences:
         # A click on a track already active in mpv produces no state change.
         raw = self.session.raw
         episode_match = self.catalog.playable.get(normalize_key(raw.get("path")))
-        pref = preference(raw, kind)
-        if self.preferences.features["tracks"] and episode_match and pref and str(pref["id"]) == str(value):
+        saved_track = preference(raw, kind)
+        if (
+            self.preferences.features["tracks"]
+            and episode_match
+            and saved_track
+            and str(saved_track["id"]) == str(value)
+        ):
             name = "tracks/" + episode_match["show"]["id"]
-            self.preferences.save(name, {**self.journal.options.get(name, {}), kind: pref})
+            self.preferences.save(name, {**self.journal.options.get(name, {}), kind: saved_track})
 
     def forget_tracks(self, key):
         if key and self.preferences.save("tracks/" + key, {}):

@@ -90,7 +90,11 @@ class PlaybackObserver:
             if "visibility" in saved and saved["visibility"] != current["visibility"]:
                 self.commands.send("visibility", {"visible": saved["visibility"]})
         else:
-            changes = {k: v for k, v in current.items() if v is not None and v != self.previous_tracks[k]}
+            changes = {
+                track_kind: selected_track
+                for track_kind, selected_track in current.items()
+                if selected_track is not None and selected_track != self.previous_tracks[track_kind]
+            }
             for kind in ("audio", "sub"):
                 if kind in changes and self.restoring.pop(kind, None) == changes[kind]["id"]:
                     del changes[kind]

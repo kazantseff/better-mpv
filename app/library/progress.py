@@ -206,7 +206,7 @@ def apply_progress(
         "seasons": seasons,
         "episodes": episodes,
         "completed_episode_count": completed_episode_count,
-        "watch_count": min((ep["watch_count"] for ep in episodes), default=0),
+        "watch_count": min((episode["watch_count"] for episode in episodes), default=0),
         "started_count": started_count,
         "progress": progress_summary,
         "updated": updated,

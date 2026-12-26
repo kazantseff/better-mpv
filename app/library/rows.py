@@ -37,7 +37,11 @@ class LibraryRows(QAbstractListModel):
 
     def update_rows(self, rows: list[ShowView]) -> None:
         before, after = len(self._rows), len(rows)
-        changed = [i for i, (a, b) in enumerate(zip(self._rows, rows)) if a is not b]
+        changed = [
+            i
+            for i, (previous_card, updated_card) in enumerate(zip(self._rows, rows))
+            if updated_card is not previous_card
+        ]
         if after < before:
             self.beginRemoveRows(QModelIndex(), after, before - 1)
         elif after > before:

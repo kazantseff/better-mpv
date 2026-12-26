@@ -59,7 +59,11 @@ class PickDetails:
                         card["genres"] = genre_names(cached["genres"])
                         needs_genres = False
                 reason = enrich(card, tmdb) if online and (not card.get("poster") or needs_genres) else ""
-                result = {k: card[k] for k in ("rating", "url", "tmdbRef", "genres") if card.get(k)}
+                result = {
+                    field_name: card[field_name]
+                    for field_name in ("rating", "url", "tmdbRef", "genres")
+                    if card.get(field_name)
+                }
                 result["needsToken"] = reason == "token"
                 result["posterUrl"] = tmdb.pick_poster(
                     card.get("poster", ""), card.get("tmdbRef", ""), epoch, online

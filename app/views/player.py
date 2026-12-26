@@ -29,7 +29,7 @@ from views.models import CurrentFileView, NextEpisodeView, PlayerView, TrackView
 
 
 def _track_view(track: dict[str, Any], index: int) -> TrackView:
-    ttype = track.get("type") or "audio"
+    track_type = track.get("type") or "audio"
     lang = track.get("lang") or ""
     external = bool(track.get("external"))
     codec = str(track.get("codec") or "").upper()
@@ -45,12 +45,12 @@ def _track_view(track: dict[str, Any], index: int) -> TrackView:
     name = track.get("title") or tr("Дорожка {}").format(index + 1)
     return {
         "id": track.get("id"),
-        "type": ttype,
+        "type": track_type,
         "lang": lang,
-        "langLabel": lang_label(lang, external, ttype),
+        "langLabel": lang_label(lang, external, track_type),
         "title": track.get("title") or "",
         "name": name,
-        "note": " · ".join(parts) if parts else (tr("Аудио") if ttype == "audio" else tr("Субтитры")),
+        "note": " · ".join(parts) if parts else (tr("Аудио") if track_type == "audio" else tr("Субтитры")),
         "selected": bool(track.get("selected")),
         "external": external,
         "default": bool(track.get("default")),
@@ -211,7 +211,7 @@ def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Any) -
             parts.append(episode_title)
         elif filename:
             parts.append(filename)
-        subtitle = " · ".join(p for p in parts if p)
+        subtitle = " · ".join(part for part in parts if part)
     poster_url = local_file_url(tmdb.poster_file(show)) if tmdb is not None else ""
     backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""
     next_info, next_full = _next_episode(show, following, tmdb)
@@ -269,7 +269,7 @@ def _external_file(current: CurrentFileView, raw: PlayerState, path: str) -> Non
                 "season": int(info.get("season") or 0),
                 "episodeNumber": int(info.get("episode") or 0),
                 "initials": initials(title),
-                "subtitle": " · ".join(p for p in (label, filename) if p),
+                "subtitle": " · ".join(part for part in (label, filename) if part),
             }
         )
     else:

@@ -96,23 +96,23 @@ class HistoryController:
     def annual_report(self, year):
         return self.journal.annual_report(self.catalog.cards, year)
 
-    def mark_progress(self, key, path, season, watched):
+    def mark_progress(self, key, path, season, is_watched):
         show = self.catalog.shows.get(key)
         if not show:
             return
         episodes = [
-            e
-            for e in show["episodes"]
-            if (not path or path == e["path"]) and (season < 0 or season == e["season"])
+            episode
+            for episode in show["episodes"]
+            if (not path or path == episode["path"]) and (season < 0 or season == episode["season"])
         ]
         if not episodes:
             return
         try:
-            self.journal.mark(episodes, watched)
+            self.journal.mark(episodes, is_watched)
         except sqlite3.Error as exc:
             self.events.toast.emit(str(exc), "error")
             return
         self.scans.reload()
         self.events.toast.emit(
-            tr("Отмечено как просмотренное") if watched else tr("Прогресс сброшен"), "success"
+            tr("Отмечено как просмотренное") if is_watched else tr("Прогресс сброшен"), "success"
         )

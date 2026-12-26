@@ -105,12 +105,12 @@ class PlayerManager:
         self._expected_exit = False
         self._mpv_pid = int(pid) if isinstance(pid, (int, float)) else (saved or {}).get("pid")
         self._generation += 1
-        gen = self._generation
+        generation = self._generation
         self._store_state(initial)
         if remember:
             self.address.write(pipe, self._mpv_pid)
         monitor = threading.Thread(
-            target=self._monitor_loop, args=(ipc, gen), name="mpv-monitor", daemon=True
+            target=self._monitor_loop, args=(ipc, generation), name="mpv-monitor", daemon=True
         )
         self._monitor = monitor
         self._log(f"reconnected to mpv pid={self._mpv_pid}")
@@ -230,10 +230,10 @@ class PlayerManager:
             self._expected_exit = False
             self._mpv_pid = process.pid
             self._generation += 1
-            gen = self._generation
+            generation = self._generation
             self._store_state(initial)
             monitor = threading.Thread(
-                target=self._monitor_loop, args=(ipc, gen), name="mpv-monitor", daemon=True
+                target=self._monitor_loop, args=(ipc, generation), name="mpv-monitor", daemon=True
             )
             self._monitor = monitor
             self._log(f"launched mpv pid={process.pid}")

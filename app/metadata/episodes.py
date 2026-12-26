@@ -66,19 +66,19 @@ class EpisodeQueue:
     @staticmethod
     def _local_episode_map(show: Mapping[str, Any]) -> dict[int, list[int]]:
         result: dict[int, list[int]] = {}
-        for ep in show.get("episodes") or []:
-            if not isinstance(ep, dict):
+        for episode in show.get("episodes") or []:
+            if not isinstance(episode, dict):
                 continue
             try:
-                season = int(ep.get("season") or 0)
-                episode = int(ep.get("episode") or 0)
+                season = int(episode.get("season") or 0)
+                episode_number = int(episode.get("episode") or 0)
             except (TypeError, ValueError):
                 continue
-            if season < 0 or episode <= 0:
+            if season < 0 or episode_number <= 0:
                 continue
             numbers = result.setdefault(season, [])
-            if episode not in numbers:
-                numbers.append(episode)
+            if episode_number not in numbers:
+                numbers.append(episode_number)
         return result
 
     def request_episode_ratings(

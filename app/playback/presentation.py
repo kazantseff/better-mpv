@@ -99,7 +99,10 @@ class PlayerPresenter:
 
     @property
     def playback_summary(self) -> dict[str, Any]:
-        return {k: self.session.view.get(k) for k in ("running", "connected", "paused", "idle", "current")}
+        return {
+            field_name: self.session.view.get(field_name)
+            for field_name in ("running", "connected", "paused", "idle", "current")
+        }
 
     @property
     def player_time(self) -> dict[str, Any]:

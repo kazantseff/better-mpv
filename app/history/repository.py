@@ -36,7 +36,10 @@ class HistoryRepository:
         with self.db() as db:
             self._create_tables(db)
             self._migrate(db)
-            self.options = {k: json.loads(v) for k, v in db.execute("SELECT * FROM options")}
+            self.options = {
+                option_key: json.loads(option_value)
+                for option_key, option_value in db.execute("SELECT * FROM options")
+            }
         self.moved_paths = {}
         self.original_titles = {}
 
@@ -142,10 +145,10 @@ class HistoryRepository:
             if normalize_key(path) not in (moved or {})
         }
         paths = {}
-        for ep in show["episodes"]:
-            path = ep["path"]
+        for episode in show["episodes"]:
+            path = episode["path"]
             _, stamp = absent.pop(normalize_key(path), (path, 0))
-            paths[path] = ep.get("added", stamp)
+            paths[path] = episode.get("added", stamp)
         paths.update(absent.values())
         series_row = (*row, show["kind"], json.dumps(paths))
         if series_row != prior:
@@ -186,9 +189,9 @@ class HistoryRepository:
             prior = db.execute(f"SELECT * FROM {table} WHERE id=?", (show["id"],)).fetchone()
             self._save_card(db, show, prior)
             for episode in show["episodes"]:
-                p = episode.get("progress")
-                if p:
-                    self._save_progress(db, normalize_key(episode["path"]), p)
+                progress = episode.get("progress")
+                if progress:
+                    self._save_progress(db, normalize_key(episode["path"]), progress)
 
     @staticmethod
     def _save_progress(db, path, progress):
@@ -207,7 +210,11 @@ class HistoryRepository:
         for name in ("matches", "following"):
             before = self.options.get(name, {})
             if before.keys() & keys:
-                updates[name] = {k: v for k, v in before.items() if k not in keys}
+                updates[name] = {
+                    option_key: option_value
+                    for option_key, option_value in before.items()
+                    if option_key not in keys
+                }
                 db.execute("INSERT OR REPLACE INTO options VALUES (?,?)", (name, json.dumps(updates[name])))
         return updates
 
@@ -356,28 +363,33 @@ class HistoryRepository:
         with self.db() as db:
             db.executemany(
                 "INSERT OR REPLACE INTO progress VALUES (?,?,0,0,?)",
-                [(normalize_key(e["path"]), now + i / 1000000, is_watched) for i, e in enumerate(episodes)],
+                [
+                    (normalize_key(episode["path"]), now + i / 1000000, is_watched)
+                    for i, episode in enumerate(episodes)
+                ],
             )
 
     def merge(self, entries: dict[str, PlaybackProgress], index: dict[str, IndexedPath]) -> None:
         # An external deletion has no Storage confirmation to save mpv's
         # resume entry before it eventually drops out of the recent files.
         missing = {
-            path: p
-            for path, p in entries.items()
-            if index[path].get("missing") or normalize_key(p.get("original_path")) in self.moved_paths
+            path: progress
+            for path, progress in entries.items()
+            if index[path].get("missing") or normalize_key(progress.get("original_path")) in self.moved_paths
         }
         with self.db() as db:
-            for path, stamp, pos, dur, done in db.execute("SELECT * FROM progress"):
+            for path, stamp, position, duration, done in db.execute("SELECT * FROM progress"):
                 if path not in index or (entries[path]["updated"] if path in entries else 0) > stamp:
                     continue
                 missing.pop(path, None)
-                if not done and not pos:
+                if not done and not position:
                     entries.pop(path, None)
                 else:
-                    entries[path] = dict(position=pos, duration=dur, finished=bool(done), updated=stamp)
-            for path, p in missing.items():
-                self._save_progress(db, path, p)
+                    entries[path] = dict(
+                        position=position, duration=duration, finished=bool(done), updated=stamp
+                    )
+            for path, progress in missing.items():
+                self._save_progress(db, path, progress)
 
     def save_session(self, session: LiveSession) -> int | None:
         with self.db() as db:

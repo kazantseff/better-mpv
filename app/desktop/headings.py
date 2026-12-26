@@ -27,7 +27,7 @@ class Headings:
         total = len(views)
         episodes = built["episode_count"] if built else 0
         if self.location.page in ("series", "anime"):
-            episodes = sum(v["episodeCount"] for v in views if v["kind"] == self.location.page)
+            episodes = sum(card["episodeCount"] for card in views if card["kind"] == self.location.page)
 
         if self.location.page == "continue":
             title = tr("Продолжить просмотр")
@@ -36,8 +36,8 @@ class Headings:
                 if self.scan_state.library_error and not self.scan_state.loading:
                     subtitle = tr("Ошибка загрузки библиотеки")
             else:
-                n = len(self.catalog.continue_cards)
-                subtitle = tr("Начато: {} · В библиотеке: {}").format(n, total)
+                continue_count = len(self.catalog.continue_cards)
+                subtitle = tr("Начато: {} · В библиотеке: {}").format(continue_count, total)
         elif self.location.page in ("series", "anime"):
             title = tr("Сериалы") if self.location.page == "series" else tr("Аниме")
             query = self.location.search.strip()

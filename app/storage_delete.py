@@ -34,7 +34,7 @@ def inspect_video(path, roots):
 
 
 def snapshot(show, roots, playing):
-    paths = dict.fromkeys(Path(ep["path"]) for ep in show["episodes"] if not ep.get("missing"))
+    paths = dict.fromkeys(Path(episode["path"]) for episode in show["episodes"] if not episode.get("missing"))
     if not paths or (show["kind"] == "movie" and len(paths) != 1):
         raise ValueError(tr("Список файлов изменился. Обновите библиотеку."))
     if playing and any(normalize_key(path) == normalize_key(playing) for path in paths):

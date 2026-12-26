@@ -106,7 +106,7 @@ class ScanController:
             if not self.lifetime.closing and self.preferences.features["online"]:
                 shows = built.get("shows") or []
                 if reasons == {"folders"}:
-                    shows = [s for s in shows if s["id"] not in self.catalog.shows]
+                    shows = [show for show in shows if show["id"] not in self.catalog.shows]
                 if shows or reasons != {"folders"}:
                     self.tmdb.prefetch(shows, expected_epoch=epoch)
             generation = self.tmdb.generation
@@ -206,17 +206,17 @@ class ScanController:
     def prefetch_metadata(self, built: CatalogSnapshot) -> None:
         self.scan_state.progress_mtime = self.file_mtime()
 
-        gen_before = self.tmdb.generation
+        generation_before_prefetch = self.tmdb.generation
         if self.scan_state.asynchronous:
             # The windowed app has already checked files in _scan_worker.
-            self.sync_metadata_state(gen_before)
+            self.sync_metadata_state(generation_before_prefetch)
             return
         if self.preferences.features["online"]:
             self.tmdb.prefetch(built.get("shows") or [])
-        self.sync_metadata_state(gen_before)
+        self.sync_metadata_state(generation_before_prefetch)
 
-    def sync_metadata_state(self, gen_before: int) -> None:
-        self.scan_state.metadata_generation = gen_before
+    def sync_metadata_state(self, generation_before_prefetch: int) -> None:
+        self.scan_state.metadata_generation = generation_before_prefetch
         fetching_now = self.tmdb.is_fetching()
         if fetching_now != self.scan_state.fetching_metadata:
             self.scan_state.fetching_metadata = fetching_now

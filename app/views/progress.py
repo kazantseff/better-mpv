@@ -14,9 +14,9 @@ from views.models import ProgressView
 def _episode_by_path(show: LibraryShow, path: Any) -> Episode | None:
     if not path:
         return None
-    for ep in show.get("episodes") or []:
-        if ep.get("path") == path:
-            return ep
+    for episode in show.get("episodes") or []:
+        if episode.get("path") == path:
+            return episode
     return None
 
 

@@ -110,7 +110,7 @@ def _show_metadata(show: LibraryShow, tmdb: Any) -> ShowMetadataView:
     overview = str(meta.get("overview") or "")
     year = meta.get("year")
     rating = meta.get("rating")
-    genres = [str(g) for g in (meta.get("genres") or []) if g]
+    genres = [str(genre) for genre in (meta.get("genres") or []) if genre]
     meta_available = bool(meta)
     poster_url = local_file_url(tmdb.poster_file(show)) if tmdb is not None else ""
     backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""

@@ -101,7 +101,14 @@ class SettingsController:
             self.events.toast.emit(tr("Не удалось сохранить изменения: {}").format(exc), "error")
             return
         statuses = ("Не начато", "В процессе", "Просмотрено")
-        status = next((s for s in statuses if tr(s) == self.location.selected_filters.get("status")), None)
+        status = next(
+            (
+                status_label
+                for status_label in statuses
+                if tr(status_label) == self.location.selected_filters.get("status")
+            ),
+            None,
+        )
         i18n.set_language(code)
         self.settings["language"] = code
         if status:

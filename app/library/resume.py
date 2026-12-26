@@ -148,9 +148,9 @@ def _resolve_missing_path(
                 candidates.append(os.path.join(root, show_comp, base))
 
     exact = {
-        hit["path"]
+        candidate_entry["path"]
         for candidate in candidates
-        if (hit := by_norm.get(normalize_key(candidate))) and not hit.get("missing")
+        if (candidate_entry := by_norm.get(normalize_key(candidate))) and not candidate_entry.get("missing")
     }
     if len(exact) == 1:
         return next(iter(exact))
@@ -184,14 +184,14 @@ def path_index(raw_shows: list[ScannedShow]) -> PathIndex:
     by_norm: dict[str, IndexedPath] = {}
     by_basename: dict[str, list[IndexedPath]] = {}
     for show in raw_shows:
-        for ep in show["episodes"]:
-            item: IndexedPath = {"path": ep["path"], "show_id": show["id"]}
-            by_norm[normalize_key(ep["path"])] = item
+        for episode in show["episodes"]:
+            item: IndexedPath = {"path": episode["path"], "show_id": show["id"]}
+            by_norm[normalize_key(episode["path"])] = item
             # Retained cards accept exact progress only, never a relocated file's progress.
-            if ep.get("missing") or show.get("missing"):
+            if episode.get("missing") or show.get("missing"):
                 item["missing"] = True
                 continue
-            by_basename.setdefault(ep["filename"].lower(), []).append(item)
+            by_basename.setdefault(episode["filename"].lower(), []).append(item)
 
     return PathIndex(by_norm, by_basename)
 
@@ -220,14 +220,14 @@ def resolve_all_progress(
             unresolved += 1
             continue
         target = by_norm[normalize_key(actual)]
-        pos = float(entry["position"])
-        dur = float(entry["duration"])
-        finished = resume_finished(pos, dur, threshold, entry["finished"])
+        position = float(entry["position"])
+        duration = float(entry["duration"])
+        finished = resume_finished(position, duration, threshold, entry["finished"])
         item: PlaybackProgress = {
             "path": target["path"],
             "original_path": source_path,
-            "position": max(0.0, pos),
-            "duration": max(0.0, dur),
+            "position": max(0.0, position),
+            "duration": max(0.0, duration),
             "updated": float(entry["updated"]),
             "finished": bool(finished),
             "relocated": normalize_key(source_path) != normalize_key(target["path"]),
@@ -245,6 +245,6 @@ def resolve_all_progress(
         "legacy_used": progress["legacy_used"],
         "unresolved": unresolved,
         "state_file": progress["state_file"],
-        "relocated_count": sum(1 for e in resolved_map.values() if e["relocated"]),
+        "relocated_count": sum(1 for resolved in resolved_map.values() if resolved["relocated"]),
     }
     return resolved_map, summary

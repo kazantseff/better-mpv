@@ -74,22 +74,23 @@ class CatalogPresenter:
         if self.tmdb.generation == self.view_generation:
             self.published_revisions = self.tmdb.revisions()
         if len(views) == len(self.catalog.all_cards) and all(
-            a is b for a, b in zip(views, self.catalog.all_cards)
+            updated_card is previous_card
+            for updated_card, previous_card in zip(views, self.catalog.all_cards)
         ):
             self.headings.refresh()
             return
         refresh_history = self.location.page == "history" and (
             self.catalog.cards.keys() != self.catalog.shows.keys()
             or any(
-                self.catalog.cards[v["id"]]["posterUrl"] != v["posterUrl"]
-                or self.catalog.cards[v["id"]]["displayTitle"] != v["displayTitle"]
-                for v in views
+                self.catalog.cards[card["id"]]["posterUrl"] != card["posterUrl"]
+                or self.catalog.cards[card["id"]]["displayTitle"] != card["displayTitle"]
+                for card in views
             )
         )
         self.catalog.all_cards = views
         facets = dict(
-            genre=sorted({g for v in views for g in v["genres"]}),
-            year=sorted({v["yearText"] for v in views if v["yearText"]}, reverse=True),
+            genre=sorted({genre_name for card in views for genre_name in card["genres"]}),
+            year=sorted({card["yearText"] for card in views if card["yearText"]}, reverse=True),
         )
         if self.catalog.available_filters != facets:
             self.catalog.available_filters = facets
@@ -113,7 +114,7 @@ class CatalogPresenter:
             "anime": anime_count,
             "movie": sum(1 for view in views if view.get("kind") == "movie"),
             "missing": {
-                kind: sum(1 for v in views if v.get("missing") and kind in ("library", v["kind"]))
+                kind: sum(1 for card in views if card.get("missing") and kind in ("library", card["kind"]))
                 for kind in ("library", "movie", "series", "anime")
             },
             "all": len(views),

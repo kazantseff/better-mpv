@@ -38,9 +38,9 @@ class StorageActions:
 
     def missing_titles(self):
         return [
-            dict(id=v["id"], title=v["displayTitle"])
-            for v in self.catalog.all_cards
-            if v.get("missing") and self.location.page in ("library", v["kind"])
+            dict(id=card["id"], title=card["displayTitle"])
+            for card in self.catalog.all_cards
+            if card.get("missing") and self.location.page in ("library", card["kind"])
         ]
 
     def remove_missing_titles(self, ids, erase):

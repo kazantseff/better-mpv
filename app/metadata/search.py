@@ -93,7 +93,7 @@ class TitleLookup:
                         ),
                     ),
                 )
-            if candidates and max(s for s, _ in candidates.values()) >= 0.8:
+            if candidates and max(score for score, _ in candidates.values()) >= 0.8:
                 break
         return [item for _, item in sorted(candidates.values(), key=lambda pair: -pair[0])[:5]]
 
@@ -174,9 +174,9 @@ class TitleLookup:
         if show.get("status") not in ("Ended", "Canceled"):
             seasons.add(parse_int(show.get("number_of_seasons"), 0))
         seasons.update(
-            parse_int(s.get("season_number"), 0)
-            for s in show.get("seasons") or []
-            if str(s.get("air_date") or "") >= today.isoformat()
+            parse_int(season_info.get("season_number"), 0)
+            for season_info in show.get("seasons") or []
+            if str(season_info.get("air_date") or "") >= today.isoformat()
         )
         for season in sorted(seasons):
             if season <= 0 or not self.cache.downloads_enabled:

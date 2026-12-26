@@ -135,7 +135,7 @@ def authorize(host_id, client, cancel):
             if any(len(values) != 1 for values in params.values()):
                 self.send_error(400)
                 return
-            result.update({k: v[0] for k, v in params.items()})
+            result.update({field_name: values[0] for field_name, values in params.items()})
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
             self.send_header("Cache-Control", "no-store")
@@ -309,7 +309,11 @@ class Plan:
             info = identity(tokens["id_token"], form["client_id"], nonce, selected.get("subject"))
             if cancel.is_set():
                 raise Failure("cancel")
-            others = [r for r in registrations if r["client_id"] != info["client_id"]]
+            others = [
+                registration
+                for registration in registrations
+                if registration["client_id"] != info["client_id"]
+            ]
             self.store.save(dict(account, **info, tokens=tokens, registrations=[info, *others]))
             return {"welcome": len(others) == len(registrations)}
 

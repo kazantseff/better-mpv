@@ -27,7 +27,7 @@ def validate_missing(keys, shows, roots):
                 path,
                 sizes=False,
                 dates=False,
-                root_keys={normalize_key(r) for r in roots},
+                root_keys={normalize_key(library_root) for library_root in roots},
             )
         )
         if restored:

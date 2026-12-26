@@ -72,7 +72,7 @@ class BacklogController:
 
             cards.sort(key=rating, reverse=True)
         elif self._sort == "priority":
-            cards.sort(key=lambda c: c.get("priority", 1), reverse=True)
+            cards.sort(key=lambda saved_card: saved_card.get("priority", 1), reverse=True)
         return cards
 
     @property
@@ -152,9 +152,9 @@ class BacklogController:
         if save:
             self.sync_library()
 
-    def add_manual(self, kind, title, hit):
+    def add_manual(self, kind, title, search_result):
         title = title.strip()
-        ref = hit.get("ref", "")
+        ref = search_result.get("ref", "")
         if kind not in ("movie", "series", "anime") or not 0 < len(title) <= 200:
             return tr("Проверьте название и оценку")
         if ref and (
@@ -181,15 +181,17 @@ class BacklogController:
         )
         if ref:
             card["url"] = "https://www.themoviedb.org/" + ref.replace(":", "/")
-            score = hit.get("rating")
+            score = search_result.get("rating")
             if isinstance(score, (float, int)) and 0 < score <= 10:
                 card["rating"] = f"★ {score:.1f}"
-            path = hit.get("posterPath", "")
+            path = search_result.get("posterPath", "")
             if re.fullmatch(r"/[\w-]+\.\w+", path):
                 card["poster"] = IMAGE_BASE + "/w342" + path
 
         def add(saved):
-            if key in saved or (ref and any(c.get("tmdbRef") == ref for c in saved.values())):
+            if key in saved or (
+                ref and any(saved_card.get("tmdbRef") == ref for saved_card in saved.values())
+            ):
                 return tr("Уже в списке на потом")
             saved[key] = card
             return ""

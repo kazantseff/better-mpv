@@ -29,7 +29,7 @@ class PlaybackStyles:
             self.session.level_path = ""
             return
         desired = self.preferences.features["levels"] and not raw.get("af_night")
-        if desired and not any(t["type"] == "audio" for t in raw.get("tracks", [])):
+        if desired and not any(track["type"] == "audio" for track in raw.get("tracks", [])):
             return
         signature = (raw["path"], desired, raw.get("pid"))
         if signature != self.session.level_path:
