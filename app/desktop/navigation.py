@@ -12,12 +12,11 @@ from desktop.state import CatalogState, NavigationState, PlaybackSession
 from desktop.status import StatusController
 from history.controller import HistoryController
 from i18n import tr
-from journal import Journal
 from library.grid import LibraryGrid
 from media import normalize_key
 from metadata.requests import MetadataRequests
 from playback.presentation import PlayerPresenter
-from recommendations import Recommendations
+from recommendations.backlog import BacklogController
 
 
 @dataclass(eq=False, kw_only=True)
@@ -27,13 +26,12 @@ class NavigationController:
     grid: LibraryGrid
     headings: Headings
     history_actions: HistoryController
-    journal: Journal
     location: NavigationState
     logger: logging.Logger
     lookups: MetadataRequests
     now_playing: PlayerPresenter
     pages: Navigator
-    recommendations: Recommendations
+    backlog: BacklogController
     session: PlaybackSession
     status_page: StatusController
 
@@ -41,11 +39,9 @@ class NavigationController:
         if page not in NAV_PAGES:
             return
         if page == "backlog":
-            self.recommendations.backlog_store.refresh_backlog()
+            self.backlog.refresh_backlog()
         if page in ("history", "stats"):
-            if self.journal.flush():
-                self.events.activity_changed.emit()
-            self.history_actions.ingest()
+            self.history_actions.refresh()
         if self.location.search:
             self.location.search = ""
             self.events.search_changed.emit()
@@ -53,9 +49,7 @@ class NavigationController:
             self.location.return_page = page
         if page == "player":
             if self.location.selected_id or self.location.selected_view:
-                self.location.selected_id = ""
-                self.location.selected_view = None
-                self.events.selected_show_changed.emit()
+                self.pages.leave_show()
         elif self.location.page == "show":
             self.pages.leave_show()
         self.pages.change_page(page)
@@ -71,9 +65,7 @@ class NavigationController:
         target = self.location.return_page
         if target not in NAV_PAGES:
             target = "continue"
-        self.location.selected_id = ""
-        self.location.selected_view = None
-        self.events.selected_show_changed.emit()
+        self.pages.leave_show()
         self.pages.change_page(target)
         if target in LIST_PAGES:
             self.grid.refresh()
@@ -121,9 +113,7 @@ class NavigationController:
         self.events.search_changed.emit()
         if text.strip() and self.location.page not in ("library", "movie"):
             self.location.return_page = "library"
-            self.location.selected_id = ""
-            self.location.selected_view = None
-            self.events.selected_show_changed.emit()
+            self.pages.leave_show()
             self.pages.change_page("library")
         if self.location.page in LIST_PAGES:
             self.grid.refresh()

@@ -15,13 +15,12 @@ class ReleaseCalendar(QObject):
     changed = Signal()
     _finished = Signal(object, object)
 
-    def __init__(self, *, parent, location, catalog, tmdb, preferences, journal, events, logger, lifetime):
+    def __init__(self, *, parent, location, catalog, tmdb, preferences, events, logger, lifetime):
         super().__init__(parent)
         self.location = location
         self.catalog = catalog
         self.tmdb = tmdb
         self.preferences = preferences
-        self.journal = journal
         self.logger = logger
         self.lifetime = lifetime
         self._busy = False
@@ -45,7 +44,7 @@ class ReleaseCalendar(QObject):
     @Property(QVARIANT_LIST, notify=changed)
     def rows(self):
         today = date.today().isoformat()
-        cache = self.journal.options.get("air_dates", {})
+        cache = self.preferences.options.get("air_dates", {})
         result = []
         for key, series in self._shows():
             view = self.catalog.cards[key]
@@ -88,7 +87,7 @@ class ReleaseCalendar(QObject):
         self.changed.emit()
         if self._busy or not self.preferences.features["online"] or self.lifetime.closing:
             return
-        cache = self.journal.options.get("air_dates", {})
+        cache = self.preferences.options.get("air_dates", {})
         ids = {series for _, series in self._shows() if series != "0"}
         due = [
             series_id
@@ -128,7 +127,7 @@ class ReleaseCalendar(QObject):
             self._failures.pop(series, None)
         self._failures.update(errors)
         if results:
-            cache = self.journal.options.get("air_dates", {}) | results
+            cache = self.preferences.options.get("air_dates", {}) | results
             if not self.preferences.save("air_dates", cache):
                 self._failures.update(dict.fromkeys(results, "storage"))
         self._busy = False

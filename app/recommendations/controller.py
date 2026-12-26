@@ -97,7 +97,6 @@ class Recommendations(QObject):
             events=events,
             changed=self.backlogChanged,
             directory=directory,
-            journal=journal,
         )
         self.plan = Plan(directory)
         self.profile = ProtectedFile(directory, "taste")

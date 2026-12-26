@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import time
 from dataclasses import dataclass
 
 from desktop.events import WindowEvents
@@ -11,8 +12,10 @@ from desktop.state import CatalogState, Lifetime, ScanState
 from i18n import tr
 from journal import Journal
 from library.cards import CardPresenter
+from library.index import PlaybackLink
 from library.scans import ScanController
 from personal import Preferences
+from playback.state import PlayerState
 
 
 @dataclass(eq=False, kw_only=True)
@@ -29,6 +32,28 @@ class HistoryController:
 
     def __post_init__(self) -> None:
         self.history_limit = 100
+        self.ledger_poll = 0.0
+
+    def observe(self, raw: PlayerState, episode_match: PlaybackLink | None) -> None:
+        key = episode_match["show"]["id"] if episode_match else ""
+        title = self.catalog.cards[key]["displayTitle"] if key in self.catalog.cards else ""
+        try:
+            if raw.get("watch_time"):
+                # When watch_time.lua tracks playback, live polling only
+                # closes an earlier session from a player without the script.
+                if self.journal.finish_session():
+                    self.events.activity_changed.emit()
+            elif (
+                self.preferences.features["record"] or self.preferences.features["progress"]
+            ) and self.journal.sample(raw, episode_match, title):
+                self.events.activity_changed.emit()
+                self.scan_state.schedule(120)
+        except sqlite3.Error:
+            self.logger.exception("Cannot save session")
+        now = time.monotonic()
+        if self.catalog.snapshot is not None and now - self.ledger_poll >= 1.0:
+            self.ledger_poll = now
+            self.ingest()
 
     def resolve(self, key, event):
         episode_match = self.catalog.playable.get(key)
@@ -43,6 +68,15 @@ class HistoryController:
             "title": self.catalog.cards[show_id]["displayTitle"] if show_id in self.catalog.cards else "",
             "label": label,
         }
+
+    def refresh(self) -> None:
+        if self.journal.flush():
+            self.events.activity_changed.emit()
+        self.ingest()
+
+    def finish_session(self) -> None:
+        self.ingest(drain=True)
+        self.journal.finish_session()
 
     def ingest(self, *, drain=False):
         if self.lifetime.closing or self.catalog.snapshot is None:

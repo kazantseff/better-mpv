@@ -10,7 +10,7 @@ from desktop.pages import LIST_PAGES, Headings, Navigator
 from desktop.state import CatalogState, NavigationState, ScanState
 from library.grid import LibraryGrid
 from library.models import CatalogSnapshot, LibraryShow
-from recommendations import Recommendations
+from recommendations.backlog import BacklogController
 from tmdb import MetadataService
 from views.models import ShowView
 
@@ -23,7 +23,7 @@ class CatalogPresenter:
     headings: Headings
     location: NavigationState
     pages: Navigator
-    recommendations: Recommendations
+    backlog: BacklogController
     scan_state: ScanState
     tmdb: MetadataService
 
@@ -95,7 +95,7 @@ class CatalogPresenter:
             self.catalog.available_filters = facets
             self.events.filters_changed.emit()
         self.catalog.cards = {view["id"]: view for view in views}
-        self.recommendations.backlog_store.sync_library()
+        self.backlog.sync_library()
         if storage_dirty:
             self.events.storage_changed.emit()
         if refresh_history:

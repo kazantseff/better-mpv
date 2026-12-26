@@ -12,10 +12,8 @@ from desktop.events import WindowEvents
 from desktop.state import Lifetime, ScanState
 from desktop.status import StatusController
 from i18n import tr
-from library.presentation import CatalogPresenter
 from library.scans import ScanController
 from media import clear_intro_skip_cache
-from playback.presentation import PlayerPresenter
 from tmdb import MetadataService
 
 
@@ -24,13 +22,11 @@ class CacheController:
     events: WindowEvents
     lifetime: Lifetime
     logger: logging.Logger
-    now_playing: PlayerPresenter
     scan_state: ScanState
     scans: ScanController
     settings: dict[str, Any]
     status_page: StatusController
     tmdb: MetadataService
-    views: CatalogPresenter
 
     def __post_init__(self) -> None:
         self.cache_busy = ""
@@ -88,8 +84,7 @@ class CacheController:
         if target in ("posters", "all"):
             # Refresh cards without immediately downloading metadata again.
             self.scans.sync_metadata_state(self.tmdb.generation)
-            self.views.rebuild()
-            self.now_playing.refresh()
+            self.scans.refresh_views()
         self.status_page.refresh()
         self.cache_busy = ""
         self.events.busy_changed.emit()

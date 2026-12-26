@@ -15,7 +15,7 @@ from i18n import tr
 from library.scans import ScanController
 from metadata.requests import MetadataRequests
 from personal import Preferences
-from recommendations import Recommendations
+from recommendations.backlog import BacklogController
 from tmdb import MetadataService
 
 
@@ -27,7 +27,7 @@ class EntryEditor:
     logger: logging.Logger
     lookups: MetadataRequests
     preferences: Preferences
-    recommendations: Recommendations
+    backlog: BacklogController
     scans: ScanController
     tmdb: MetadataService
 
@@ -98,9 +98,7 @@ class EntryEditor:
         except sqlite3.Error:
             return tr("Не удалось сохранить запись")
         if pick_key:
-            error = self.recommendations.backlog_store.move_to_library(
-                [(pick_key, key, why[:800])], notify=False
-            )
+            error = self.backlog.move_to_library([(pick_key, key, why[:800])], notify=False)
             if error:
                 # The protected backlog and SQLite cannot share a transaction.
                 # Undo only a freshly created entry so Save can be retried safely.

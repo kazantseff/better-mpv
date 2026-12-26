@@ -9,7 +9,6 @@ from typing import Any
 from config import parse_bool
 from desktop.events import WindowEvents
 from desktop.state import CatalogState, PlaybackSession
-from journal import Journal
 from media import normalize_key
 from personal import Preferences
 from playback.dispatch import CommandDispatcher
@@ -21,7 +20,6 @@ class AutoplayController:
     events: WindowEvents
     catalog: CatalogState
     commands: CommandDispatcher
-    journal: Journal
     logger: logging.Logger
     preferences: Preferences
     session: PlaybackSession
@@ -34,7 +32,7 @@ class AutoplayController:
 
     @property
     def autoplay(self):
-        return self.journal.options.get("autoplay", parse_bool(self.settings["resume"]["auto_next"]))
+        return self.preferences.options.get("autoplay", parse_bool(self.settings["resume"]["auto_next"]))
 
     def set_autoplay(self, enabled):
         if self.preferences.save("autoplay", enabled):

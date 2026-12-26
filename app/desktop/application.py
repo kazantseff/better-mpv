@@ -12,7 +12,7 @@ import viewmodel as vm
 from config import load_settings
 from desktop.cleanup import CacheController
 from desktop.events import RefreshTrigger, WindowEvents
-from desktop.lifecycle import ApplicationLoop
+from desktop.lifecycle import ApplicationLoop, PlaybackObserver
 from desktop.navigation import NavigationController
 from desktop.options import SettingsController
 from desktop.pages import Headings, Navigator
@@ -34,7 +34,6 @@ from playback.autoplay import AutoplayController
 from playback.controller import PlaybackController, PlayerConnection
 from playback.controls import PlaybackControls
 from playback.dispatch import CommandDispatcher
-from playback.observer import PlaybackObserver
 from playback.presentation import PlayerPresenter
 from playback.titles import MediaTitles
 from playback.tracks import PlaybackStyles, TrackPreferences
@@ -84,7 +83,6 @@ class Desktop:
             catalog=self.catalog,
             tmdb=self.tmdb,
             preferences=self.preferences,
-            journal=self.journal,
             events=events,
             logger=self.logger,
             lifetime=self.lifetime,
@@ -124,7 +122,6 @@ class Desktop:
             catalog=self.catalog,
             events=events,
             headings=self.headings,
-            journal=self.journal,
             location=self.location,
             preferences=self.preferences,
         )
@@ -146,7 +143,7 @@ class Desktop:
             headings=self.headings,
             location=self.location,
             pages=self.pages,
-            recommendations=self.recommendations,
+            backlog=self.recommendations.backlog_store,
             scan_state=self.scan_state,
             tmdb=self.tmdb,
         )
@@ -172,9 +169,9 @@ class Desktop:
         self.tracks = TrackPreferences(
             catalog=self.catalog,
             events=events,
-            journal=self.journal,
             preferences=self.preferences,
             session=self.session,
+            commands=self.commands,
         )
         self.controls = PlaybackControls(
             commands=self.commands, scan_state=self.scan_state, session=self.session, tracks=self.tracks
@@ -241,7 +238,7 @@ class Desktop:
             logger=self.logger,
             lookups=self.lookups,
             preferences=self.preferences,
-            recommendations=self.recommendations,
+            backlog=self.recommendations.backlog_store,
             scans=self.scans,
             tmdb=self.tmdb,
         )
@@ -266,13 +263,12 @@ class Desktop:
             grid=self.grid,
             headings=self.headings,
             history_actions=self.history_actions,
-            journal=self.journal,
             location=self.location,
             logger=self.logger,
             lookups=self.lookups,
             now_playing=self.now_playing,
             pages=self.pages,
-            recommendations=self.recommendations,
+            backlog=self.recommendations.backlog_store,
             session=self.session,
             status_page=self.status_page,
         )
@@ -280,24 +276,21 @@ class Desktop:
             events=events,
             lifetime=self.lifetime,
             logger=self.logger,
-            now_playing=self.now_playing,
             scan_state=self.scan_state,
             scans=self.scans,
             settings=self.settings,
             status_page=self.status_page,
             tmdb=self.tmdb,
-            views=self.views,
         )
 
     def _playback_actions(self, events: WindowEvents) -> None:
         self.styles = PlaybackStyles(
-            commands=self.commands, journal=self.journal, preferences=self.preferences, session=self.session
+            commands=self.commands, preferences=self.preferences, session=self.session
         )
         self.autoplay_actions = AutoplayController(
             events=events,
             catalog=self.catalog,
             commands=self.commands,
-            journal=self.journal,
             logger=self.logger,
             preferences=self.preferences,
             session=self.session,
@@ -307,15 +300,10 @@ class Desktop:
         self.observer = PlaybackObserver(
             autoplay_actions=self.autoplay_actions,
             catalog=self.catalog,
-            commands=self.commands,
-            events=events,
             history_actions=self.history_actions,
-            journal=self.journal,
-            logger=self.logger,
-            preferences=self.preferences,
-            scan_state=self.scan_state,
             session=self.session,
             styles=self.styles,
+            tracks=self.tracks,
         )
         self.playback = PlaybackController(
             catalog=self.catalog,
@@ -345,44 +333,30 @@ class Desktop:
             commands=self.commands,
             events=events,
             grid=self.grid,
-            headings=self.headings,
             history_actions=self.history_actions,
-            journal=self.journal,
             location=self.location,
             logger=self.logger,
             now_playing=self.now_playing,
             preferences=self.preferences,
-            scan_state=self.scan_state,
             scans=self.scans,
             session=self.session,
-            settings=self.settings,
-            status_page=self.status_page,
             styles=self.styles,
             tmdb=self.tmdb,
-            views=self.views,
         )
         self.loop = ApplicationLoop(
-            catalog=self.catalog,
             commands=self.commands,
             connection=self.connection,
-            events=events,
             journal=self.journal,
             lifetime=self.lifetime,
-            location=self.location,
             logger=self.logger,
             now_playing=self.now_playing,
             observer=self.observer,
             player_manager=self.player_manager,
-            preferences=self.preferences,
             recommendations=self.recommendations,
             scan_state=self.scan_state,
             scans=self.scans,
             session=self.session,
-            settings=self.settings,
-            status_page=self.status_page,
             titles=self.titles,
-            tmdb=self.tmdb,
-            views=self.views,
         )
 
     def create_recommendations(self, parent: QObject) -> Recommendations:

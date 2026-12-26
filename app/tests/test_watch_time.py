@@ -436,7 +436,7 @@ class WatchTimeTests(unittest.TestCase):
         raw = dict(default_state(), path=self.paths[0], connected=True, idle=False,
                    paused=False, duration=500.0, position=42.0, watch_time=True)
         app.components.session.raw = raw
-        app.components.observer.ledger_poll = 0.0
+        app.components.history_actions.ledger_poll = 0.0
 
         emitted = []
         app.activityChanged.connect(lambda: emitted.append(True))
@@ -450,7 +450,7 @@ class WatchTimeTests(unittest.TestCase):
         # Legacy players without the script still use live sampling.
         raw_old = dict(raw, watch_time=False, position=43.0)
         app.components.session.raw = raw_old
-        app.components.observer.ledger_poll = time.monotonic()
+        app.components.history_actions.ledger_poll = time.monotonic()
         app.components.observer.observe()
         self.assertIsNotNone(app.journal.current)
         self.assertEqual(app.journal.current["path"], normalize_key(self.paths[0]))

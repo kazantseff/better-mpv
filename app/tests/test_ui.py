@@ -837,7 +837,7 @@ class WindowTests(unittest.TestCase):
         app.enable_async_scans()
         new = Path(self.first).parent / "S01E02.mkv"
         new.touch()
-        app.components.loop.last_scan -= 31
+        app.components.scans.last_scan -= 31
         app.components.loop.tick()
         self.wait_for(lambda: not app.scanActive)
         self.assertEqual(app.libraryCard(0)["episodeCount"], 3)
@@ -1347,7 +1347,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "Сезон 2  0/1"))
         app.enable_async_scans()
         Path(self.second).unlink()
-        app.components.loop.last_scan -= 31
+        app.components.scans.last_scan -= 31
         app.components.loop.tick()
         self.wait_for(lambda: not app.scanActive)
         QTest.qWait(40)

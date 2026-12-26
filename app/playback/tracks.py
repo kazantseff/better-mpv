@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from desktop.events import WindowEvents
 from desktop.state import CatalogState, PlaybackSession
 from i18n import tr
-from journal import Journal
 from media import normalize_key
 from personal import Preferences
 from playback.dispatch import CommandDispatcher
+from playback.state import PlayerState
 from player import SUB_DEFAULTS
 
 
@@ -18,9 +19,49 @@ from player import SUB_DEFAULTS
 class TrackPreferences:
     catalog: CatalogState
     events: WindowEvents
-    journal: Journal
     preferences: Preferences
     session: PlaybackSession
+
+    commands: CommandDispatcher
+
+    def __post_init__(self) -> None:
+        self.previous_tracks: dict[str, Any] = {}
+        self.restoring: dict[str, Any] = {}
+
+    def observe(self, raw: PlayerState, path: str, key: str | None) -> None:
+        if key is None or self.session.busy or not self.preferences.features["tracks"]:
+            self.session.track_path = ""
+            return
+        if not raw.get("tracks"):
+            return
+        name = "tracks/" + key
+        saved = self.preferences.options.get(name, {})
+        current = {kind: preference(raw, kind) for kind in ("audio", "sub")}
+        current["visibility"] = raw["sub_visibility"]
+        if path != self.session.track_path:
+            self.session.track_path = path
+            self.previous_tracks = current
+            self.restoring.clear()
+            for kind in ("audio", "sub"):
+                if kind in saved:
+                    choice = match_track(raw["tracks"], kind, saved[kind])
+                    if choice is not None and choice != (current[kind] or {}).get("id"):
+                        self.restoring[kind] = choice
+                        self.commands.send("audio" if kind == "audio" else "subtitle", {"id": choice})
+            if "visibility" in saved and saved["visibility"] != current["visibility"]:
+                self.commands.send("visibility", {"visible": saved["visibility"]})
+        else:
+            changes = {
+                track_kind: selected_track
+                for track_kind, selected_track in current.items()
+                if selected_track is not None and selected_track != self.previous_tracks[track_kind]
+            }
+            for kind in ("audio", "sub"):
+                if kind in changes and self.restoring.pop(kind, None) == changes[kind]["id"]:
+                    del changes[kind]
+            if changes:
+                self.preferences.save(name, {**saved, **changes})
+            self.previous_tracks = current
 
     def remember_selected(self, kind, value):
         # A click on a track already active in mpv produces no state change.
@@ -34,7 +75,7 @@ class TrackPreferences:
             and str(saved_track["id"]) == str(value)
         ):
             name = "tracks/" + episode_match["show"]["id"]
-            self.preferences.save(name, {**self.journal.options.get(name, {}), kind: saved_track})
+            self.preferences.save(name, {**self.preferences.options.get(name, {}), kind: saved_track})
 
     def forget_tracks(self, key):
         if key and self.preferences.save("tracks/" + key, {}):
@@ -81,9 +122,15 @@ def match_track(tracks, kind, saved_track):
 @dataclass(eq=False, kw_only=True)
 class PlaybackStyles:
     commands: CommandDispatcher
-    journal: Journal
     preferences: Preferences
     session: PlaybackSession
+
+    def observe(self, raw: PlayerState, path: str) -> None:
+        self.sync_levels(raw)
+        if not self.session.busy and path != self.session.style_path:
+            self.session.style_path = path
+            if path and self.preferences.features["custom"]:
+                self.commands.send("sub_style", {"style": self.subtitle_style})
 
     def apply_style(self):
         if self.session.raw.get("path") and not self.session.busy:
@@ -106,7 +153,7 @@ class PlaybackStyles:
 
     @property
     def subtitle_style(self):
-        return self.journal.options.get("sub_style") or SUB_DEFAULTS
+        return self.preferences.options.get("sub_style") or SUB_DEFAULTS
 
     def subtitle_delay(self, delay):
         if -30 <= delay <= 30:

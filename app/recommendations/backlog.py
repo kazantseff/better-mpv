@@ -47,7 +47,7 @@ def library_matches(cards, views):
 
 
 class BacklogController:
-    def __init__(self, *, catalog, preferences, events, changed, directory, journal):
+    def __init__(self, *, catalog, preferences, events, changed, directory):
         self.catalog = catalog
         self.preferences = preferences
         self.events = events
@@ -55,7 +55,7 @@ class BacklogController:
         self.saved = ProtectedFile(directory, "backlog")
         self._backlog = {}
         self._reasons = {}
-        self._sort = journal.options.get("backlogSort", "added")
+        self._sort = preferences.options.get("backlogSort", "added")
         self.refresh_backlog()
 
     def lookup(self, key):

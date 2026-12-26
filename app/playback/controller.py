@@ -62,9 +62,7 @@ class PlaybackController:
         self.session.style_path = self.session.level_path = ""
         self.session.busy_text = tr("Открываю видео…")
         self.events.busy_changed.emit()
-        self.location.selected_id = ""
-        self.location.selected_view = None
-        self.events.selected_show_changed.emit()
+        self.pages.leave_show()
         self.pages.change_page("player")
         self.headings.refresh()
         threading.Thread(

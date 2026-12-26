@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -52,8 +53,31 @@ class ScanController:
     views: CatalogPresenter
 
     def __post_init__(self) -> None:
+        self.last_scan = time.monotonic()
         self.scan_pending: set[str] = set()
         self.scan_epoch = self.tmdb.cache_epoch
+
+    def poll_folders(self) -> None:
+        if (
+            self.scan_state.asynchronous
+            and self.preferences.features["autoScan"]
+            and not self.scan_state.active
+            and self.settings["library_roots"]
+            and time.monotonic() - self.last_scan >= 30
+        ):
+            self.last_scan = time.monotonic()
+            self.request_scan("folders")
+
+    def poll_updates(self) -> None:
+        if self.sync_metadata_state(self.tmdb.generation) and self.catalog.snapshot is not None:
+            self.refresh_views()
+            if self.location.page == "status":
+                self.status_page.refresh()
+        # mpv writes watch_progress.json every two seconds.
+        mtime = self.file_mtime()
+        if mtime != self.scan_state.progress_mtime:
+            self.scan_state.progress_mtime = mtime
+            self.scan_state.schedule(120)
 
     def file_mtime(self) -> tuple:
         stamps: list[tuple[int, int] | None] = []
@@ -207,28 +231,45 @@ class ScanController:
         self.scan_state.progress_mtime = self.file_mtime()
 
         generation_before_prefetch = self.tmdb.generation
-        if self.scan_state.asynchronous:
-            # The windowed app has already checked files in _scan_worker.
-            self.sync_metadata_state(generation_before_prefetch)
-            return
-        if self.preferences.features["online"]:
+        # The asynchronous worker already started the downloads.
+        if not self.scan_state.asynchronous and self.preferences.features["online"]:
             self.tmdb.prefetch(built.get("shows") or [])
         self.sync_metadata_state(generation_before_prefetch)
 
-    def sync_metadata_state(self, generation_before_prefetch: int) -> None:
-        self.scan_state.metadata_generation = generation_before_prefetch
-        fetching_now = self.tmdb.is_fetching()
-        if fetching_now != self.scan_state.fetching_metadata:
-            self.scan_state.fetching_metadata = fetching_now
+    def sync_metadata_state(self, generation: int) -> bool:
+        changed = generation != self.scan_state.metadata_generation
+        self.scan_state.metadata_generation = generation
+        fetching = self.tmdb.is_fetching()
+        if fetching != self.scan_state.fetching_metadata:
+            self.scan_state.fetching_metadata = fetching
             self.events.meta_changed.emit()
+            return True
+        return changed
 
-    def finish_library_reload(self, initial: bool) -> None:
+    def refresh_views(self) -> None:
         self.views.rebuild()
         self.now_playing.refresh()
+
+    def finish_library_reload(self, initial: bool) -> None:
+        self.refresh_views()
         if initial:
             self.scan_state.loading = False
             self.events.loading_changed.emit()
             self.headings.refresh(force=True)
+
+    def refresh_language(self) -> None:
+        self.views.invalidate()
+        self.headings.refresh(force=True)
+        self.now_playing.refresh()
+        self.events.activity_changed.emit()
+        self.events.storage_changed.emit()
+        if self.status_page.report or self.status_page.status_active:
+            self.status_page.refresh()
+        # A fresh scan also regenerates season names and cached movie labels.
+        if self.scan_state.asynchronous:
+            self.request_scan("language")
+        else:
+            self.reload(force_scan=True)
 
     def scheduled_reload(self) -> None:
         if self.scan_state.asynchronous:

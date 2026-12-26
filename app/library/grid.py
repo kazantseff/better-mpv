@@ -8,7 +8,6 @@ from desktop.events import WindowEvents
 from desktop.pages import Headings
 from desktop.state import CatalogState, NavigationState
 from i18n import tr
-from journal import Journal
 from personal import Preferences
 
 
@@ -17,7 +16,6 @@ class LibraryGrid:
     catalog: CatalogState
     events: WindowEvents
     headings: Headings
-    journal: Journal
     location: NavigationState
     preferences: Preferences
 
@@ -127,7 +125,7 @@ class LibraryGrid:
 
     @property
     def collections(self):
-        return self.journal.options.get("collections", {})
+        return self.preferences.options.get("collections", {})
 
     @property
     def filters(self):

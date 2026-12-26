@@ -43,7 +43,7 @@ class Preferences:
             storage=True,
             resume=True,
             levels=False,
-            custom=bool(self.journal.options.get("sub_style")),
+            custom=bool(self.options.get("sub_style")),
             intro=parse_bool(self.settings["intro"].get("enabled"), True),
             blur=True,
             night=True,
@@ -51,7 +51,37 @@ class Preferences:
             continuePage=True,
             shortcuts=True,
         )
-        self.settings["features"] = self.defaults | self.journal.options.get("features", {})
+        self.settings["features"] = self.defaults | self.options.get("features", {})
+
+    @property
+    def options(self) -> dict[str, Any]:
+        return self.journal.options
+
+    def save_features(self, values: dict[str, bool]) -> None:
+        self.journal.save("features", values)
+        self.settings["features"] = values
+        self.events.options_changed.emit()
+
+    def set_language(self, code: str, selected_filters: dict[str, str]) -> bool:
+        try:
+            i18n.save_preference(self.settings["control_dir"], code)
+        except OSError as exc:
+            self.events.toast.emit(tr("Не удалось сохранить изменения: {}").format(exc), "error")
+            return False
+        statuses = ("Не начато", "В процессе", "Просмотрено")
+        status = next(
+            (status_label for status_label in statuses if tr(status_label) == selected_filters.get("status")),
+            None,
+        )
+        i18n.set_language(code)
+        self.settings["language"] = code
+        if status:
+            selected_filters["status"] = tr(status)
+        # TMDB genre names are language-specific. A stale selection hides results.
+        selected_filters.pop("genre", None)
+        self.events.filters_changed.emit()
+        self.events.filter_selection_changed.emit()
+        return True
 
     def save(self, name, value):
         try:
@@ -64,7 +94,7 @@ class Preferences:
 
     @property
     def following(self):
-        return list(self.journal.options.get("following", {}))
+        return list(self.options.get("following", {}))
 
     def follow_releases(self, key, follow):
         show = self.catalog.shows.get(key)
@@ -87,7 +117,7 @@ class Preferences:
 
     @property
     def theme_id(self):
-        return "dark" if self.journal.options.get("theme") == "dark" else "light"
+        return "dark" if self.options.get("theme") == "dark" else "light"
 
     def set_theme(self, theme_id):
         if theme_id in ("light", "dark") and theme_id != self.theme_id:
@@ -100,7 +130,7 @@ class Preferences:
 
     @property
     def rewind_seconds(self):
-        return self.journal.options.get("rewind", 7)
+        return self.options.get("rewind", 7)
 
     def set_rewind(self, seconds):
         if seconds in (0, 5, 7, 10, 15):
