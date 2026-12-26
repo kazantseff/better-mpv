@@ -110,6 +110,8 @@ Turning off TMDB downloads cancels queued metadata work. Requests already sent m
 
 **Episodes.** Open a show to load episode titles, stills and ratings. TMDB supplies the pictures and localized titles. An optional `OMDB_API_KEY` in the same file or environment enables IMDb ratings through OMDb. Missing ratings fall back to TMDB when available. Offline viewing uses cached data. Movies and anime matched to a film skip TV season lookups.
 
+After adding episodes, reopen the show to fetch stills and ratings for newly available episodes without waiting for the season cache to expire.
+
 **The Pirate Bay.** Click the external link in the toolbar or on a title to open a search in your browser. The query or selected title goes to the site only on click. The app does not download torrents.
 
 **Video tools.** The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.

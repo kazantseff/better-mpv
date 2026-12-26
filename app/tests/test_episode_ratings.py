@@ -401,6 +401,44 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
             self.assertFalse(self.meta.request_episode_ratings(show, [2]))
             http.assert_not_called()
 
+    def test_new_episode_refreshes_only_uncovered_season_even_with_cached_title(self):
+        show = dict(folder="SIGNAL", episodes=[dict(season=2, episode=1)])
+        rows = {"episodes": [dict(episode_number=2, name="Second", vote_average=8, vote_count=5,
+                                  still_path="/second.jpg")]}
+        imdb = self.omdb_season({"Episode": "1", "imdbRating": "8.5"})
+        replies = [{"imdb_id": "tt0000919"}, imdb, rows, imdb, rows]
+        with patch("tmdb.http_json", side_effect=replies), patch.object(self.meta, "_download_image") as image:
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+            image.assert_not_called()
+            self.assertEqual(self.meta.episode_title(show, 2, 2), "Second")
+            self.assertIsNone(self.meta.episode_rating(show, 2, 2))
+            show["episodes"].append(dict(season=2, episode=2))
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+            image.assert_called_once()
+            self.assertEqual(self.meta.episode_rating(show, 2, 2)["rating"], 8)
+            self.assertFalse(self.meta.request_episode_ratings(show, [2]))
+
+    def test_inflight_request_queues_one_followup_when_local_episodes_grow(self):
+        self.meta._omdb_key = lambda: ""
+        show = dict(folder="SIGNAL", episodes=[dict(season=2, episode=1)])
+        calls = []
+
+        def fetch(*args, **kwargs):
+            if not calls:
+                calls.append(self.meta.request_episode_ratings(show, [2]))
+                show["episodes"].append(dict(season=2, episode=2))
+                calls.append(self.meta.request_episode_ratings(show, [2]))
+            return {"episodes": [dict(episode_number=1, name="First")]}
+
+        with patch("tmdb.http_json", side_effect=fetch) as http:
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+            self.assertEqual(calls, [False, True])
+            self.assertEqual(http.call_count, 2)
+            self.assertFalse(self.meta.request_episode_ratings(show, [2]))
+
     def test_english_title_fallback_and_old_cache_gets_titles(self):
         show = {"folder": "SIGNAL", "episodes": [{"season": 1, "episode": 1}, {"season": 1, "episode": 2}]}
         now = int(time.time())

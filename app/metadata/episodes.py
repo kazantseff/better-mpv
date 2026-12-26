@@ -257,7 +257,7 @@ class EpisodeQueue:
         self.source = source
         self._rating_queue: OrderedDict[tuple[str, int], SeasonRequest] = OrderedDict()
         self._rating_worker: threading.Thread | None = None
-        self._rating_fetching: set[tuple[str, int]] = set()
+        self._rating_fetching: dict[tuple[str, int], tuple[int, ...]] = {}
         self._rating_failed: dict[tuple[str, int], float] = {}
         self._rating_pending: dict[str, PendingSeasons] = {}
         cache.on_invalidate(self.cancel)
@@ -336,15 +336,17 @@ class EpisodeQueue:
         now = time.time()
         queued = False
         for season in seasons:
+            local = tuple(local_map.get(season, ()))
             if not force:
-                if not self.episodes.rating_needs_refresh_locked(key, season, now):
+                if not self.episodes.rating_needs_refresh_locked(key, season, now, local):
                     continue
                 if now - self._rating_failed.get((key, season), 0.0) < RATING_RETRY_AFTER_FAILURE:
                     continue
-            if (key, season) in self._rating_fetching:
-                continue
             token_key = (key, season)
-            self._rating_queue[token_key] = SeasonRequest(tmdb_id, tuple(local_map.get(season, ())), title)
+            active = self._rating_fetching.get(token_key)
+            if active is not None and set(local).issubset(active):
+                continue
+            self._rating_queue[token_key] = SeasonRequest(tmdb_id, local, title)
             if priority:
                 self._rating_queue.move_to_end(token_key, last=False)
             queued = True
@@ -370,9 +372,7 @@ class EpisodeQueue:
                     self._rating_worker = None
                     return
                 (key, season), meta = self._rating_queue.popitem(last=False)
-                if (key, season) in self._rating_fetching:
-                    continue
-                self._rating_fetching.add((key, season))
+                self._rating_fetching[key, season] = meta.local_episodes
                 epoch = self.cache.epoch
             result = None
             try:
@@ -386,7 +386,7 @@ class EpisodeQueue:
                                epoch: int) -> bool:
         with self.cache.disk_lock:
             with self.cache.lock:
-                self._rating_fetching.discard((key, season))
+                self._rating_fetching.pop((key, season), None)
                 if self.cache.epoch != epoch:
                     return False
                 if result is None:
@@ -402,6 +402,7 @@ class EpisodeQueue:
                 if imdb_id := self.source.valid_imdb_id(result["imdb_id"]):
                     show_ratings["imdb_id"] = imdb_id
                 season_entry = dict(result)
+                season_entry["local_episodes"] = list(meta.local_episodes)
                 del season_entry["imdb_id"]
                 if result["source"] == "tmdb":
                     season_entry["retry_at"] = int(time.time() + RATING_RETRY_AFTER_FAILURE)

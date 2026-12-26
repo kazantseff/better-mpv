@@ -248,12 +248,16 @@ class EpisodeCache:
         item = seasons.get(str(int(season))) if isinstance(seasons, dict) else None
         return item if isinstance(item, dict) else None
 
-    def rating_needs_refresh_locked(self, key: str, season: int, now: float) -> bool:
+    def rating_needs_refresh_locked(self, key: str, season: int, now: float, local: tuple[int, ...]) -> bool:
         item = self.rating_season_locked(key, season)
         if item is None:
             return True
         # Legacy entries need a refresh to populate missing titles and stills.
         if not item.get("titles_checked"):
+            return True
+        # A cached title alone does not mean we requested a still or fallback rating.
+        checked = item.get("local_episodes")
+        if local and (not isinstance(checked, list) or not set(local).issubset(n for n in checked if type(n) is int)):
             return True
         if item.get("source") == "tmdb":
             return now >= parse_float(item.get("retry_at"))
