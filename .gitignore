@@ -33,6 +33,7 @@ outputs/
 *.db
 *.db-*
 *.json
+!/app/en.json
 !/app/recommendation_models.json
 *.jsonl
 control_center/
