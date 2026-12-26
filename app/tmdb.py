@@ -6,9 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from metadata.artwork import Artwork
-from metadata.cache import MetadataCache
-from metadata.episode_cache import EpisodeCache
+from metadata.cache import EpisodeCache, MetadataCache
 from metadata.episodes import EpisodeQueue
 from metadata.models import CachedMetadata, EpisodeRating, ShowMetadata
 from metadata.providers import (
@@ -23,7 +21,7 @@ from metadata.providers import (
     read_omdb_key,
     read_token_file,
 )
-from metadata.refresh import ShowRefresh, ShowSource
+from metadata.refresh import Artwork, ShowRefresh, ShowSource
 from metadata.search import TitleLookup
 from metadata.season_source import SeasonSource
 from metadata.titles import (

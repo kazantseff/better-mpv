@@ -11,8 +11,7 @@ from desktop.state import CatalogState, Lifetime, PlaybackSession, ScanState
 from history.controller import HistoryController
 from library.scans import ScanController
 from media import normalize_key
-from playback.autoplay import AutoplayController
-from playback.controller import PlayerConnection
+from playback.controller import AutoplayController, PlayerConnection
 from playback.presentation import PlayerPresenter
 from playback.tracks import PlaybackStyles, TrackPreferences
 

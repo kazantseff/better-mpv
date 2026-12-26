@@ -7,10 +7,12 @@ import uuid
 from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from history import parse_day
-from history.sampling import LiveSession
+
+if TYPE_CHECKING:
+    from journal import LiveSession
 from i18n import tr
 from library.models import IndexedPath, PlaybackProgress
 from media import normalize_key
@@ -391,7 +393,7 @@ class HistoryRepository:
             for path, progress in missing.items():
                 self._save_progress(db, path, progress)
 
-    def save_session(self, session: LiveSession) -> int | None:
+    def save_session(self, session: "LiveSession") -> int | None:
         with self.db() as db:
             flags = self.options.get("features", {})
             session_id = session["id"]

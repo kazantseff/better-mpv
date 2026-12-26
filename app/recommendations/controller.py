@@ -6,8 +6,7 @@ from typing import Any, NotRequired, TypedDict
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from chatgpt import PRESETS, STORAGE_ERRORS, Plan, ProtectedFile
-from desktop.events import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP
-from desktop.state import WindowContext
+from desktop.state import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowContext
 from i18n import tr
 
 from .backlog import BacklogController

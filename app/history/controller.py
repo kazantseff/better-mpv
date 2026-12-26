@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from desktop.state import CatalogState, ScanState, WindowContext
 from i18n import tr
 from journal import Journal
-from library.cards import CardPresenter
-from library.index import PlaybackLink
+from library.catalog import PlaybackLink
+from library.presentation import CardPresenter
 from library.scans import ScanController
 from personal import Preferences
 from playback.state import PlayerState

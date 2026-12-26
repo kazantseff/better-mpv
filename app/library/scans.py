@@ -8,14 +8,14 @@ import time
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-from desktop.pages import Headings
+from desktop.navigation import Headings
 from desktop.state import (
     ViewState,
     WindowContext,
 )
 from desktop.status import StatusController
 from i18n import tr
-from library.index import CatalogIndex
+from library.catalog import CatalogIndex
 from library.models import CatalogSnapshot
 from library.presentation import CatalogPresenter
 from media import MediaLibrary

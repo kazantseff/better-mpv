@@ -5,12 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.events import WindowEvents
-from desktop.state import CatalogState, PlaybackSession
+from desktop.state import CatalogState, PlaybackSession, WindowEvents
 from i18n import tr
 from media import normalize_key
 from personal import Preferences
-from playback.dispatch import CommandDispatcher
+from playback.controls import CommandDispatcher
 from playback.state import PlayerState
 from player import SUB_DEFAULTS
 

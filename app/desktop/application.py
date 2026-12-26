@@ -11,44 +11,35 @@ from PySide6.QtCore import QObject
 
 import viewmodel as vm
 from config import load_settings
-from desktop.cleanup import CacheController
-from desktop.events import RefreshTrigger, WindowEvents
 from desktop.lifecycle import ApplicationLoop, PlaybackObserver
-from desktop.navigation import NavigationController
-from desktop.options import SettingsController
-from desktop.pages import Headings, Navigator
+from desktop.navigation import Headings, NavigationController, Navigator
 from desktop.state import (
     CatalogState,
     Lifetime,
     NavigationState,
     PlaybackSession,
+    RefreshTrigger,
     ScanState,
     ViewState,
     WindowContext,
+    WindowEvents,
 )
-from desktop.status import StatusController
+from desktop.status import CacheController, StatusController
 from diagnostics import setup_logger
 from history.controller import HistoryController
 from journal import Journal
-from library.cards import CardPresenter, LibraryRows
-from library.entries import EntryEditor
-from library.grid import LibraryGrid
-from library.presentation import CatalogPresenter
+from library.presentation import CardPresenter, CatalogPresenter, LibraryGrid, LibraryRows
 from library.scans import ScanController
-from library.storage import FolderController, StorageActions
+from library.storage import EntryEditor, FolderController, StorageActions
 from media import MediaLibrary
-from metadata.requests import MetadataRequests
-from personal import Preferences
-from playback.autoplay import AutoplayController
-from playback.controller import PlaybackController, PlayerConnection
-from playback.controls import PlaybackControls
-from playback.dispatch import CommandDispatcher
-from playback.presentation import PlayerPresenter
-from playback.titles import MediaTitles
+from metadata.requests import MetadataRequests, ReleaseCalendar
+from personal import Preferences, SettingsController
+from playback.controller import AutoplayController, PlaybackController, PlayerConnection
+from playback.controls import CommandDispatcher, PlaybackControls
+from playback.presentation import MediaTitles, PlayerPresenter
 from playback.tracks import PlaybackStyles, TrackPreferences
 from player import PlayerError, PlayerManager, default_state
 from recommendations import Recommendations
-from releases import ReleaseCalendar
 from tmdb import MetadataService
 
 

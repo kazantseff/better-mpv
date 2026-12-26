@@ -4,8 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from metadata.cache import MetadataCache
-from metadata.episode_cache import EpisodeCache
+from metadata.cache import EpisodeCache, MetadataCache
 from metadata.episodes import EpisodeQueue
 from metadata.refresh import ShowRefresh
 from metadata.models import SeasonRequest
@@ -41,7 +40,7 @@ class MetadataCompositionTests(unittest.TestCase):
 
 class DesktopCompositionTests(unittest.TestCase):
     def test_navigation_cancels_pending_deletion_on_leave(self):
-        from desktop.pages import Navigator
+        from desktop.navigation import Navigator
         from desktop.state import NavigationState
 
         location = NavigationState("storage")
@@ -57,8 +56,7 @@ class DesktopCompositionTests(unittest.TestCase):
         events.page_changed.emit.assert_called_once_with()
 
     def test_open_from_player_returns_to_player_even_from_another_page(self):
-        from desktop.navigation import NavigationController
-        from desktop.pages import Navigator
+        from desktop.navigation import NavigationController, Navigator
         from desktop.state import NavigationState, ViewState
 
         location = NavigationState("library")
@@ -79,7 +77,7 @@ class DesktopCompositionTests(unittest.TestCase):
 
     def test_command_queue_coalesces_absolute_changes_and_drops_stale_file_actions(self):
         from desktop.state import Lifetime, PlaybackSession, ScanState, WindowContext
-        from playback.dispatch import CommandDispatcher
+        from playback.controls import CommandDispatcher
         from playback.state import default_state
 
         raw = default_state()
@@ -153,7 +151,7 @@ class CommandTests(unittest.TestCase):
 
 class SessionSamplerTests(unittest.TestCase):
     def test_finish_resets_live_state_and_persists_only_moving_time(self):
-        from history.sampling import SessionSampler
+        from journal import SessionSampler
 
         persist = Mock(return_value=4)
         sampler = SessionSampler({}, persist)

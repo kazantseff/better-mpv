@@ -13,7 +13,6 @@ from media import (
     read_intro_skip_cache,
 )
 from playback.state import PlayerState
-from views.episodes import build_episode_view, quality_labels
 from views.formatting import (
     fmt_bytes,
     fmt_human,
@@ -28,7 +27,7 @@ from views.formatting import (
 )
 from views.player import build_player_view, with_position
 from views.progress import build_progress_model
-from views.shows import build_show_view
+from views.shows import build_episode_view, build_show_view, quality_labels
 
 __all__ = [
     "fmt_time",

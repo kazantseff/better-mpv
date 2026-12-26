@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from i18n import tr
-from library.index import PlaybackLink
+from library.catalog import PlaybackLink
 from library.models import Episode, LibraryShow
 from media import (
     episode_label,
@@ -13,11 +13,6 @@ from media import (
 )
 from metadata.models import CachedMetadata, MetadataReader
 from playback.state import PlayerState
-from views.episodes import (
-    _episode_rating_fields,
-    _episode_still_url,
-    _episode_title,
-)
 from views.formatting import (
     fmt_time,
     hue_for,
@@ -27,6 +22,11 @@ from views.formatting import (
     local_file_url,
 )
 from views.models import CurrentFileView, NextEpisodeView, PlayerView, TrackView
+from views.shows import (
+    _episode_rating_fields,
+    _episode_still_url,
+    _episode_title,
+)
 
 
 def _track_view(track: dict[str, Any], index: int) -> TrackView:

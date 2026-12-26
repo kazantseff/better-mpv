@@ -11,8 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, cast
 
 from config import parse_float, parse_int
-from metadata.cache import MetadataCache
-from metadata.episode_cache import EpisodeCache
+from metadata.cache import EpisodeCache, MetadataCache
 from metadata.models import EpisodeDetails, SeasonRequest, SeasonResult
 from metadata.providers import (
     IMAGE_BASE,

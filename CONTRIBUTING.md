@@ -61,11 +61,11 @@ Application paths below are relative to `app/`. The installer and icon builder a
 |---|---|
 | Screens and design | `qml/`, `qml/theme.js` |
 | Startup, Qt interface and diagnostics | `main.py`, `bridge.py`, `diagnostics.py` |
-| Desktop composition, state and preferences | `desktop/application.py`, `desktop/state.py`, `desktop/events.py`, `personal.py` |
+| Desktop composition, state and preferences | `desktop/application.py`, `desktop/state.py`, `desktop/navigation.py`, `personal.py` |
 | File discovery, resume matching, progress and retention | `library/scanner.py`, `library/resume.py`, `library/progress.py`, `library/catalog.py`, `relink.py` |
-| Published playback links, grid rows and deletion | `library/index.py`, `library/cards.py`, `library/storage.py`, `storage_delete.py` |
+| Published playback links, grid rows and deletion | `library/catalog.py`, `library/presentation.py`, `library/storage.py`, `storage_delete.py` |
 | Metadata, episode ratings and provider requests | `tmdb.py`, `metadata/`, `network_io.py` |
-| QML projections and reports | `views/`, `viewmodel.py`, `desktop/pages.py` |
+| QML projections and reports | `views/`, `viewmodel.py`, `desktop/status.py` |
 | Player lifecycle, Qt controls, commands and IPC | `player.py`, `playback/`, `night_next.lua` |
 | Settings, sampling, SQLite, ledger and reports | `config.py`, `journal.py`, `history/` |
 | Recommendations, preview data and Backlog | `recommendations/`, `chatgpt.py` |
@@ -75,7 +75,7 @@ Application paths below are relative to `app/`. The installer and icon builder a
 
 Keep QML properties, notifications and forwarding slots in `bridge.py`. Use `view` for notifying properties, `action` for direct slot forwarding and explicit methods for overloads. Assemble services in `desktop/application.py`. Construct controllers in dependency order with their typed dependencies. Keep local names for shared services and expose only the components needed after startup. Use `WindowContext` for bound signals, logging and worker lifetime. Use `ViewState` when a controller coordinates the catalog, selection, playback and scans. Pass individual records to narrower components. Keep the Qt window and the composition root out of controllers. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
 
-The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and `library/grid.py` applies filters. `playback/presentation.py` publishes player snapshots, `playback/dispatch.py` serializes commands and `desktop/lifecycle.py` coordinates polling. Track restoration lives in `playback/tracks.py` and history sampling in `history/controller.py`. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
+The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and applies filters. `playback/presentation.py` publishes player snapshots, `playback/controls.py` serializes commands and `desktop/lifecycle.py` coordinates polling. Track restoration lives in `playback/tracks.py` and history sampling in `journal.py`. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
 
 ## Python and QML conventions
 

@@ -1,13 +1,16 @@
-"""Launch, reconnect, play and stop mpv from the desktop."""
+"""Launch, reconnect, play, advance and stop mpv."""
 
 from __future__ import annotations
 
 import threading
 import time
 from dataclasses import dataclass
+from typing import Any
 
-from desktop.pages import Headings, Navigator
+from config import parse_bool
+from desktop.navigation import Headings, Navigator
 from desktop.state import (
+    CatalogState,
     PlaybackSession,
     ViewState,
     WindowContext,
@@ -16,9 +19,10 @@ from desktop.status import StatusController
 from i18n import tr
 from media import normalize_key
 from personal import Preferences
-from playback.presentation import PlayerPresenter
-from playback.titles import MediaTitles
+from playback.controls import CommandDispatcher
+from playback.presentation import MediaTitles, PlayerPresenter
 from player import PlayerError, PlayerManager
+from tmdb import MetadataService
 
 
 @dataclass(eq=False)
@@ -241,3 +245,90 @@ class PlayerConnection:
             self.window.logger.debug("Reconnect probe failed", exc_info=True)
         finally:
             self.reconnect_running = False
+
+
+@dataclass(eq=False)
+class AutoplayController:
+    window: WindowContext
+    catalog: CatalogState
+    commands: CommandDispatcher
+    preferences: Preferences
+    session: PlaybackSession
+    settings: dict[str, Any]
+    tmdb: MetadataService
+
+    def __post_init__(self) -> None:
+        self.plan: dict[str, Any] | None = None
+        self.active_countdown: dict[str, Any] = {}
+
+    @property
+    def autoplay(self):
+        return self.preferences.options.get("autoplay", parse_bool(self.settings["resume"]["auto_next"]))
+
+    def set_autoplay(self, enabled):
+        if self.preferences.save("autoplay", enabled):
+            if not enabled and self.active_countdown:
+                self.countdown_action(False)
+            self.update()
+
+    @property
+    def countdown(self):
+        return self.active_countdown
+
+    def countdown_action(self, play):
+        if self.active_countdown:
+            self.commands.send("night-play" if play else "night-cancel")
+
+    def update(self):
+        raw = self.session.raw
+        night = raw.get("night") or {}
+        countdown = night if isinstance(night, dict) and night.get("seconds") else {}
+        if countdown != self.active_countdown:
+            self.active_countdown = countdown
+            self.window.events.countdown_changed.emit()
+        if self.session.busy:
+            self.plan = None
+            return
+        if not isinstance(raw.get("night"), dict) or raw.get("idle") or not raw.get("connected"):
+            self.plan = None
+            return
+        path = raw["path"]
+        episode_match = self.catalog.playable.get(normalize_key(path))
+        target = (
+            episode_match and episode_match["next"] if self.autoplay and not raw.get("sleep_active") else None
+        )
+        if target and episode_match:
+            here = episode_match["episode"]
+            if (
+                here["season"] == target["season"]
+                and here["episode"]
+                and target["episode"]
+                and target["episode"] != here["episode"] + 1
+            ):
+                target = None
+        dest = target["path"] if target else ""
+        label = target["label"] if target else ""
+        progress = target.get("progress") if target else None
+        if target and (not self.preferences.features.get("spoilers") or (progress and progress["finished"])):
+            title = ""
+            tmdb = self.tmdb
+            if tmdb is not None and episode_match is not None:
+                try:
+                    title = str(
+                        tmdb.episode_title(episode_match["show"], target.get("season"), target.get("episode"))
+                        or ""
+                    )
+                except (KeyError, AttributeError, TypeError, ValueError):
+                    self.window.logger.exception("Invalid episode title in cache")
+                    title = ""
+            if title and title != label:
+                label = f"{label} · {title}" if label else title
+        plan = dict(
+            current=path,
+            path=dest,
+            label=label,
+            position=self.preferences.resume_start(self.catalog.resume_target(dest)[0]) if dest else 0,
+        )
+        if plan != self.plan:
+            self.plan = plan
+            self.commands.send("night_plan", plan)

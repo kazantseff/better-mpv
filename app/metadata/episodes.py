@@ -9,8 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from config import parse_int
-from metadata.cache import MetadataCache
-from metadata.episode_cache import EpisodeCache
+from metadata.cache import EpisodeCache, MetadataCache
 from metadata.models import PendingSeasons, SeasonRequest, SeasonResult
 from metadata.providers import (
     RATING_RETRY_AFTER_FAILURE,
