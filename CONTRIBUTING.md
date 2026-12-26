@@ -77,6 +77,8 @@ Keep QML properties, notifications and forwarding slots in `bridge.py`. Use `vie
 
 The `metadata` package defines shared records and title matching. `metadata/episodes.py` owns the season queue and provider merge. `recommendations/cards.py` covers the card format and jobs that build and enrich it.
 
+Metadata workers publish each title revision in memory. They save the shared JSON cache atomically when a queue drains, at checkpoints during long batches and on shutdown. Hold `disk_lock` before `lock` when mutating either metadata collection so that readers can keep using the cache during disk writes.
+
 The SQLite schema lives in `history/schema.sql`. Keep existing database upgrades in `history/repository.py` and progress conflict rules in `history/__init__.py`.
 
 The `library` and `views` packages expose their shared record types directly. Resume file parsing and watch rules live together in `library/progress.py`. File checks and deletion plans live beside their caller in `library/storage.py`.

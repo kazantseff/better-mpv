@@ -854,6 +854,15 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.app.latestCard["progress"]["caption"], "2:00")
         self.assertEqual(self.app.latestCard["progress"]["resumePosition"], 120)
 
+    def test_shutdown_flushes_unwritten_metadata(self):
+        cache = self.app.tmdb.cache
+        with cache.disk_lock, cache.lock:
+            cache.data["shows"]["sample"] = {"title": "Sample"}
+            cache.publish_locked("sample")
+        self.assertFalse(cache.meta_path.exists())
+        self.app.shutdown()
+        self.assertEqual(cache._load_meta()["shows"]["sample"]["title"], "Sample")
+
     def test_update_metadata_for_one_show(self):
         self.add()
         self.add("Beta")

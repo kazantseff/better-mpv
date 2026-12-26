@@ -381,6 +381,7 @@ class EpisodeQueue:
                 self.cache.last_error = type(exc).__name__
                 result = None
             self._store_episode_ratings(key, season, meta, result, epoch)
+            self.cache.flush(pending=bool(self._rating_queue))
 
     def _store_episode_ratings(self, key: str, season: int, meta: SeasonRequest, result: SeasonResult | None,
                                epoch: int) -> bool:
@@ -408,8 +409,7 @@ class EpisodeQueue:
                     season_entry["retry_at"] = int(time.time() + RATING_RETRY_AFTER_FAILURE)
                 seasons[str(int(season))] = season_entry
                 self._rating_failed.pop((key, season), None)
-                snapshot = self.cache.publish_locked(key)
-            self.cache.save_meta(snapshot)
+                self.cache.publish_locked(key)
             return True
 
 def _section(parent: dict[str, Any], key: str) -> dict[str, Any]:

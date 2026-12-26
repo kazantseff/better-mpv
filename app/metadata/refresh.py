@@ -142,6 +142,7 @@ class ShowRefresh:
                 self.ensure_show(show, epoch=epoch)
             except Exception as exc:
                 self.cache.last_error = type(exc).__name__
+            self.cache.flush(pending=bool(self._queued))
 
     def ensure_show(self, show: Mapping[str, Any], force: bool = False, *,
                     epoch: int | None = None) -> dict[str, Any] | None:
@@ -181,8 +182,9 @@ class ShowRefresh:
                 else:
                     self._failed.pop(key, None)
                 self.cache.last_error = None
-                snapshot = self.cache.publish_locked(key)
-            self.cache.save_meta(snapshot)
+                self.cache.publish_locked(key)
+        if self._worker is None:
+            self.cache.flush()
         self.activate(key, result.get("tmdb_id"))
         return dict(result)
 
