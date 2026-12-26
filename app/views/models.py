@@ -2,6 +2,8 @@
 
 from typing import NotRequired, TypedDict
 
+from playback.state import PlayerState
+
 
 class RatingFields(TypedDict):
     hasRating: bool
@@ -125,3 +127,80 @@ class ShowView(ShowActions):
     updated: float
     progress: ProgressView | None
     seasons: list[SeasonView]
+
+
+class TrackView(TypedDict):
+    id: int | str | None
+    type: str
+    lang: str
+    langLabel: str
+    title: str
+    name: str
+    note: str
+    selected: bool
+    external: bool
+    default: bool
+    forced: bool
+
+
+class NextEpisodeView(TypedDict):
+    path: str
+    label: str
+    title: str
+    filename: str
+
+
+class CurrentFileView(RatingFields):
+    path: str
+    filename: str
+    showId: str
+    showTitle: str
+    folder: str
+    kind: str
+    kindLabel: str
+    label: str
+    season: int
+    episodeNumber: int
+    inLibrary: bool
+    posterUrl: str
+    backdropUrl: str
+    hue: int
+    initials: str
+    next: NextEpisodeView | None
+    stillUrl: str
+    episodeTitle: str
+    originalTitle: str
+    yearText: str
+    hasYear: bool
+    metaAvailable: bool
+    subtitle: str
+
+
+class PlayerView(PlayerState):
+    playerState: str
+    hasCurrent: bool
+    current: CurrentFileView | None
+    audioTracks: list[TrackView]
+    subTracks: list[TrackView]
+    subsAnySelected: bool
+    subVisibility: bool
+    playlistCount: int
+    playlistPos: int
+    nextAvailable: bool
+    nextLabel: str
+    nextPath: str
+    skipActive: bool
+    skipKind: str
+    skipText: str
+    blurOn: bool
+    levelsOn: bool
+    nightOn: bool
+    sleepActive: bool
+    sleepRemaining: int
+    sleepText: str
+    volumeInt: int
+    volumeText: str
+    muted: bool
+    positionText: str
+    remainingText: str
+    durationText: str

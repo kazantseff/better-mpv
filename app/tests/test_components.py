@@ -63,7 +63,8 @@ class DesktopCompositionTests(unittest.TestCase):
 
         raw = default_state()
         raw["path"] = "synthetic.mp4"
-        session = PlaybackSession(raw, {})
+        from views.player import build_player_view
+        session = PlaybackSession(raw, build_player_view(raw, {}, None))
         lifetime = Lifetime()
         dispatch = CommandDispatcher(
             player_manager=Mock(), events=Mock(), request_sync=Mock(), logger=Mock(),

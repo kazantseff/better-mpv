@@ -25,9 +25,10 @@ from views.formatting import (
     lang_label,
     local_file_url,
 )
+from views.models import CurrentFileView, NextEpisodeView, PlayerView, TrackView
 
 
-def _track_view(track: dict[str, Any], index: int) -> dict[str, Any]:
+def _track_view(track: dict[str, Any], index: int) -> TrackView:
     ttype = track.get("type") or "audio"
     lang = track.get("lang") or ""
     external = bool(track.get("external"))
@@ -57,74 +58,79 @@ def _track_view(track: dict[str, Any], index: int) -> dict[str, Any]:
     }
 
 
-def with_position(view: dict[str, Any], value: Any) -> dict[str, Any]:
+def with_position(view: PlayerView, value: Any) -> PlayerView:
     """Reuse tracks and metadata when only the position changes."""
     position = float(value or 0)
     remaining = max(0.0, view["duration"] - position)
-    return dict(
-        view, position=position, positionText=fmt_time(position), remainingText=f"−{fmt_time(remaining)}"
-    )
+    updated = view.copy()
+    updated["position"] = position
+    updated["positionText"] = fmt_time(position)
+    updated["remainingText"] = f"−{fmt_time(remaining)}"
+    return updated
 
 
-def _player_controls(raw: PlayerState) -> dict[str, Any]:
-    player: dict[str, Any] = dict(raw)
+def _player_controls(raw: PlayerState) -> PlayerView:
     running = bool(raw.get("running"))
     idle = bool(raw.get("idle"))
     path = str(raw.get("path") or "")
     playing = running and not idle and bool(path)
-    player["playerState"] = "playing" if playing else ("idle" if running else "stopped")
-    player["hasCurrent"] = playing
-    player["current"] = None
-    player["audioTracks"] = []
-    player["subTracks"] = []
-    player["subsAnySelected"] = False
-    player["nextAvailable"] = False
-    player["nextLabel"] = ""
-    player["nextPath"] = ""
-    player["skipActive"] = bool(raw.get("intro_skip_active"))
-    player["skipKind"] = str(raw.get("intro_skip_kind") or "")
-    player["skipText"] = (
-        tr("Найден фрагмент: {} — пропустить?").format(kind_label(raw.get("intro_skip_kind")))
-        if raw.get("intro_skip_active")
-        else ""
-    )
-    player["blurOn"] = bool(raw.get("vf_active"))
-    player["levelsOn"] = bool(raw.get("levels"))
-    player["delay"] = raw.get("delay", 0)
-    player["nightOn"] = bool(raw.get("af_night"))
-    player["sleepActive"] = bool(raw.get("sleep_active"))
-    player["sleepRemaining"] = int(raw.get("sleep_remaining") or 0)
-    player["sleepText"] = fmt_time(raw.get("sleep_remaining") or 0) if raw.get("sleep_active") else tr("выкл")
+    audio_tracks = _tracks(raw, "audio")
+    subtitle_tracks = _tracks(raw, "sub")
+    playlist_position = raw.get("playlist_pos")
+    skip_active = bool(raw.get("intro_skip_active"))
+    sleep_active = bool(raw.get("sleep_active"))
+    sleep_remaining = int(raw.get("sleep_remaining") or 0)
+    position = float(raw.get("position") or 0.0)
+    duration = float(raw.get("duration") or 0.0)
+    remaining = max(0.0, duration - position)
     volume = max(0.0, float(raw.get("volume") or 0.0))
     volume_int = int(round(volume))
-    player["volumeInt"] = volume_int
-    player["volumeText"] = f"{volume_int}%"
-    player["muted"] = bool(raw.get("mute")) or volume_int <= 0
-    player["position"] = float(raw.get("position") or 0.0)
-    player["duration"] = float(raw.get("duration") or 0.0)
-    player["positionText"] = fmt_time(player["position"])
-    remaining = max(0.0, player["duration"] - player["position"])
-    player["remainingText"] = f"−{fmt_time(remaining)}"
-    player["durationText"] = fmt_time(player["duration"])
-    player["paused"] = bool(raw.get("paused"))
+    return {
+        **raw,
+        "playerState": "playing" if playing else ("idle" if running else "stopped"),
+        "hasCurrent": playing,
+        "current": None,
+        "audioTracks": audio_tracks,
+        "subTracks": subtitle_tracks,
+        "subsAnySelected": any(track["selected"] for track in subtitle_tracks),
+        "subVisibility": bool(raw.get("sub_visibility")),
+        "playlistCount": int(raw.get("playlist_count") or 0),
+        "playlistPos": int(playlist_position) if playlist_position is not None else -1,
+        "nextAvailable": False,
+        "nextLabel": "",
+        "nextPath": "",
+        "skipActive": skip_active,
+        "skipKind": str(raw.get("intro_skip_kind") or ""),
+        "skipText": tr("Найден фрагмент: {} — пропустить?").format(kind_label(raw.get("intro_skip_kind")))
+        if skip_active
+        else "",
+        "blurOn": bool(raw.get("vf_active")),
+        "levelsOn": bool(raw.get("levels")),
+        "delay": raw.get("delay", 0),
+        "nightOn": bool(raw.get("af_night")),
+        "sleepActive": sleep_active,
+        "sleepRemaining": sleep_remaining,
+        "sleepText": fmt_time(sleep_remaining) if sleep_active else tr("выкл"),
+        "volumeInt": volume_int,
+        "volumeText": f"{volume_int}%",
+        "muted": bool(raw.get("mute")) or volume_int <= 0,
+        "position": position,
+        "duration": duration,
+        "positionText": fmt_time(position),
+        "remainingText": f"−{fmt_time(remaining)}",
+        "durationText": fmt_time(duration),
+        "paused": bool(raw.get("paused")),
+    }
 
-    return player
+
+def _tracks(raw: PlayerState, kind: str) -> list[TrackView]:
+    tracks = (
+        track for track in raw.get("tracks") or [] if isinstance(track, dict) and track.get("type") == kind
+    )
+    return [_track_view(track, index) for index, track in enumerate(tracks)]
 
 
-def _set_tracks(player: dict[str, Any], raw: PlayerState) -> None:
-    raw_tracks = raw.get("tracks") or []
-    audio_raw = [t for t in raw_tracks if isinstance(t, dict) and t.get("type") == "audio"]
-    sub_raw = [t for t in raw_tracks if isinstance(t, dict) and t.get("type") == "sub"]
-    player["audioTracks"] = [_track_view(t, i) for i, t in enumerate(audio_raw)]
-    player["subTracks"] = [_track_view(t, i) for i, t in enumerate(sub_raw)]
-    player["subsAnySelected"] = any(t["selected"] for t in player["subTracks"])
-    player["subVisibility"] = bool(raw.get("sub_visibility"))
-    player["playlistCount"] = int(raw.get("playlist_count") or 0)
-    playlist_position = raw.get("playlist_pos")
-    player["playlistPos"] = int(playlist_position) if playlist_position is not None else -1
-
-
-def _current_file(raw: PlayerState, path: str) -> dict[str, Any]:
+def _current_file(raw: PlayerState, path: str) -> CurrentFileView:
     return {
         "path": path,
         "filename": raw.get("filename") or file_basename(path),
@@ -159,8 +165,8 @@ def _current_file(raw: PlayerState, path: str) -> dict[str, Any]:
 
 def _next_episode(
     show: LibraryShow, following: Episode | None, tmdb: Any
-) -> tuple[dict[str, Any] | None, str]:
-    next_info = None
+) -> tuple[NextEpisodeView | None, str]:
+    next_info: NextEpisodeView | None = None
     next_full = ""
     if following:
         next_title = _episode_title(tmdb, show, following.get("season"), following.get("episode"))
@@ -175,7 +181,7 @@ def _next_episode(
     return next_info, next_full
 
 
-def _library_details(current: dict[str, Any], match: PlaybackLink, tmdb: Any) -> str:
+def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Any) -> str:
     show = match["show"]
     episode = match["episode"]
     following = match.get("next")
@@ -250,7 +256,7 @@ def _library_details(current: dict[str, Any], match: PlaybackLink, tmdb: Any) ->
     return next_full
 
 
-def _external_file(current: dict[str, Any], raw: PlayerState, path: str) -> None:
+def _external_file(current: CurrentFileView, raw: PlayerState, path: str) -> None:
     if not is_url(path):
         info = parse_episode_info(path)
         title = info.get("title") or file_basename(info.get("show_dir") or "")
@@ -272,9 +278,8 @@ def _external_file(current: dict[str, Any], raw: PlayerState, path: str) -> None
         current.update({"showTitle": title, "initials": initials(title), "subtitle": subtitle})
 
 
-def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink], tmdb: Any) -> dict[str, Any]:
+def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink], tmdb: Any) -> PlayerView:
     player = _player_controls(raw)
-    _set_tracks(player, raw)
     if not player["hasCurrent"]:
         return player
     path = str(raw["path"])

@@ -21,6 +21,7 @@ from playback.state import PlayerState
 from playback.titles import MediaTitles
 from player import PlayerError, PlayerManager
 from tmdb import MetadataService
+from views.models import PlayerView
 
 
 @dataclass(eq=False, kw_only=True)
@@ -46,7 +47,9 @@ class PlayerPresenter:
         self.panel_source = self.session.view
 
     def playback_episodes(self):
-        current = self.session.view.get("current") or {}
+        current = self.session.view.get("current")
+        if not current:
+            return []
         show = self.catalog.cards.get(current.get("showId") or "")
         if not show:
             return []
@@ -56,17 +59,17 @@ class PlayerPresenter:
             for episode in season["episodes"]
         ]
 
-    def player_snapshot(self):
+    def player_snapshot(self) -> PlayerView:
         view = vm.build_player_view(self.session.raw, self.catalog.playable, self.tmdb)
-        cur = view.get("current")
+        current = view.get("current")
         if (
             not self.preferences.features["spoilers"]
-            or not cur
-            or not cur.get("inLibrary")
-            or cur["kind"] == "movie"
+            or not current
+            or not current.get("inLibrary")
+            or current["kind"] == "movie"
         ):
             return view
-        episode_match = self.catalog.playable[normalize_key(cur["path"])]
+        episode_match = self.catalog.playable[normalize_key(current["path"])]
 
         def hidden(episode):
             return (
@@ -76,20 +79,22 @@ class PlayerPresenter:
             )
 
         if hidden(episode_match["episode"]):
-            cur.update(
-                episodeTitle="",
-                stillUrl="",
-                filename="",
-                subtitle=cur["label"],
-                hasRating=False,
-                ratingText="",
-                ratingVotes=0,
-                rating=0,
-                ratingSource="",
+            current.update(
+                {
+                    "episodeTitle": "",
+                    "stillUrl": "",
+                    "filename": "",
+                    "subtitle": current["label"],
+                    "hasRating": False,
+                    "ratingText": "",
+                    "ratingVotes": 0,
+                    "rating": 0,
+                    "ratingSource": "",
+                }
             )
-        if hidden(episode_match.get("next")):
-            cur["next"].update(title="", filename="")
-            view["nextLabel"] = cur["next"]["label"]
+        if current["next"] and hidden(episode_match.get("next")):
+            current["next"].update({"title": "", "filename": ""})
+            view["nextLabel"] = current["next"]["label"]
         return view
 
     @property

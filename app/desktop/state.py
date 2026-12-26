@@ -15,7 +15,7 @@ from library.rows import LibraryRows
 from library.storage import DeletionPlan
 from media import end_threshold, normalize_key
 from playback.state import PlayerState
-from views.models import ShowView
+from views.models import PlayerView, ShowView
 
 
 @dataclass(slots=True)
@@ -104,7 +104,7 @@ class NavigationState:
 @dataclass(slots=True)
 class PlaybackSession:
     raw: PlayerState
-    view: dict[str, Any]
+    view: PlayerView
     busy: bool = False
     busy_text: str = ""
     level_path: tuple | str = ""

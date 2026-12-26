@@ -112,7 +112,7 @@ class MetadataRequests:
         progress = raw.get("progress")
         if isinstance(progress, dict) and progress.get("active_season") is not None:
             target = progress.get("active_season")
-        current = self.session.view.get("current") or {}
+        current = self.session.view.get("current")
         if current and current.get("showId") == raw.get("id") and current.get("season") is not None:
             target = current.get("season")
         if target is None:

@@ -30,7 +30,7 @@ class MediaTitles:
         path = self.playing_path()
         if not path:
             return "", ""
-        current = self.session.view.get("current") or {}
+        current = self.session.view.get("current")
         if not isinstance(current, dict) or not current.get("inLibrary"):
             return "", ""
         if not self.same_path(path, str(current.get("path") or "")):

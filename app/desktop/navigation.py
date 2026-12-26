@@ -165,7 +165,7 @@ class NavigationController:
 
     def open_tracker_for_current(self) -> bool:
         """Search for the current player item by title."""
-        current = self.session.view.get("current") or {}
+        current = self.session.view.get("current")
         show_id = current.get("showId") if isinstance(current, dict) else ""
         if show_id and show_id in self.catalog.cards:
             return self.open_tracker_for_show(show_id)
