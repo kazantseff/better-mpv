@@ -7,9 +7,10 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from config import parse_float
+from metadata.models import CachedMetadata
 from metadata.providers import (
     CACHE_TTL,
 )
@@ -169,7 +170,7 @@ class MetadataCache:
         entry = self.data["shows"].get(self.other_language_key(key))
         return entry if isinstance(entry, dict) else {}
 
-    def cached(self, show: Mapping[str, Any]) -> dict[str, Any] | None:
+    def cached(self, show: Mapping[str, Any]) -> CachedMetadata | None:
         key = self.cache_key(show)
         with self.lock:
             entry = self.data["shows"].get(key) or self.other_language_entry(key)
@@ -193,7 +194,13 @@ class MetadataCache:
         for field in ("poster_file", "backdrop_file"):
             if not isinstance(data.get(field), str) or "\x00" in data[field]:
                 data[field] = None
-        return data
+        identifier = data.get("tmdb_id")
+        if identifier is not None and (
+            isinstance(identifier, bool) or not isinstance(identifier, (str, int))
+        ):
+            data["tmdb_id"] = None
+        # The projection sees only validated fields. Keep other provider fields intact.
+        return cast(CachedMetadata, data)
 
     def poster_file(self, show: Mapping[str, Any]) -> Path | None:
         entry = self.cached(show)

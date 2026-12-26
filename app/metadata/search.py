@@ -146,7 +146,8 @@ class TitleLookup:
             return 0
         if show.get("tmdb_ref"):
             return int(show["tmdb_ref"].split(":")[1])
-        return parse_int((self.cache.cached(show) or {}).get("tmdb_id"), 0)
+        cached = self.cache.cached(show)
+        return parse_int(cached.get("tmdb_id"), 0) if cached else 0
 
     def upcoming(self, series_id, today):
         """Use broadcast dates as supplied, without guessing time zones or weekly intervals."""

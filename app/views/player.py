@@ -11,6 +11,7 @@ from media import (
     is_url,
     parse_episode_info,
 )
+from metadata.models import CachedMetadata
 from playback.state import PlayerState
 from views.episodes import (
     _episode_rating_fields,
@@ -25,6 +26,7 @@ from views.formatting import (
     lang_label,
     local_file_url,
 )
+from views.metadata import MetadataReader
 from views.models import CurrentFileView, NextEpisodeView, PlayerView, TrackView
 
 
@@ -164,7 +166,7 @@ def _current_file(raw: PlayerState, path: str) -> CurrentFileView:
 
 
 def _next_episode(
-    show: LibraryShow, following: Episode | None, tmdb: Any
+    show: LibraryShow, following: Episode | None, tmdb: MetadataReader | None
 ) -> tuple[NextEpisodeView | None, str]:
     next_info: NextEpisodeView | None = None
     next_full = ""
@@ -181,12 +183,12 @@ def _next_episode(
     return next_info, next_full
 
 
-def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Any) -> str:
+def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: MetadataReader | None) -> str:
     show = match["show"]
     episode = match["episode"]
     following = match.get("next")
     entry = tmdb.cached(show) if tmdb is not None else None
-    meta = entry or {}
+    meta: CachedMetadata = entry or {}
     kind = show.get("kind") or "series"
     category_label = {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(kind, tr("Сериал"))
     movie = kind == "movie"
@@ -278,7 +280,9 @@ def _external_file(current: CurrentFileView, raw: PlayerState, path: str) -> Non
         current.update({"showTitle": title, "initials": initials(title), "subtitle": subtitle})
 
 
-def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink], tmdb: Any) -> PlayerView:
+def build_player_view(
+    raw: PlayerState, episode_index: dict[str, PlaybackLink], tmdb: MetadataReader | None
+) -> PlayerView:
     player = _player_controls(raw)
     if not player["hasCurrent"]:
         return player

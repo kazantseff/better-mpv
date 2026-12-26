@@ -10,7 +10,7 @@ from metadata.artwork import Artwork
 from metadata.cache import MetadataCache
 from metadata.episode_cache import EpisodeCache
 from metadata.episodes import EpisodeQueue
-from metadata.models import EpisodeRating, ShowMetadata
+from metadata.models import CachedMetadata, EpisodeRating, ShowMetadata
 from metadata.providers import (
     CACHE_TTL,
     IMAGE_BASE,
@@ -135,7 +135,7 @@ class MetadataService:
     def cache_key(self, show: Mapping[str, Any]) -> str:
         return self.cache.cache_key(show)
 
-    def cached(self, show: Mapping[str, Any]) -> dict[str, Any] | None:
+    def cached(self, show: Mapping[str, Any]) -> CachedMetadata | None:
         return self.cache.cached(show)
 
     def clear_cache(self) -> None:

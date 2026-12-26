@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
-
 from i18n import tr
 from library.models import LibraryShow
+from metadata.models import CachedMetadata
 from views.episodes import (
     _episode_rating_fields,
     _episode_still_url,
@@ -16,11 +15,14 @@ from views.formatting import (
     local_file_url,
     plural,
 )
+from views.metadata import MetadataReader
 from views.models import EpisodeView, ProgressView, SeasonView, ShowActions, ShowMetadataView, ShowView
 from views.progress import build_progress_model
 
 
-def _build_seasons(show: LibraryShow, tmdb: Any) -> tuple[list[SeasonView], EpisodeView | None]:
+def _build_seasons(
+    show: LibraryShow, tmdb: MetadataReader | None
+) -> tuple[list[SeasonView], EpisodeView | None]:
     by_season: dict[int, list[EpisodeView]] = {}
     first_playable = None
     is_movie = show.get("kind") == "movie"
@@ -99,11 +101,11 @@ def _show_actions(
     }
 
 
-def _show_metadata(show: LibraryShow, tmdb: Any) -> ShowMetadataView:
+def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetadataView:
     movie = show.get("kind") == "movie"
     title = show.get("folder") or ""
     entry = tmdb.cached(show) if tmdb is not None else None
-    meta = entry or {}
+    meta: CachedMetadata = entry or {}
 
     display_title = str(meta.get("title") or title)
     original_title = str(meta.get("original_title") or "")
@@ -142,7 +144,7 @@ def _show_metadata(show: LibraryShow, tmdb: Any) -> ShowMetadataView:
     }
 
 
-def build_show_view(show: LibraryShow, tmdb: Any) -> ShowView:
+def build_show_view(show: LibraryShow, tmdb: MetadataReader | None) -> ShowView:
     metadata = _show_metadata(show, tmdb)
     seasons, first_playable = _build_seasons(show, tmdb)
     progress = build_progress_model(show)

@@ -156,10 +156,11 @@ class MetadataTests(unittest.TestCase):
     def test_malformed_fields_and_future_cache_time(self):
         self.meta.cache.data["shows"]["example"] = {
             "title": ["broken"], "genres": [None, {}, "Sample"], "rating": 10**400,
-            "updated": 2 * time.time(),
+            "updated": 2 * time.time(), "tmdb_id": ["invalid"],
         }
         cached = self.meta.cached(self.show)
         self.assertIsNone(cached["rating"])
+        self.assertIsNone(cached["tmdb_id"])
         self.assertFalse(cached["title"])
         self.assertEqual(cached["genres"], ["Sample"])
         self.assertTrue(self.meta.needs_refresh(self.show))

@@ -2,18 +2,20 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from typing import Any
 
 from i18n import tr
-from library.models import Episode
+from library.models import Episode, LibraryShow
 from views.formatting import (
     fmt_time,
     local_file_url,
 )
+from views.metadata import MetadataReader
 from views.models import EpisodeView, RatingFields
 
 
-def _episode_title(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
+def _episode_title(
+    tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None
+) -> str:
     """Get the episode title from the local metadata cache."""
     if tmdb is None or not isinstance(show, dict) or not show:
         return ""
@@ -23,7 +25,9 @@ def _episode_title(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
         return ""
 
 
-def _episode_still_url(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
+def _episode_still_url(
+    tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None
+) -> str:
     """Return the URL of a downloaded episode still when available."""
     if tmdb is None or not isinstance(show, dict) or not show:
         return ""
@@ -34,7 +38,9 @@ def _episode_still_url(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
     return local_file_url(path) if path is not None else ""
 
 
-def _episode_rating_fields(tmdb: Any, show: Any, season: Any, episode: Any) -> RatingFields:
+def _episode_rating_fields(
+    tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None
+) -> RatingFields:
     """Project the cached rating without network access."""
     info = None
     if tmdb is not None and isinstance(show, dict) and show:

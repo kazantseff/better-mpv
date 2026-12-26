@@ -2,6 +2,20 @@ from dataclasses import dataclass, field
 from typing import TypedDict
 
 
+class CachedMetadata(TypedDict, total=False):
+    """Fields checked when reading local data, including incomplete legacy records."""
+
+    title: str
+    original_title: str
+    overview: str
+    tmdb_id: int | str | None
+    year: int | str | None
+    genres: list[str]
+    rating: float | None
+    poster_file: str | None
+    backdrop_file: str | None
+
+
 class ShowMetadata(TypedDict):
     tmdb_id: int
     title: str
