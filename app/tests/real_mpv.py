@@ -185,18 +185,27 @@ def run(qt, exe, root, duration):
                 print("Detached and reconnected, same PID, playback advanced", flush=True)
             last = app.player["position"]
             deadline = time.monotonic() + duration / len(paths)
-            while time.monotonic() < deadline:
+            while True:
                 pump(2)
                 state = app.player
                 assert state["connected"] and state["pid"] == process.pid and state["path"] == path
                 assert state["position"] > last, (last, state)
                 last = state["position"]
+                final_sample = time.monotonic() >= deadline
+                if final_sample:
+                    # Let the live journal flush a newer position before testing
+                    # that an external save takes precedence by timestamp.
+                    wait(lambda: app.player["position"] > last, "advance before pause")
+                    command(app.togglePause, lambda player: player["paused"])
                 save(path, last)
                 samples += 1
                 if samples % 30 == 0:
                     print(f"{time.monotonic()-started:.1f}s {samples} playback samples passed", flush=True)
+                if final_sample:
+                    break
             wait(lambda: app.latestCard["progress"]["activePath"] == path
                  and app.latestCard["progress"]["position"] == last, "history refresh")
+            command(app.togglePause, lambda player: not player["paused"])
         app.quitMpv()
         wait(lambda: not app.playerBusy and not app.player["running"], "quit")
         assert process.wait(timeout=5) == 0 and not app.player_manager.address.path.exists()
