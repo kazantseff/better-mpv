@@ -1545,11 +1545,11 @@ class ControlBridge(PersonalBridge):
 
     @Slot(str, str, str, bool, int, str, result=str)
     @Slot(str, str, str, int, int, str, str, str, result=str)
-    def saveEntry(self, key, kind, title, watched, score, tmdb_ref="", pick_key="", why=""):
+    def saveEntry(self, key, kind, title, watch_count, score, tmdb_ref="", pick_key="", why=""):
         """Return a localized error to the editor, or an empty string on success."""
         title = title.strip()
         if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200
-                or not 0 <= watched <= 9999 or not 0 <= score <= 10 or (score and not watched)
+                or not 0 <= watch_count <= 9999 or not 0 <= score <= 10 or (score and not watch_count)
                 or os.path.isabs(title) or "\\" in title):
             return tr("Проверьте название и оценку")
         if tmdb_ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref)
@@ -1557,7 +1557,7 @@ class ControlBridge(PersonalBridge):
             return tr("Проверьте название и оценку")
         creating = not key
         try:
-            key = self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
+            key = self.journal.save_entry(key, kind, title, watch_count, score, tmdb_ref)
         except ValueError as exc:
             return str(exc)
         except sqlite3.Error:

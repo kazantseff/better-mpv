@@ -62,16 +62,16 @@ def viewing(journal, views):
 
 def _saved_titles(entries, views):
     saved = []
-    for key, kind, title, added, watched, _ in sorted(entries, key=lambda row: -row[3])[:100]:
-        view = views.get(key, {})
-        name = view.get("displayTitle") or title
+    for entry in sorted(entries, key=lambda item: -item.added)[:100]:
+        view = views.get(entry.id, {})
+        name = view.get("displayTitle") or entry.title
         if not _shareable_title(name):
             continue
         saved.append(
             dict(
                 title=name,
-                kind=kind,
-                watched=bool(watched),
+                kind=entry.kind,
+                watched=entry.is_watched,
                 year=view.get("year", 0),
                 genres=view.get("genres", [])[:5],
             )
@@ -81,7 +81,7 @@ def _saved_titles(entries, views):
 
 def _ratings(entries, scores, views):
     ratings = []
-    manual = {key: (title, kind) for key, kind, title, *_ in entries}
+    manual = {entry.id: (entry.title, entry.kind) for entry in entries}
     for key, score in scores.items():
         view = views.get(key, {})
         if key in manual:
