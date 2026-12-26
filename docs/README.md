@@ -131,6 +131,8 @@ fingerprint of up to three 64 KiB samples. A unique match in the same library ca
 keeps the original card, metadata, history and preferences. Copies, ambiguous matches
 and empty files are skipped. A re-encode may need a new match. No video is modified.
 
+When a different series reuses a missing episode's old path, new progress belongs to the playable episode.
+
 ### Find similar
 
 Open any title and choose **Find similar**. Save what you liked as a private note or

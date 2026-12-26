@@ -327,6 +327,29 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.components.catalog.shows[key]["episode_count"], 2)
         self.assertTrue(app.components.catalog.shows[key]["episodes"][1]["progress"]["finished"])
 
+    def test_live_episode_owns_reused_path_after_partial_series_move(self):
+        app = self.app
+        first = self.add()
+        first.write_bytes(b"first")
+        second = self.add(name="S01E02.mkv")
+        second.write_bytes(b"second")
+        app.rescan()
+        original = app.libraryCard(0)["id"]
+        second.unlink()
+        first.parent.rename(self.series / "Renamed")
+        app.rescan()
+        catalog = app.components.catalog
+        path = media.normalize_key(second)
+        self.assertIn(path, catalog.retained)
+        self.add(name=second.name).write_bytes(b"replacement")
+        app.rescan()
+        replacement = catalog.playable[path]["show"]["id"]
+        self.assertNotEqual(original, replacement)
+        self.assertNotIn(path, catalog.retained)
+        app.markProgress(replacement, str(second), -1, True)
+        self.assertTrue(catalog.cards[replacement]["watched"])
+        self.assertFalse(catalog.cards[original]["hasProgress"])
+
     def test_relink_movie_across_roots_and_restart(self):
         app = self.app
         video = self.add()
