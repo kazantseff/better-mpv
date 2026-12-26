@@ -1,4 +1,4 @@
-"""Подключение центра к уже запущенному вручную mpv (общий IPC-канал)."""
+"""Attach to an existing external mpv through the shared pipe."""
 import tempfile
 import threading
 import unittest
@@ -57,11 +57,11 @@ class ExternalAttachTests(unittest.TestCase):
             self.assertTrue(self.player.try_reconnect())
             self.assertEqual(self.player.state()["pid"], 77)
             self.assertEqual(self.player.state()["path"], "clip.mkv")
-            self.assertEqual(self.player._read_player_json()["pipe"], self.EXTERNAL)
+            self.assertEqual(self.player.address.read()["pipe"], self.EXTERNAL)
             self.assertEqual(list(ipcs), [self.EXTERNAL])
 
     def test_saved_pipe_has_priority(self):
-        self.player._write_player_json("saved-pipe", 12)
+        self.player.address.write("saved-pipe", 12)
         tried = []
 
         def factory(pipe, name="mpv"):
@@ -73,17 +73,17 @@ class ExternalAttachTests(unittest.TestCase):
                 patch.object(self.player, "_query_state", return_value=state):
             self.assertTrue(self.player.try_reconnect())
             self.assertEqual(tried, ["saved-pipe"])
-        self.assertEqual(self.player._read_player_json()["pipe"], "saved-pipe")
+        self.assertEqual(self.player.address.read()["pipe"], "saved-pipe")
 
     def test_falls_back_to_external_when_saved_pipe_is_gone(self):
-        self.player._write_player_json("saved-pipe", 12)
+        self.player.address.write("saved-pipe", 12)
         ipcs = {}
         state = dict(default_state(), running=True, connected=True, pid=88)
         with patch("player.MpvIpc", side_effect=self._factory(ipcs, connections={"saved-pipe": PlayerError("gone")})), \
                 patch.object(self.player, "_query_state", return_value=state):
             self.assertTrue(self.player.try_reconnect())
         self.assertEqual(self.player.state()["pid"], 88)
-        self.assertEqual(self.player._read_player_json()["pipe"], self.EXTERNAL)
+        self.assertEqual(self.player.address.read()["pipe"], self.EXTERNAL)
 
     def test_external_pipe_busy_is_not_an_error_for_probe(self):
         ipcs = {}
@@ -110,7 +110,7 @@ class ExternalAttachTests(unittest.TestCase):
             self.player.launch()
             popen.assert_not_called()
         self.assertEqual(self.player.state()["pid"], 99)
-        self.assertEqual(self.player._read_player_json()["pipe"], self.EXTERNAL)
+        self.assertEqual(self.player.address.read()["pipe"], self.EXTERNAL)
 
 
 if __name__ == "__main__":

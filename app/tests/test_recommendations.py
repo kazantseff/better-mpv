@@ -131,6 +131,29 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["form"]["token"], "replacement")
         self.assertNotIn("tokens", self.plan.store.read())
 
+    @patch("chatgpt.request")
+    def test_bounded_provider_reads(self, request):
+        from network_io import JSON_LIMIT
+        from tmdb import http_json, ProviderError
+
+        class Response(BytesIO):
+            def read(self, size=-1):
+                self.read_size = size
+                return super().read(size)
+
+        response = Response(b" " * (JSON_LIMIT + 2))
+        with patch("metadata.providers.urllib.request.urlopen", return_value=response):
+            with self.assertRaises(ProviderError):
+                http_json("https://example.invalid")
+        self.assertEqual(response.read_size, JSON_LIMIT + 1)
+        request.return_value = Response(b" " * (JSON_LIMIT + 2))
+        with self.assertRaisesRegex(cg.Failure, "service"):
+            cg.exchange({})
+        stream = BytesIO(b"x" * 4_100_000)
+        with self.assertRaisesRegex(cg.Failure, "incomplete"):
+            cg.stream_text(stream)
+        self.assertEqual(stream.tell(), 4_000_001)
+
     def test_incomplete_stream_and_limit(self):
         with self.assertRaisesRegex(cg.Failure, "incomplete"):
             cg.stream_text([b'data: {"type":"response.output_text.delta","delta":"partial"}'])
@@ -147,13 +170,33 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["recent"][0]["minutes"], 5)
         self.assertNotIn("private", json.dumps(result))
 
+    def test_viewing_groups_renamed_titles_before_limiting_results(self):
+        journal = Journal(self.plan.store.path.parent)
+        with journal.db() as db:
+            db.executemany("INSERT INTO sessions(series,title,path,seconds,started,finished) VALUES(?,?,?,?,?,?)",
+                           [("stable", "First", "one", 3600, 1, 1), ("stable", "Second", "two", 120, 2, 0),
+                            ("", "Separate", "three", 60, 3, 0), ("", "Another", "four", 60, 4, 0)])
+        recent = viewing(journal, {})["recent"]
+        self.assertEqual(len(recent), 3)
+        self.assertEqual(recent[-1], dict(title="Second", minutes=62, finished_at_least_one=True))
+
+    def test_preview_payload_omits_paths_and_private_profile_fields(self):
+        from recommendations.profile import request_data
+        journal = Journal(self.plan.store.path.parent)
+        journal.save_entry("", "movie", "sample/private.mkv", 1, 8)
+        profile = dict(title_notes={"id": "private note"}, model_choices={"id": "private model"})
+        public = request_data(profile, "Sample", "en", [], journal, {})
+        self.assertNotIn("private", json.dumps(public))
+        self.assertFalse(public["viewing"]["personal_ratings"])
+        self.assertNotIn("viewing", request_data(profile, "Sample", "en", [], journal, None))
+
     def test_progress_and_genres_without_sessions(self):
         journal = Journal(self.plan.store.path.parent)
         view = dict(id="test", displayTitle="Sample", updated=1, genre="Drama", genres=["Drama"],
                     watchedCount=1, episodeCount=8, kind="series", year=2011, hasProgress=True)
         result = viewing(journal, {"test": view, "new": dict(view, id="new", watchedCount=0, hasProgress=False)})
         self.assertEqual(result["genre_counts"], {"Drama": 1})
-        self.assertEqual(result["recent"][0]["watched"], 1)
+        self.assertEqual(result["recent"][0]["watch_count"], 1)
         self.assertEqual(len(result["recent"]), 1)
 
     def test_pick_genres_are_bounded_and_tmdb_names_take_precedence(self):
@@ -165,7 +208,7 @@ class PlanTests(unittest.TestCase):
         provider._token.return_value = "test"
         provider._fetch_details.return_value = dict(genres=[dict(name="Драма"), dict(name="Мультфильм")])
         hit = dict(name="Tide", first_air_date="2015-03-04", poster_path="/x.jpg", id=11)
-        with patch("recommendations.http_json", return_value={"results": [hit]}):
+        with patch("recommendations.cards.http_json", return_value={"results": [hit]}):
             enrich(card, provider)
         provider._fetch_details.assert_called_once_with(11, "test", "tv")
         self.assertEqual(card["genres"], ["Драма", "Мультфильм"])
@@ -182,19 +225,19 @@ class PlanTests(unittest.TestCase):
         card = parse_cards(json.dumps([item]))[0]
         hit = dict(title="Побережье", release_date="2015-03-04", id=11)
         provider._fetch_details.return_value = {"poster_path": "/cover.jpg"}
-        with patch("recommendations.http_json", side_effect=[{"results": []}, {"results": [hit]}]) as fetch:
+        with patch("recommendations.cards.http_json", side_effect=[{"results": []}, {"results": [hit]}]) as fetch:
             enrich(card, provider)
         self.assertEqual(parse_qs(urlsplit(fetch.call_args.args[0]).query)["query"], ["Побережье"])
         self.assertTrue(card["poster"].endswith("/cover.jpg"))
         self.assertEqual(card["tmdbRef"], "movie:11")
         card = parse_cards(json.dumps([item]))[0]
         adjacent = dict(hit, release_date="2016-01-02", poster_path="/near.jpg")
-        with patch("recommendations.http_json", return_value={"results": [adjacent]}):
+        with patch("recommendations.cards.http_json", return_value={"results": [adjacent]}):
             enrich(card, provider)
         self.assertTrue(card["poster"].endswith("/near.jpg"))
         self.assertNotIn("tmdbRef", card)
         card = parse_cards(json.dumps([item]))[0]
-        with patch("recommendations.http_json", return_value={"results": [hit, dict(hit, id=12)]}):
+        with patch("recommendations.cards.http_json", return_value={"results": [hit, dict(hit, id=12)]}):
             enrich(card, provider)
         self.assertFalse(card["poster"] or card["url"])
 
@@ -212,7 +255,7 @@ class PlanTests(unittest.TestCase):
         provider.settings["features"]["online"] = True
         provider._token.return_value = "test"
         hit = dict(title=item["title"], release_date="2015-03-04", poster_path="/x.jpg", id=11, vote_average=8)
-        with patch("recommendations.http_json", return_value=dict(results=[dict(hit, release_date="2010"), hit])):
+        with patch("recommendations.cards.http_json", return_value=dict(results=[dict(hit, release_date="2010"), hit])):
             enrich(cards[0], provider)
         self.assertEqual(cards[0]["url"], "https://www.themoviedb.org/movie/11")
         self.assertEqual(cards[0]["tmdbRef"], "movie:11")

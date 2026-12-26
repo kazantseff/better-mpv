@@ -201,7 +201,7 @@ ApplicationWindow {
         }
     }
 
-    // Длинные списки прокручиваются самостоятельно.
+    // Long lists scroll independently.
     component ScrollingPage: Flickable {
         id: scroller
         required property Component page
@@ -287,7 +287,7 @@ ApplicationWindow {
         palette.dark: T.accent
     }
 
-    // Затемнение и блокировка ввода, пока запускается/загружается/закрывается mpv.
+    // Block input while mpv starts, loads or closes.
     Rectangle {
         anchors.fill: parent
         visible: app.playerBusy

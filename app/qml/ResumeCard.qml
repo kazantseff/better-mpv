@@ -37,7 +37,7 @@ Rectangle {
         imageRadius: T.radiusLg
     }
 
-    // Клик по изображению — продолжить просмотр.
+    // Click the image to resume.
     MouseArea {
         id: artMouse
         anchors.fill: art

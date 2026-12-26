@@ -1,12 +1,12 @@
--- Watch Time: реально просмотренное время в mpv для календаря центра управления.
+-- Track actual playback time for the viewing calendar.
 --
--- Скрипт работает внутри mpv и пишет в ~~state/watch_time.jsonl события с
--- накопленными секундами просмотра по дням. Паузы, буферизация, перемотки и
--- простои не учитываются; время считается, даже если центр управления закрыт.
--- Считаются локальные файлы; URL-потоки пропускаются, поскольку их нельзя
--- сопоставить с эпизодами локальной библиотеки центра.
--- Центр импортирует события в viewing.sqlite3 и не дублирует их живым опросом,
--- пока активен этот скрипт (user-data/better_mpv/watch_time).
+-- Write cumulative daily counters to ~~state/watch_time.jsonl.
+-- Exclude pauses, buffering, seeks and idle time. Counting
+-- continues while the control center is closed.
+-- Track local files only. Remote URLs cannot be matched
+-- to episodes in the local library.
+-- The app imports events into viewing.sqlite3 and checks
+-- user-data/better_mpv/watch_time to avoid duplicate live samples.
 
 local mp = require "mp"
 local utils = require "mp.utils"
@@ -48,6 +48,7 @@ end
 
 local LEDGER = option_path(options.ledger_file, "~~state/watch_time.jsonl")
 local FLUSH_INTERVAL = math.max(1, tonumber(options.flush_interval) or 5)
+local CHECKPOINT_LIMIT = 60
 local PID = (utils.getpid and utils.getpid()) or 0
 local counter = 0
 
@@ -55,12 +56,12 @@ local parent_dir = LEDGER:match("^(.*)[/\\][^/\\]+$")
 if parent_dir and parent_dir ~= "" and utils.mkdir then
     local ok, err = pcall(utils.mkdir, parent_dir)
     if not ok then
-        mp.msg.warn("watch_time: cannot create ledger directory: " .. tostring(err))
+        mp.msg.warn("watch_time: cannot create ledger directory")
     end
 end
 
--- Сообщаем центру, что время ведёт сам плеер: тогда живой опрос центра не
--- записывает дублирующие сессии (нужен для mpv без этого скрипта).
+-- Tell the app that mpv owns timekeeping so it can disable
+-- the fallback live sampler for this session.
 pcall(mp.set_property_native, "user-data/better_mpv/watch_time", true)
 
 local session = nil
@@ -139,6 +140,8 @@ local function emit_event(finished)
         at = at,
         total = round_number(session.seconds, 3),
         days = days,
+        checkpoints = session.checkpoints,
+        eof = finished == true or session.eof == true,
         finished = finished == true or session.eof == true or near_end(),
         position = round_number(session.position or 0, 3),
         duration = round_number(session.duration or 0, 3),
@@ -155,6 +158,7 @@ local function emit_event(finished)
     handle:write(raw, "\n")
     handle:close()
     session.sent_seconds = session.seconds
+    session.checkpoints = {}
     return true
 end
 
@@ -179,6 +183,7 @@ local function start_session(path)
         started = nil,
         seconds = 0,
         days = {},
+        checkpoints = {},
         position = 0,
         duration = 0,
         sent_seconds = 0,
@@ -239,10 +244,23 @@ local function tick()
         local day = local_day(stamp)
         session.days[day] = (session.days[day] or 0) + credit
         session.seconds = session.seconds + credit
+        -- A recording preference can change between writes. Keep the final
+        -- cumulative value for each second of this batch, bounded on I/O failure.
+        local points = session.checkpoints
+        local point = points[#points]
+        if not point or point[1] ~= stamp then
+            if #points >= CHECKPOINT_LIMIT then
+                table.remove(points, 1)
+            end
+            point = {stamp, day, 0}
+            points[#points + 1] = point
+        end
+        point[3] = round_number(session.days[day], 3)
     end
 
     local dirty = session.seconds - (session.sent_seconds or 0)
-    if dirty >= FLUSH_INTERVAL or (dirty > 0 and (not active or get_bool("pause"))) then
+    if dirty >= FLUSH_INTERVAL or #session.checkpoints >= CHECKPOINT_LIMIT
+            or (dirty > 0 and (not active or get_bool("pause"))) then
         emit_event(false)
     end
 end

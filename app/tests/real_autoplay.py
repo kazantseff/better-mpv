@@ -20,7 +20,7 @@ def run(qt, root, exe):
         while not check():
             qt.processEvents()
             time.sleep(.025)
-            assert time.monotonic() < deadline, (app._player_raw, app._plan, errors)
+            assert time.monotonic() < deadline, (app.components.session.raw, app.components.autoplay_actions.plan, errors)
         assert not errors, errors
 
     try:
@@ -28,27 +28,27 @@ def run(qt, root, exe):
         wait(lambda: not app.loading)
         key = app.libraryCard(0)["id"]
         app.playShow(key)
-        wait(lambda: app._plan and not app._command_active)
+        wait(lambda: app.components.autoplay_actions.plan and not app.components.commands.active)
         app.selectAudio(2)
         app.selectSubtitle("no")
         wait(lambda: app.journal.options.get("tracks/" + key, {}).get("audio", {}).get("id") == 2)
-        wait(lambda: app._player_raw["position"] > 2)
+        wait(lambda: app.components.session.raw["position"] > 2)
         app.seek(10)
         wait(lambda: bool(app.countdown))
         app.countdownAction(False)
-        wait(lambda: not app.countdown and not app._command_active)
-        assert app._player_raw["idle"]
+        wait(lambda: not app.countdown and not app.components.commands.active)
+        assert app.components.session.raw["idle"]
         print("Countdown cancelled", flush=True)
         app.playEpisode(paths[0], key, True)
-        wait(lambda: app._plan and not app._command_active and app._player_raw["aid"] == 2)
+        wait(lambda: app.components.autoplay_actions.plan and not app.components.commands.active and app.components.session.raw["aid"] == 2)
         app.seek(10)
         wait(lambda: bool(app.countdown))
-        wait(lambda: app._player_raw["path"] == paths[1] and app._player_raw["aid"] == 2)
+        wait(lambda: app.components.session.raw["path"] == paths[1] and app.components.session.raw["aid"] == 2)
         print("Autoplay switched files and restored audio", flush=True)
         app.setAutoplay(False)
-        wait(lambda: not app._command_active)
+        wait(lambda: not app.components.commands.active)
         app.seek(10)
-        wait(lambda: app._player_raw["idle"])
+        wait(lambda: app.components.session.raw["idle"])
         assert not app.countdown
         assert len(app.history["rows"]) >= 2
         print("Autoplay disabled and history recorded", flush=True)

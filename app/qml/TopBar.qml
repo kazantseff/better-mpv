@@ -119,7 +119,7 @@ Item {
             onClicked: root.foldersRequested()
         }
 
-        // Поиск по всей библиотеке
+        // Search the entire library
         Rectangle {
             id: searchBox
             Layout.preferredWidth: Math.min(278, Math.max(170, root.width * 0.23))

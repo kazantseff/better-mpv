@@ -1,10 +1,10 @@
--- Resume Last: история просмотров, «Продолжить просмотр» (F8) и следующая серия.
+-- Manage watch history, F8 resume and next-episode playback.
 --
--- При запуске mpv без файла открывает последнее незавершённое видео на
--- сохранённой позиции (или следующую серию, если прошлая досмотрена).
--- Во время просмотра позиции всех файлов хранятся в
--- %LOCALAPPDATA%\mpv\watch_progress.json (старый last_watched.json
--- импортируется автоматически).
+-- When mpv starts with no file, resume the last unfinished video
+-- or advance to the next episode after a completed one.
+-- Store all file positions in watch_progress.json under the
+-- local mpv state directory and automatically import the older
+-- last_watched.json file.
 
 local mp = require "mp"
 
@@ -40,9 +40,9 @@ local function trim(value)
     return (tostring(value or ""):match("^%s*(.-)%s*$")) or ""
 end
 
--- Безопасное чтение числового свойства (mp.get_property_number при
--- отсутствующем свойстве возвращает nil и строку ошибки; оборачивать
--- такой вызов в tonumber() нельзя).
+-- Capture the numeric property before calling tonumber.
+-- Missing properties return an extra error message that
+-- would be interpreted as the base argument.
 local function get_number(name, default)
     local value = mp.get_property_number(name, default)
     if type(value) == "number" then
@@ -181,7 +181,7 @@ local function write_json_file(path, data)
 end
 
 -- ============================================================
--- Папки сезонов, эпизоды, следующие серии
+-- Season folders, episode numbers and next episodes
 -- ============================================================
 
 local function is_season_dir_name(name)
@@ -377,7 +377,7 @@ local function find_next_episode(path)
 end
 
 -- ============================================================
--- Поиск переехавших файлов в library_roots
+-- Find relocated files under library_roots
 -- ============================================================
 
 local LIBRARY_ROOTS = {}
@@ -478,7 +478,7 @@ local function resolve_path(path)
 end
 
 -- ============================================================
--- База прогресса
+-- Progress database
 -- ============================================================
 
 local entries = {}
@@ -587,7 +587,7 @@ local function load_db()
             end
             legacy_migrated = raw.legacy_migrated == true
         elseif type(raw.path) == "string" then
-            -- Старый одиночный формат last_watched.json.
+            -- Legacy single-entry last_watched.json format.
             entries[normalize_path(raw.path)] = make_entry(raw.path, raw.position, raw.duration, raw.updated)
             legacy_migrated = false
         end
@@ -639,7 +639,7 @@ local function update_progress(path, position, duration, finished_override)
 end
 
 -- ============================================================
--- Сохранение позиции текущего файла
+-- Save the current position
 -- ============================================================
 
 local function save_current_state(pos_override, finished_override)
@@ -661,9 +661,9 @@ local function save_current_state(pos_override, finished_override)
         return false
     end
 
-    -- Берём длительность текущего файла, а не только что прочитанное
-    -- свойство duration: при автопереходе оно уже может относиться к
-    -- следующей серии.
+    -- Use the stored duration for the current file. During automatic
+    -- transitions a fresh duration property may already refer to
+    -- the next episode.
     local dur = tonumber(current_dur) or 0
     if dur <= 0 then
         dur = get_number("duration", 0) or 0
@@ -721,7 +721,7 @@ local function load_episode(path, position, duration, notice)
     local _, err = mp.command_native({ "loadfile", path, "replace" })
     if err then
         pending_resume = nil
-        mp.msg.error("Failed to open video: " .. tostring(err))
+        mp.msg.error("Failed to open video")
         return false
     end
     return true
@@ -758,7 +758,7 @@ local function play_next_episode(from_path)
 end
 
 -- ============================================================
--- Выбор файла для автозапуска
+-- Select the startup file
 -- ============================================================
 
 local function sorted_entries()
@@ -811,7 +811,7 @@ end
 local function startup_candidate()
     local list = sorted_entries()
 
-    -- 1. Последняя запись: если не досмотрена — продолжаем её.
+    -- 1. Resume the last file if unfinished.
     if list[1] then
         local latest = list[1]
         local latest_path = resolve_path(latest.path)
@@ -820,7 +820,7 @@ local function startup_candidate()
                 return { path = latest_path, position = latest.position, duration = latest.duration, from_state = true }
             end
 
-            -- 2. Последняя досмотрена: пробуем следующую серию.
+            -- 2. Try the next episode after a completed one.
             local next_path = find_next_episode(latest_path)
             if next_path then
                 local next_entry = get_entry(next_path)
@@ -833,7 +833,7 @@ local function startup_candidate()
         end
     end
 
-    -- 3. Если последняя досмотрена и следующей нет, ищем другую незавершённую.
+    -- 3. Otherwise look for another unfinished file.
     for index, entry in ipairs(list) do
         local resolved = resolve_path(entry.path)
         if resolved and is_unfinished(entry) then
@@ -841,7 +841,7 @@ local function startup_candidate()
         end
     end
 
-    -- 4. Иначе — последняя досмотренная с начала.
+    -- 4. Restart the last completed file.
     for _, entry in ipairs(list) do
         local resolved = resolve_path(entry.path)
         if resolved then
@@ -849,7 +849,7 @@ local function startup_candidate()
         end
     end
 
-    -- 5. Страница истории просмотров mpv (позицию подставит watch-later).
+    -- 5. Fall back to mpv history with watch-later positions.
     local history_path = last_history_candidate()
     if history_path then
         return { path = history_path, position = nil, duration = nil, from_state = false }
@@ -858,7 +858,7 @@ local function startup_candidate()
 end
 
 -- ============================================================
--- Меню «Продолжить просмотр»
+-- Resume menu
 -- ============================================================
 
 local menu = {
@@ -1109,7 +1109,7 @@ menu_actions = {
         local _, err = mp.command_native({ "loadfile", target, "replace" })
         if err then
             pending_resume = nil
-            mp.msg.error("Failed to open video: " .. tostring(err))
+            mp.msg.error("Failed to open video")
         end
     end,
 
@@ -1132,7 +1132,7 @@ menu_actions = {
         local _, err = mp.command_native({ "loadfile", next_path, "replace" })
         if err then
             pending_resume = nil
-            mp.msg.error("Failed to open video: " .. tostring(err))
+            mp.msg.error("Failed to open video")
         end
     end,
 
@@ -1155,8 +1155,8 @@ menu_actions = {
             entries[key] = nil
         end
         if current_path and normalize_path(parse_episode_info(current_path).show_dir) == normalize_path(show_dir) then
-            -- Удалённый из истории текущий просмотр не должен вернуться
-            -- при следующем периодическом сохранении позиции.
+            -- Prevent the next periodic save from restoring a current
+            -- item that was explicitly removed from history.
             suppress_current_progress = true
         end
         save_db()
@@ -1165,7 +1165,7 @@ menu_actions = {
 }
 
 -- ============================================================
--- События mpv
+-- mpv events
 -- ============================================================
 
 mp.observe_property("time-pos", "number", function(_, value)
@@ -1203,8 +1203,8 @@ local function queue_next_if_needed()
     local playlist_pos = get_number("playlist-pos", -1)
     local playlist_count = get_number("playlist-count", 0)
     if playlist_pos >= 0 and playlist_count > 0 and playlist_pos + 1 < playlist_count then
-        -- В очереди mpv уже есть следующий файл (наш прошлый append или
-        -- плейлист пользователя) — не вмешиваемся.
+        -- Respect the existing queue, including earlier appends
+        -- and user playlists.
         return
     end
 
@@ -1213,11 +1213,11 @@ local function queue_next_if_needed()
         return
     end
 
-    -- Добавляем следующую серию в плейлист заранее: тогда mpv сам перейдёт
-    -- к ней после EOF и не успеет выйти из плеера.
+    -- Queue the next episode before EOF so mpv can advance
+    -- without exiting between files.
     local _, err = mp.command_native({ "loadfile", next_path, "append" })
     if err then
-        mp.msg.error("Failed to queue next episode: " .. tostring(err))
+        mp.msg.error("Failed to queue next episode")
         return
     end
     queued_next_path = next_path
@@ -1341,7 +1341,7 @@ local function try_autoload()
     local _, err = mp.command_native({ "loadfile", candidate.path, "replace" })
     if err then
         pending_resume = nil
-        mp.msg.error("Failed to open previous video: " .. tostring(err))
+        mp.msg.error("Failed to open previous video")
     end
 end
 

@@ -57,7 +57,7 @@ class LibraryTests(unittest.TestCase):
         self.addCleanup(app.shutdown)
         app.tmdb.prefetch = lambda shows: False
         self.add()
-        app._reload_library(True, True)
+        app.components.scans.reload(True, True)
         rows = app.configuredFolders()
         self.assertTrue(rows[1]["missing"])
         rows[0]["kind"] = "anime"
@@ -98,7 +98,7 @@ class LibraryTests(unittest.TestCase):
         video = self.add()
         self.progress(video)
         original = self.history.read_bytes()
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.assertEqual(self.app.saveLibraryFolders([]), "")
         self.assertEqual(self.app.counts["all"], 0)
         self.assertEqual(self.app.libraryRoots, [])
@@ -113,21 +113,21 @@ class LibraryTests(unittest.TestCase):
         folders = [dict(path=str(video.parent), kind="movie")]
         self.assertEqual(app.saveLibraryFolders(folders), "")
         key = media.show_id_for(video)
-        added = app._by_id[key]["added"]
+        added = app.components.catalog.cards[key]["added"]
         video.unlink()
 
         # A fresh instance has no in-memory scan to compare against.
         other = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
         self.addCleanup(other.shutdown)
         other.tmdb.prefetch = lambda shows: False
-        other._reload_library(True, True)
+        other.components.scans.reload(True, True)
         other.navigate("movie")
         self.assertEqual([row["id"] for row in other.missingTitles()], [key])
-        self.assertEqual(other._by_id[key]["added"], added)
-        self.assertEqual(other._by_id[key]["progress"]["position"], 25)
+        self.assertEqual(other.components.catalog.cards[key]["added"], added)
+        self.assertEqual(other.components.catalog.cards[key]["progress"]["position"], 25)
         self.assertFalse(other.latestCard)
         self.assertEqual(other.storage["rows"], [])
-        self.assertEqual(other._built["episode_count"], 0)
+        self.assertEqual(other.components.catalog.snapshot["episode_count"], 0)
         self.assertEqual(other.saveLibraryFolders([]), "")
         self.assertEqual(other.librarySize, 0)
         self.assertEqual(other.saveLibraryFolders(folders), "")
@@ -135,8 +135,8 @@ class LibraryTests(unittest.TestCase):
         video.touch()
         other.rescan()
         self.assertEqual(other.librarySize, 1)
-        self.assertFalse(other._by_id[key]["missing"])
-        self.assertEqual(other._resume_target(str(video))[0], 25)
+        self.assertFalse(other.components.catalog.cards[key]["missing"])
+        self.assertEqual(other.components.catalog.resume_target(str(video))[0], 25)
         video.unlink()
         other.rescan()
         other.removeMissingTitles([key], False)
@@ -161,18 +161,18 @@ class LibraryTests(unittest.TestCase):
             app.markProgress(key, "", 1, True)
             (folder / "S01E01.mkv").unlink()
             app.rescan()
-            self.assertFalse(app._by_id[key]["missing"])
-            self.assertEqual(app._by_id[key]["episodeCount"], 2)
-            self.assertEqual([s["episodes"][0]["missing"] for s in app._by_id[key]["seasons"]], [True, False])
-            self.assertEqual(app._by_id[key]["primaryPath"], str(folder / "S02E01.mkv"))
-            self.assertFalse(app._by_id[key]["restartLabel"])
+            self.assertFalse(app.components.catalog.cards[key]["missing"])
+            self.assertEqual(app.components.catalog.cards[key]["episodeCount"], 2)
+            self.assertEqual([s["episodes"][0]["missing"] for s in app.components.catalog.cards[key]["seasons"]], [True, False])
+            self.assertEqual(app.components.catalog.cards[key]["primaryPath"], str(folder / "S02E01.mkv"))
+            self.assertFalse(app.components.catalog.cards[key]["restartLabel"])
             (folder / "S02E01.mkv").unlink()
             folder.rmdir()
             app.rescan()
             app.navigate(row["kind"])
             self.assertEqual([item["id"] for item in app.missingTitles()], [key])
-            self.assertEqual(app._by_id[key]["seasonCount"], 2)
-            self.assertEqual(app._by_id[key]["watchedCount"], 1)
+            self.assertEqual(app.components.catalog.cards[key]["seasonCount"], 2)
+            self.assertEqual(app.components.catalog.cards[key]["watchedCount"], 1)
         app.navigate("library")
         self.assertEqual(len(app.missingTitles()), 2)
         app.removeMissingTitles([item["id"] for item in app.missingTitles()], True)
@@ -191,7 +191,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.libraryCard(0)["progress"]["position"], 42)
         video.touch()
         app.rescan()
-        self.assertEqual(app._resume_target(str(video))[0], 42)
+        self.assertEqual(app.components.catalog.resume_target(str(video))[0], 42)
 
     def test_partial_deletion_keeps_resume_with_the_original_episode(self):
         app = self.app
@@ -199,19 +199,19 @@ class LibraryTests(unittest.TestCase):
         second = self.add("Alpha", "S01E02.mkv")
         other = self.add("Beta")
         self.progress(first, position=42)
-        app._reload_library(True, True)
+        app.components.scans.reload(True, True)
         first.unlink()
         app.rescan()
         key = media.show_id_for(first.parent)
-        self.assertEqual(app._by_id[key]["primaryPath"], str(second))
-        self.assertFalse(app._by_id[key]["restartLabel"])
+        self.assertEqual(app.components.catalog.cards[key]["primaryPath"], str(second))
+        self.assertFalse(app.components.catalog.cards[key]["restartLabel"])
         self.assertFalse(app.library.contains_path(str(first)))
-        self.assertEqual(app._resume_target(str(other))[0], 0)
-        self.assertEqual(app._built["episode_count"], 2)
+        self.assertEqual(app.components.catalog.resume_target(str(other))[0], 0)
+        self.assertEqual(app.components.catalog.snapshot["episode_count"], 2)
         self.history.write_text('{"entries": {}}', encoding="utf-8")
         first.touch()
         app.rescan()
-        self.assertEqual(app._resume_target(str(first))[0], 42)
+        self.assertEqual(app.components.catalog.resume_target(str(first))[0], 42)
 
     def test_missing_episodes_stay_in_order_but_are_skipped_for_playback_and_storage(self):
         app = self.app
@@ -221,20 +221,20 @@ class LibraryTests(unittest.TestCase):
         files[0].unlink()
         files[2].unlink()
         app.rescan()
-        episodes = app._by_id[key]["seasons"][0]["episodes"]
+        episodes = app.components.catalog.cards[key]["seasons"][0]["episodes"]
         self.assertEqual([ep["missing"] for ep in episodes], [True, False, True, False])
-        self.assertEqual(app._by_id[key]["primaryPath"], str(files[1]))
-        self.assertEqual(app._build_status()["library"]["episodeCount"], 2)
+        self.assertEqual(app.components.catalog.cards[key]["primaryPath"], str(files[1]))
+        self.assertEqual(app.components.status_page.build_status()["library"]["episodeCount"], 2)
         self.assertEqual(app.storage["files"], 2)
         self.assertEqual(app.storage["unavailable"], 0)
-        with patch.object(app, "_start_play") as start:
+        with patch.object(app.components.playback, "start_play") as start:
             app.playShow(key)
             start.assert_called_once_with(str(files[1]), 0, key)
             self.progress(files[1])
             app.rescan()
             app.playShowNext(key)
             start.assert_called_with(str(files[3]), 0, key)
-            self.assertEqual(app._episode_index[media.normalize_key(files[1])]["next"]["path"], str(files[3]))
+            self.assertEqual(app.components.catalog.playable[media.normalize_key(files[1])]["next"]["path"], str(files[3]))
         for path in files[1::2]:
             app.markProgress(key, str(path), -1, True)
         self.assertFalse(app.latestCard)
@@ -242,8 +242,8 @@ class LibraryTests(unittest.TestCase):
         deletion = app.prepareDeletion(key)
         self.assertEqual(deletion["files"], [str(path) for path in files[1::2]])
         app.confirmDeletion(deletion["token"])
-        self.assertTrue(app._by_id[key]["missing"])
-        self.assertEqual(app._by_id[key]["episodeCount"], 4)
+        self.assertTrue(app.components.catalog.cards[key]["missing"])
+        self.assertEqual(app.components.catalog.cards[key]["episodeCount"], 4)
 
     def test_nested_movie_root_does_not_create_a_missing_series(self):
         app = self.app
@@ -255,7 +255,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.saveLibraryFolders([root, nested]), "")
         self.assertEqual(app.counts["missing"]["library"], 0)
         self.assertEqual(app.librarySize, 1)
-        self.assertEqual(app._resume_target(str(video))[0], 25)
+        self.assertEqual(app.components.catalog.resume_target(str(video))[0], 25)
 
     def test_relink_series_keeps_title_history_and_resume_across_renames(self):
         app = self.app
@@ -264,7 +264,7 @@ class LibraryTests(unittest.TestCase):
         other = self.add(name="S01E02.mkv")
         other.write_bytes(b"synthetic second episode")
         self.progress(video)
-        app._reload_library(True)
+        app.components.scans.reload(True)
         key = media.show_id_for(video.parent)
         app.journal.rate(key, 9)
         app.journal.mark([dict(path=str(other))], True)
@@ -275,19 +275,19 @@ class LibraryTests(unittest.TestCase):
         video.parent.rename(self.series / "Renamed")
         new = self.series / "Renamed" / "new.S01E01.mkv"
         (new.parent / video.name).rename(new)
-        app._reload_library(True)
-        self.assertEqual(list(app._built_by_id), [key])
-        self.assertEqual(app._resume_target(str(new))[0], 25)
-        self.assertEqual(app._built_by_id[key]["personal_rating"], 9)
-        self.assertEqual(app._built_by_id[key]["tmdb_ref"], "tv:101")
-        self.assertEqual(app._built_by_id[key]["episode_count"], 2)
+        app.components.scans.reload(True)
+        self.assertEqual(list(app.components.catalog.shows), [key])
+        self.assertEqual(app.components.catalog.resume_target(str(new))[0], 25)
+        self.assertEqual(app.components.catalog.shows[key]["personal_rating"], 9)
+        self.assertEqual(app.components.catalog.shows[key]["tmdb_ref"], "tv:101")
+        self.assertEqual(app.components.catalog.shows[key]["episode_count"], 2)
         with app.journal.db() as db:
             self.assertEqual(db.execute("SELECT path FROM sessions").fetchone()[0], media.normalize_key(new))
         moved = new.parent / "new.S01E02.mkv"
         (new.parent / other.name).rename(moved)
-        app._reload_library(True)
-        self.assertEqual(app._built_by_id[key]["episode_count"], 2)
-        self.assertTrue(app._built_by_id[key]["episodes"][1]["progress"]["finished"])
+        app.components.scans.reload(True)
+        self.assertEqual(app.components.catalog.shows[key]["episode_count"], 2)
+        self.assertTrue(app.components.catalog.shows[key]["episodes"][1]["progress"]["finished"])
 
     def test_relink_movie_across_roots_and_restart(self):
         app = self.app
@@ -299,57 +299,68 @@ class LibraryTests(unittest.TestCase):
         roots = [dict(path=str(p), kind="movie") for p in (video.parent, new.parent)]
         self.assertEqual(app.saveLibraryFolders(roots), "")
         key = media.show_id_for(video)
-        original = app.tmdb.cache_key(app._built_by_id[key])
+        original = app.tmdb.cache_key(app.components.catalog.shows[key])
         video.rename(new)
-        app._reload_library(True)
+        app.components.scans.reload(True)
         app = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
         self.addCleanup(app.shutdown)
         app.tmdb.prefetch = lambda shows: False
         with patch("relink.open", side_effect=AssertionError("unchanged video reread")):
-            app._reload_library(True)
-        self.assertEqual(list(app._built_by_id), [key])
-        self.assertEqual(app.tmdb.cache_key(app._built_by_id[key]), original)
-        self.assertEqual(app._resume_target(str(new))[0], 25)
+            app.components.scans.reload(True)
+        self.assertEqual(list(app.components.catalog.shows), [key])
+        self.assertEqual(app.tmdb.cache_key(app.components.catalog.shows[key]), original)
+        self.assertEqual(app.components.catalog.resume_target(str(new))[0], 25)
         video.write_bytes(b"different movie")
-        app._reload_library(True)
-        self.assertEqual(len(app._built_by_id), 2)
-        self.assertEqual(app._built_by_id[key]["show_dir"], str(new))
+        app.components.scans.reload(True)
+        self.assertEqual(len(app.components.catalog.shows), 2)
+        self.assertEqual(app.components.catalog.shows[key]["show_dir"], str(new))
         # mpv may still report the old filename even after a different movie takes its place.
-        self.assertEqual(app._resume_target(str(video))[0], 0)
-        self.assertEqual(app._resume_target(str(new))[0], 25)
+        self.assertEqual(app.components.catalog.resume_target(str(video))[0], 0)
+        self.assertEqual(app.components.catalog.resume_target(str(new))[0], 25)
         self.history.write_text('{"entries": {}}', encoding="utf-8")
-        app._reload_library(True)
-        self.assertEqual(app._resume_target(str(new))[0], 25)
+        app.components.scans.reload(True)
+        self.assertEqual(app.components.catalog.resume_target(str(new))[0], 25)
+
+    def test_relink_replaces_playable_index_with_fileless_entries(self):
+        old = self.add()
+        old.write_bytes(b"synthetic footage")
+        self.app.journal.save_entry("", "movie", "Synthetic", 0, 0)
+        self.app.components.scans.reload(True)
+        new = old.with_name("Renamed.S01E01.mkv")
+        old.rename(new)
+        self.app.components.scans.reload(True)
+        self.assertEqual(list(self.app.components.catalog.playable), [media.normalize_key(new)])
+        self.assertIsNone(self.app.components.playback.validate_play(str(old), media.show_id_for(old.parent)))
 
     def test_relink_round_trip_restores_progress(self):
         app = self.app
         video = self.add()
         video.write_bytes(b"synthetic footage")
         self.progress(video)
-        app._reload_library(True)
+        app.components.scans.reload(True)
         new = video.with_name("Relocated.S01E01.mkv")
         video.rename(new)
-        app._reload_library(True)
+        app.components.scans.reload(True)
         self.history.write_text('{"entries": {}}', encoding="utf-8")
         new.rename(video)
-        app._reload_library(True)
-        self.assertEqual(app._resume_target(str(video))[0], 25)
-        self.assertEqual(app._built["episode_count"], 1)
+        app.components.scans.reload(True)
+        self.assertEqual(app.components.catalog.resume_target(str(video))[0], 25)
+        self.assertEqual(app.components.catalog.snapshot["episode_count"], 1)
 
     def test_relink_does_not_guess_between_duplicate_files(self):
         app = self.app
         video = self.add()
         video.write_bytes(b"same")
-        app._reload_library(True)
+        app.components.scans.reload(True)
         video.unlink()
         for name in ("Copy", "Another"):
             self.add(name).write_bytes(b"same")
-        app._reload_library(True)
-        self.assertTrue(app._built_by_id[media.show_id_for(video.parent)]["missing"])
-        self.assertEqual(len(app._built_by_id), 3)
+        app.components.scans.reload(True)
+        self.assertTrue(app.components.catalog.shows[media.show_id_for(video.parent)]["missing"])
+        self.assertEqual(len(app.components.catalog.shows), 3)
 
     def test_backlog_moves_with_reason_after_scan_for_each_category(self):
-        from recommendations import Recommendations, parse_cards
+        from recommendations import parse_cards
         app = self.app
         api = app.recommendations
         roots = []
@@ -369,10 +380,24 @@ class LibraryTests(unittest.TestCase):
         app.toast.connect(lambda text, kind: notices.append(text))
         self.assertFalse(app.saveLibraryFolders(roots))
         self.assertTrue(any("3" in text for text in notices))
-        restored = Recommendations(app)
+        restored = app.components.create_recommendations(app)
         self.assertFalse(restored.backlog)
         self.assertEqual(set(restored.libraryReasons.values()), {"Reason 0", "Reason 1", "Reason 2"})
-        self.assertEqual(set(restored.libraryReasons), set(app._by_id))
+        self.assertEqual(set(restored.libraryReasons), set(app.components.catalog.cards))
+
+    def test_failed_backlog_transfer_can_retry_without_duplicates(self):
+        api = self.app.recommendations
+        self.assertEqual(api.addManual("movie", "Synthetic", {}), "")
+        args = ("", "movie", "Synthetic", 1, 8, "", api.backlog[0]["key"], "Reason")
+        with patch.object(api.backlog_store.saved, "save", side_effect=OSError):
+            self.assertTrue(self.app.saveEntry(*args))
+        self.assertEqual(len(api.backlog), 1)
+        self.assertNotIn("success", self.messages)
+        self.assertEqual(self.app.journal.library_extras(), ([], {}))
+        self.assertEqual(self.app.saveEntry(*args), "")
+        self.assertEqual(len(self.app.components.catalog.cards), 1)
+        self.assertFalse(api.backlog)
+        self.assertEqual(list(api.libraryReasons.values()), ["Reason"])
 
     def test_backlog_waits_for_confident_playable_match(self):
         from recommendations import library_matches
@@ -393,11 +418,11 @@ class LibraryTests(unittest.TestCase):
         folders = [dict(path=str(video.parent), kind="movie")]
         self.assertEqual(app.saveLibraryFolders(folders), "")
         key = media.show_id_for(video)
-        cache_key = app.tmdb.cache_key(app._built_by_id[key])
+        cache_key = app.tmdb.cache_key(app.components.catalog.shows[key])
         poster = app.tmdb.image_dir / "example.jpg"
         poster.parent.mkdir(parents=True, exist_ok=True)
         poster.touch()
-        app.tmdb._meta["shows"][cache_key] = dict(title="Example title", poster_file=poster.name)
+        app.tmdb.cache.data["shows"][cache_key] = dict(title="Example title", poster_file=poster.name)
         with app.journal.db() as db:
             db.execute("""INSERT INTO sessions(path, series, title, label, started, seconds, day, finished)
                           VALUES (?, ?, 'Example', 'Movie', 1714923000, 100, '2024-05-05', 1)""",
@@ -407,28 +432,28 @@ class LibraryTests(unittest.TestCase):
         self.assertFalse(video.exists())
         self.assertEqual(app.storage["rows"], [])
         self.assertFalse(app.prepareDeletion(key))
-        self.assertEqual(app._built["episode_count"], 0)
-        self.assertEqual(app._build_status()["library"]["episodeCount"], 0)
-        self.assertEqual(app._by_id[key]["posterUrl"], poster.as_uri())
-        self.assertEqual(app._by_id[key]["displayTitle"], "Example title")
+        self.assertEqual(app.components.catalog.snapshot["episode_count"], 0)
+        self.assertEqual(app.components.status_page.build_status()["library"]["episodeCount"], 0)
+        self.assertEqual(app.components.catalog.cards[key]["posterUrl"], poster.as_uri())
+        self.assertEqual(app.components.catalog.cards[key]["displayTitle"], "Example title")
         self.assertTrue(app.history["rows"][0]["available"])
         self.assertTrue(app.history["rows"][0]["finished"])
         self.history.write_text('{"entries": {}}', encoding="utf-8")
         other = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
         self.addCleanup(other.shutdown)
         other.tmdb.prefetch = lambda shows: False
-        other._reload_library(True, True)
+        other.components.scans.reload(True, True)
         other.navigate("library")
         self.assertEqual(other.librarySize, 1)
         self.assertTrue(other.libraryCard(0)["missing"])
         self.assertEqual(other.libraryCard(0)["watchedCount"], 1)
         self.assertFalse(other.library.contains_path(str(video)))
-        with patch.object(other, "_start_play") as start:
+        with patch.object(other.components.playback, "start_play") as start:
             other.playShow(key)
             other.playEpisode(str(video), key, True)
             start.assert_not_called()
             video.touch()
-            other._reload_library(True)
+            other.components.scans.reload(True)
             self.assertEqual(other.librarySize, 1)
             self.assertFalse(other.libraryCard(0)["missing"])
             self.assertEqual(other.storage["rows"][0]["key"], key)
@@ -441,7 +466,7 @@ class LibraryTests(unittest.TestCase):
         app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")])
         app.navigate("storage")
         token = app.prepareDeletion(media.show_id_for(video))["token"]
-        with patch.object(app.journal, "retain_title", side_effect=sqlite3.OperationalError("locked")):
+        with patch.object(app.journal.repository, "retain_title", side_effect=sqlite3.OperationalError("locked")):
             app.confirmDeletion(token)
         self.assertTrue(video.is_file())
         self.assertEqual(self.messages[-1], "error")
@@ -465,14 +490,14 @@ class LibraryTests(unittest.TestCase):
         event = dict(id="sample", path=str(video), at=1714923000, started=1714923000,
                      days={"2024-05-05": 100}, finished=True)
         with app.journal.db() as db:
-            app.journal._apply_ledger_events(db, [event], app._resolve_watch_time, True, True)
+            app.journal.apply_ledger_events(db, [event], app.components.history_actions.resolve, True, True)
         app.navigate("storage")
         app.confirmDeletion(app.prepareDeletion(key)["token"])
         video.touch()
         app.removeMissingTitles([key], True)
         self.assertEqual(self.messages[-1], "error")
         self.assertTrue(video.is_file())
-        self.assertFalse(app._by_id[key]["missing"])
+        self.assertFalse(app.components.catalog.cards[key]["missing"])
         self.assertTrue(app.history["rows"])
         app.confirmDeletion(app.prepareDeletion(key)["token"])
         app.removeMissingTitles([key], False)
@@ -480,16 +505,16 @@ class LibraryTests(unittest.TestCase):
         self.assertFalse(app.history["rows"][0]["available"])
         self.assertEqual(app.collections["Samples"], [])
         video.touch()
-        app._reload_library(True)
-        self.assertEqual(app._by_id[key]["watchedCount"], 1)
+        app.components.scans.reload(True)
+        self.assertEqual(app.components.catalog.cards[key]["watchedCount"], 1)
         app.confirmDeletion(app.prepareDeletion(key)["token"])
         app.removeMissingTitles([key], True)
         video.touch()
-        app._reload_library(True)
+        app.components.scans.reload(True)
         with app.journal.db() as db:
-            app.journal._apply_ledger_events(db, [event], app._resolve_watch_time, True, True)
+            app.journal.apply_ledger_events(db, [event], app.components.history_actions.resolve, True, True)
         self.assertEqual(app.history["rows"], [])
-        self.assertFalse(app._by_id[key]["hasProgress"])
+        self.assertFalse(app.components.catalog.cards[key]["hasProgress"])
 
     def test_series_and_anime_restore_and_cleanup(self):
         app = self.app
@@ -515,9 +540,9 @@ class LibraryTests(unittest.TestCase):
         other = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
         self.addCleanup(other.shutdown)
         other.tmdb.prefetch = lambda shows: False
-        other._reload_library(True, True)
+        other.components.scans.reload(True, True)
         self.assertEqual(other.storage["rows"], [])
-        self.assertEqual(other._build_status()["library"]["episodeCount"], 0)
+        self.assertEqual(other.components.status_page.build_status()["library"]["episodeCount"], 0)
         self.assertEqual(len(other.history["rows"]), 4)
         self.assertFalse(other.latestCard)
         for kind, (key, files) in titles.items():
@@ -526,7 +551,7 @@ class LibraryTests(unittest.TestCase):
             card = other.libraryCard(0)
             self.assertTrue(card["missing"])
             self.assertEqual((card["seasonCount"], card["watchedCount"]), (2, 1))
-            with patch.object(other, "_start_play") as start:
+            with patch.object(other.components.playback, "start_play") as start:
                 other.playShow(key)
                 other.playShowNext(key)
                 other.playEpisode(str(files[0]), key, True)
@@ -536,13 +561,13 @@ class LibraryTests(unittest.TestCase):
         key, files = titles["series"]
         files[1].touch()
         other.removeMissingTitles([key], True)
-        self.assertFalse(other._by_id[key]["missing"])
-        self.assertEqual(other._by_id[key]["episodeCount"], 2)
-        self.assertEqual([s["episodes"][0]["missing"] for s in other._by_id[key]["seasons"]], [True, False])
+        self.assertFalse(other.components.catalog.cards[key]["missing"])
+        self.assertEqual(other.components.catalog.cards[key]["episodeCount"], 2)
+        self.assertEqual([s["episodes"][0]["missing"] for s in other.components.catalog.cards[key]["seasons"]], [True, False])
         self.assertEqual(other.storage["rows"][0]["count"], 1)
         other.navigate("storage")
         other.confirmDeletion(other.prepareDeletion(key)["token"])
-        self.assertEqual(other._by_id[key]["episodeCount"], 2)
+        self.assertEqual(other.components.catalog.cards[key]["episodeCount"], 2)
         other.removeMissingTitles([key], True)
         self.assertEqual(len(other.history["rows"]), 2)
         other.removeMissingTitles([titles["anime"][0]], False)
@@ -550,9 +575,9 @@ class LibraryTests(unittest.TestCase):
         for _, files in titles.values():
             for path in files:
                 path.touch()
-        other._reload_library(True)
-        self.assertEqual(other._by_id[key]["watchedCount"], 0)
-        self.assertEqual(other._by_id[titles["anime"][0]]["watchedCount"], 1)
+        other.components.scans.reload(True)
+        self.assertEqual(other.components.catalog.cards[key]["watchedCount"], 0)
+        self.assertEqual(other.components.catalog.cards[titles["anime"][0]]["watchedCount"], 1)
 
     def test_ambiguous_move(self):
         self.add("Alpha")
@@ -594,13 +619,39 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(media.load_progress_entries(self.app.settings)["source"], "watch_progress")
         self.assertFalse(self.app.library.continue_items())
 
+    def test_window_polling_is_isolated_and_stops_on_shutdown(self):
+        app = self.app
+        app.components.scans.reload(True, True)
+        notifications = []
+        app.metaChanged.connect(lambda: notifications.append(app.metaFetching))
+        with tempfile.TemporaryDirectory() as root:
+            other = bridge.ControlBridge(root, root, logger=logging.getLogger("test"))
+            try:
+                other.metaChanged.connect(lambda: notifications.append("other"))
+                with patch.object(app.tmdb, "is_fetching", return_value=True):
+                    app.components.loop.tick()
+                self.assertEqual(notifications, [True])
+                self.assertFalse(other.metaFetching)
+            finally:
+                other.shutdown()
+        with patch.object(app.tmdb, "is_fetching", return_value=True) as fetching, \
+                patch.object(app.components.views, "rebuild") as rebuild:
+            app.components.loop.tick()
+            fetching.assert_called_once_with()
+            self.assertEqual(notifications, [True])
+            rebuild.assert_not_called()
+            app.shutdown()
+            fetching.reset_mock()
+            app.components.loop.tick()
+            fetching.assert_not_called()
+
     def test_legacy_changes_trigger_reload(self):
         self.add()
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         legacy = Path(self.app.settings["resume_legacy_state_file"])
         legacy.write_text(json.dumps({"path": str(self.add()), "position": 3}), encoding="utf-8")
-        with patch.object(self.app, "_schedule_library_reload") as schedule:
-            self.app._tick()
+        with patch.object(self.app.components.scan_state, "schedule") as schedule:
+            self.app.components.loop.tick()
             schedule.assert_called_once()
 
     def test_nonfinite_config_and_bad_countdown(self):
@@ -611,7 +662,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(settings["max_entries"], 300)
         self.assertEqual(settings["end_threshold_seconds"], 5)
         self.app.settings["intro"].update(countdown_ms="invalid")
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.app.navigate("status")
         self.assertIn("2 с", self.app.status["intro_skip"]["modeLabel"])
 
@@ -630,22 +681,22 @@ class LibraryTests(unittest.TestCase):
         (anime / "Beta").mkdir(parents=True)
         for i in range(2):
             (anime / "Beta" / f"E{i+1}.mkv").touch()
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.app.navigate("series")
         self.assertIn("1 серия", self.app.headerSubtitle)
         self.app.navigate("anime")
         self.assertIn("2 серии", self.app.headerSubtitle)
         raw = dict(self.app.player_manager.state(), running=True, idle=False, path="clip.mkv")
         self.app.player_manager.state = lambda: dict(raw)
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.app.navigate("status")
         raw.update(paused=True)
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.assertIn("пауз", self.app.status["player"]["label"])
 
     def test_partial_percent_does_not_round_to_finished(self):
         self.progress(self.add(), 3593, 3600)
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.assertEqual(self.app.latestCard["progress"]["percentBar"], 99)
         self.app.openShow(self.app.latestCard["id"])
         self.assertEqual(self.app.selectedEpisode(0, 0)["stateLabel"], "99%")
@@ -668,9 +719,9 @@ class LibraryTests(unittest.TestCase):
         self.app.settings["end_threshold_seconds"] = 0.0
         path = self.add()
         self.progress(path, 98)
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.assertEqual(self.app.latestCard["progress"]["resumeKind"], "continue")
-        self.assertEqual(self.app._resume_target(str(path))[0], 98)
+        self.assertEqual(self.app.components.catalog.resume_target(str(path))[0], 98)
         self.progress(path, 100)
         self.assertTrue(self.app.library.continue_items()[0]["progress"]["finished"])
 
@@ -686,68 +737,68 @@ class LibraryTests(unittest.TestCase):
         original.unlink()
         moved = other.rename(other.with_name("S02E03.mkv"))
         lib._raw_time = 0
-        self.app._reload_library()
+        self.app.components.scans.reload()
         self.assertEqual(self.app.libraryCard(0)["episodeCount"], 3)
-        self.assertEqual(self.app._built["episode_count"], 1)
-        self.assertEqual(self.app._resume_target(str(other)), (0.0, None))
-        self.assertEqual(self.app._resume_target(str(moved))[1]["episode"]["season"], 2)
+        self.assertEqual(self.app.components.catalog.snapshot["episode_count"], 1)
+        self.assertEqual(self.app.components.catalog.resume_target(str(other)), (0.0, None))
+        self.assertEqual(self.app.components.catalog.resume_target(str(moved))[1]["episode"]["season"], 2)
         moved.unlink()
         lib._raw_time = 0
         self.app.openShow(first["id"])
-        self.app._reload_library()
+        self.app.components.scans.reload()
         self.assertEqual(self.app.librarySize, 1)
         self.assertEqual(self.app.page, "show")
         self.assertTrue(self.app.selectedShow["missing"])
-        self.assertEqual(self.app._resume_target(str(moved)), (0.0, None))
+        self.assertEqual(self.app.components.catalog.resume_target(str(moved)), (0.0, None))
 
     def test_same_size_replacement_drops_old_index(self):
         original = self.add()
         self.add("Beta")
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         original.unlink()
         self.add("Gamma")
         self.app.library._raw_time = 0
-        self.app._reload_library()
+        self.app.components.scans.reload()
         self.assertEqual(self.app.librarySize, 3)
         self.assertEqual(self.app.counts["missing"]["series"], 1)
-        self.assertEqual(self.app._built["episode_count"], 2)
-        self.assertEqual(self.app._resume_target(str(original)), (0.0, None))
+        self.assertEqual(self.app.components.catalog.snapshot["episode_count"], 2)
+        self.assertEqual(self.app.components.catalog.resume_target(str(original)), (0.0, None))
 
     def test_unknown_duration(self):
         self.progress(self.add(), 120, 0)
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.assertEqual(self.app.latestCard["progress"]["caption"], "2:00")
         self.assertEqual(self.app.latestCard["progress"]["resumePosition"], 120)
 
     def test_update_metadata_for_one_show(self):
         self.add()
         self.add("Beta")
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.app.enable_async_scans()
-        old = self.app._library_views[1]
+        old = self.app.components.catalog.visible_cards[1]
         self.app.tmdb._fetch_metadata = lambda *args: {"title": "Changed"}
         self.app.tmdb.ensure_show({"folder": "Alpha"})
-        self.app._tick()
-        self.assertIs(self.app._library_views[0], old)
+        self.app.components.loop.tick()
+        self.assertIs(self.app.components.catalog.visible_cards[0], old)
         self.assertEqual(self.app.libraryCard(1)["displayTitle"], "Changed")
         self.app.tmdb.clear_cache()
-        self.app._tick()
+        self.app.components.loop.tick()
         self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
 
     def test_bad_progress(self):
         self.progress(self.add(), "NaN", "Infinity")
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.assertFalse(self.app.libraryError)
         self.assertEqual(self.app.latestCard["progress"]["duration"], 0)
 
     def test_interrupted_write(self):
         self.progress(self.add())
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.history.write_text('{"entries":', encoding="utf-8")
-        self.app._reload_library()
+        self.app.components.scans.reload()
         self.assertEqual(self.app.counts["continue"], 1)
         self.history.write_text('{"entries":{}}', encoding="utf-8")
-        self.app._reload_library()
+        self.app.components.scans.reload()
         self.assertEqual(self.app.counts["continue"], 0)
 
     def test_malformed_intro_cache(self):
@@ -760,9 +811,27 @@ class LibraryTests(unittest.TestCase):
 
     def test_malformed_metadata(self):
         self.add()
-        self.app.tmdb._meta["shows"]["alpha"] = {"year": "?", "genres": 123}
-        self.app._reload_library(True, True)
+        self.app.tmdb.cache.data["shows"]["alpha"] = {"year": "?", "genres": 123}
+        self.app.components.scans.reload(True, True)
         self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
+
+    def test_file_diagnostics_exclude_exception_contents_and_paths(self):
+        from diagnostics import setup_logger
+        logger = setup_logger(str(self.root))
+        try:
+            try:
+                raise OSError("private-file.mkv?token=synthetic-secret")
+            except OSError:
+                logger.exception("scan failed")
+            contents = (self.root / "native.log").read_text(encoding="utf-8")
+            self.assertIn("OSError", contents)
+            self.assertNotIn("private-file", contents)
+            self.assertNotIn("synthetic-secret", contents)
+            self.assertNotIn(str(self.root), contents)
+        finally:
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
 
     def test_failed_cache_clear(self):
         path = Path(self.app.settings["intro_cache_file"])
@@ -779,19 +848,19 @@ class LibraryTests(unittest.TestCase):
         path = self.add()
         self.add("Beta")
         self.progress(path)
-        self.app._reload_library(True, True)
-        old = self.app._library_views[1]
+        self.app.components.scans.reload(True, True)
+        old = self.app.components.catalog.visible_cards[1]
         self.progress(path, 45)
-        self.app._reload_library()
+        self.app.components.scans.reload()
         self.assertEqual(self.app.latestCard["progress"]["position"], 45)
-        self.assertIs(old, self.app._library_views[1])
+        self.assertIs(old, self.app.components.catalog.visible_cards[1])
         self.add("Beta", "S02E01.mkv")
-        self.app._reload_library(True)
+        self.app.components.scans.reload(True)
         self.assertEqual(self.app.libraryCard(1)["episodeCount"], 2)
 
     def test_navigation_selection_and_search(self):
         self.add()
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.app.setSearch("alp")
         self.app.openShow(self.app.libraryCard(0)["id"])
         self.assertEqual(self.app.navSection, "library")
@@ -803,14 +872,14 @@ class LibraryTests(unittest.TestCase):
 
     def test_status_tracks_idle_transition(self):
         self.add()
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         raw = self.app.player_manager.state()
         raw.update(running=True, connected=True)
         self.app.player_manager.state = lambda: dict(raw)
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.app.navigate("status")
         raw.update(idle=False, path="file.mkv")
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.assertFalse(self.app.status["player"]["idle"])
 
     def test_no_false_success_after_failed_rescan(self):

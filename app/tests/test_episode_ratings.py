@@ -1,4 +1,4 @@
-"""Оценки эпизодов: OMDb (IMDb) с резервным TMDB, кэш, ошибки и поля для QML."""
+"""Test OMDb ratings, TMDB fallback, caching, errors and QML projections."""
 import json
 import pathlib
 import tempfile
@@ -32,7 +32,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
             "folder": "SIGNAL",
             "episodes": [{"season": 2, "episode": n} for n in range(1, 5)],
         }
-        self.meta._meta["shows"]["signal"] = {
+        self.meta.cache.data["shows"]["signal"] = {
             "tmdb_id": 990091, "title": "Девятый сигнал", "original_title": "Signal Nine",
             "updated": int(time.time()),
         }
@@ -61,7 +61,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
             {"episodes": [{"episode_number": 1, "name": "The Arrival"}]},
         ]) as fetch:
             meta.ensure_show(self.show)
-            episode = meta._fetch_episode_ratings(990091, 2, meta.cache_epoch)
+            episode = meta.source._fetch_episode_ratings(990091, 2, meta.cache_epoch)
             self.assertEqual(episode["episodes"]["1"]["title"], "The Arrival")
             self.assertEqual(fetch.call_count, 2)
             for call in fetch.call_args_list:
@@ -109,7 +109,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         self.assertEqual(self.meta.episode_rating(self.show, 2, 3), {"rating": 8.2, "votes": 22, "source": "TMDB"})
         self.assertEqual(self.meta.episode_rating(self.show, 2, 4), {"rating": 9.3, "votes": 0, "source": "IMDb"})
         self.assertIsNone(self.meta.episode_rating(self.show, 2, 5))
-        # Названия: русская локализация TMDB важнее английского Title из OMDb.
+        # Prefer localized TMDB titles over English OMDb titles.
         self.assertEqual(self.meta.episode_title(self.show, 2, 1), "Green Beacon")
         self.assertEqual(self.meta.episode_title(self.show, 2, 2), "Второй сигнал")
         self.assertEqual(self.meta.episode_title(self.show, 2, 3), "Возвращение на базу")
@@ -191,25 +191,25 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
             self.assertTrue(self.meta.request_episode_ratings(show, [2]))
             self.wait_idle()
         self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 8.1, "votes": 5, "source": "TMDB"})
-        season = self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]
+        season = self.meta.cache.data["episode_ratings"]["signal"]["seasons"]["2"]
         self.assertEqual(season["source"], "tmdb")
         self.assertGreater(season["retry_at"], time.time())
         with patch("tmdb.http_json") as http:
             self.assertFalse(self.meta.request_episode_ratings(show, [2]))
             http.assert_not_called()
 
-        self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]["retry_at"] = 0
+        self.meta.cache.data["episode_ratings"]["signal"]["seasons"]["2"]["retry_at"] = 0
         working[0] = True
         with patch("tmdb.http_json", side_effect=fake_http):
             self.assertTrue(self.meta.request_episode_ratings(show, [2]))
             self.wait_idle()
         self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 9.9, "votes": 0, "source": "IMDb"})
-        self.assertEqual(self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]["source"], "omdb")
+        self.assertEqual(self.meta.cache.data["episode_ratings"]["signal"]["seasons"]["2"]["source"], "omdb")
         self.assertEqual(sum("omdbapi.com" in u for u in calls), 2)
 
     def test_stale_keeps_old_rating_and_total_failure_backs_off(self):
         old = int(time.time()) - CACHE_TTL - 10
-        self.meta._meta["episode_ratings"]["signal"] = {
+        self.meta.cache.data["episode_ratings"]["signal"] = {
             "tmdb_id": 990091, "imdb_id": "tt0000919",
             "seasons": {"2": {"updated": old, "source": "omdb",
                               "episodes": {"1": {"rating": 8.0, "votes": 10, "source": "TMDB"}}}},
@@ -225,14 +225,14 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
             self.assertTrue(self.meta.request_episode_ratings(show, [2]))
             self.wait_idle()
         self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 8.0, "votes": 10, "source": "TMDB"})
-        self.assertIn(("signal", 2), self.meta._rating_failed)
-        self.assertIsNone(self.meta._revisions.get("signal"))
+        self.assertIn(("signal", 2), self.meta.ratings._rating_failed)
+        self.assertIsNone(self.meta.cache.revisions_by_key.get("signal"))
         count = len(calls)
         with patch("tmdb.http_json") as http:
             self.assertFalse(self.meta.request_episode_ratings(show, [2]))
             http.assert_not_called()
 
-        self.meta._rating_failed.clear()
+        self.meta.ratings._rating_failed.clear()
         self.meta.last_error = None
         ok_payload = self.omdb_season({"Episode": "1", "imdbRating": "9.1"})
         with patch("tmdb.http_json", return_value=ok_payload):
@@ -265,7 +265,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
                 self.meta.ensure_show(show)
             self.wait_idle()
         self.assertEqual(self.meta.episode_rating(show, 1, 1), {"rating": 7.8, "votes": 0, "source": "IMDb"})
-        self.assertEqual(self.meta._meta["episode_ratings"]["new show"]["imdb_id"], "tt55")
+        self.assertEqual(self.meta.cache.data["episode_ratings"]["new show"]["imdb_id"], "tt55")
         self.assertTrue(any(u.endswith("/tv/55/external_ids") for u in calls))
         self.assertTrue(any(q.get("i") == ["tt55"] and q.get("Season") == ["1"] for q in omdb_queries(calls)))
 
@@ -283,7 +283,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
             self.assertTrue(self.meta.request_episode_ratings(show, [99]))
             self.wait_idle()
         self.assertIsNone(self.meta.episode_rating(show, 99, 1))
-        self.assertIn(("signal", 99), self.meta._rating_failed)
+        self.assertIn(("signal", 99), self.meta.ratings._rating_failed)
         with patch("tmdb.http_json") as http:
             self.assertFalse(self.meta.request_episode_ratings(show, [99]))
             http.assert_not_called()
@@ -314,7 +314,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
             release.set()
             self.wait_idle()
         self.assertIsNone(self.meta.episode_rating(show, 3, 1))
-        self.assertEqual(self.meta._meta.get("episode_ratings"), {})
+        self.assertEqual(self.meta.cache.data.get("episode_ratings"), {})
         self.assertFalse(Path(self.meta.meta_path).exists())
 
     def test_stills_downloaded_and_cached(self):
@@ -353,7 +353,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         self.assertTrue(second and second.is_file())
         self.assertIsNone(self.meta.still_file(show, 2, 3))
         self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 8.5, "votes": 0, "source": "IMDb"})
-        season = self.meta._meta["episode_ratings"]["signal"]["seasons"]["2"]
+        season = self.meta.cache.data["episode_ratings"]["signal"]["seasons"]["2"]
         self.assertTrue(season["stills_checked"])
         self.assertEqual(season["episodes"]["1"]["still"], "still_990091_2_1.jpg")
         reloaded = MetadataService(self.settings)
@@ -367,8 +367,8 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
     def test_english_title_fallback_and_old_cache_gets_titles(self):
         show = {"folder": "SIGNAL", "episodes": [{"season": 1, "episode": 1}, {"season": 1, "episode": 2}]}
         now = int(time.time())
-        # Старый кэш: оценки и кадры есть, названий и флага titles_checked нет.
-        self.meta._meta["episode_ratings"]["signal"] = {
+        # Legacy cache has ratings and stills but no titles or titles_checked flag.
+        self.meta.cache.data["episode_ratings"]["signal"] = {
             "tmdb_id": 990091, "imdb_id": "tt0000919",
             "seasons": {"1": {"updated": now, "source": "omdb", "stills_checked": True, "episodes": {
                 "1": {"rating": 9.0, "votes": 0, "source": "IMDb"},
@@ -401,7 +401,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         self.assertEqual(self.meta.episode_title(show, 1, 1), "Новая орбита")
         self.assertEqual(self.meta.episode_title(show, 1, 2), "Cloud Maps")
         self.assertEqual(self.meta.episode_rating(show, 1, 1), {"rating": 9.0, "votes": 0, "source": "IMDb"})
-        season = self.meta._meta["episode_ratings"]["signal"]["seasons"]["1"]
+        season = self.meta.cache.data["episode_ratings"]["signal"]["seasons"]["1"]
         self.assertTrue(season["titles_checked"])
         self.assertEqual(sum("/season/1" in u for u in calls), 2)
         self.assertTrue(any("language=ru-RU" in u for u in calls if "/season/1" in u))
@@ -432,14 +432,14 @@ class EpisodeRatingsViewModelTests(unittest.TestCase):
         self.meta._token = lambda: ""
         self.meta._omdb_key = lambda: ""
         now = int(time.time())
-        self.meta._meta["shows"]["signal"] = {
+        self.meta.cache.data["shows"]["signal"] = {
             "tmdb_id": 990091, "title": "Девятый сигнал", "updated": now,
             "year": 2011, "genres": ["Драма"], "rating": 8.5,
         }
         image_dir = pathlib.Path(temp.name) / "cache" / "images"
         image_dir.mkdir(parents=True, exist_ok=True)
         (image_dir / "still_990091_2_1.jpg").write_bytes(b"jpeg")
-        self.meta._meta["episode_ratings"]["signal"] = {
+        self.meta.cache.data["episode_ratings"]["signal"] = {
             "tmdb_id": 990091, "imdb_id": "tt0000919",
             "seasons": {"2": {"updated": now, "source": "omdb", "stills_checked": True,
                               "titles_checked": True, "episodes": {
@@ -456,7 +456,7 @@ class EpisodeRatingsViewModelTests(unittest.TestCase):
                 {"id": "e2", "path": "D:/Series/SIGNAL/S02E02.mkv", "filename": "SIGNAL.S02E02.mkv",
                  "label": "S02E02", "season": 2, "episode": 2},
             ],
-            "seasons": [{"season": 2, "label": "Сезон 2", "episode_count": 2, "watched_count": 0}],
+            "seasons": [{"season": 2, "label": "Сезон 2", "episode_count": 2, "completed_episode_count": 0}],
             "episode_count": 2,
         }
 
@@ -511,10 +511,10 @@ class EpisodeRatingsViewModelTests(unittest.TestCase):
             "episodes": [{"id": "m1", "path": "D:/Films/Movie.2024.1080p.mkv",
                           "filename": "Movie.2024.1080p.mkv", "label": "Фильм",
                           "season": 0, "episode": 0}],
-            "seasons": [{"season": 0, "label": "Фильм", "episode_count": 1, "watched_count": 0}],
+            "seasons": [{"season": 0, "label": "Фильм", "episode_count": 1, "completed_episode_count": 0}],
             "episode_count": 1,
         }
-        self.meta._meta["shows"]["movie:movie 2024 1080p"] = {
+        self.meta.cache.data["shows"]["movie:movie 2024 1080p"] = {
             "title": "Настоящее кино", "original_title": "Real Movie", "year": 2024,
             "updated": int(time.time()),
         }

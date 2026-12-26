@@ -62,8 +62,8 @@ Set-ScriptOptions 'open_gui' @{ python_exe=$shortcutPythonw; main_script=$mainSc
 Set-ScriptOptions 'intro_skip' @{ python_exe=$python; helper_path='~~/intro_skip/intro_skip_helper.py' }
 if (-not $SkipShortcut) {
         $shortcutPath = Join-Path $desktopDir ($appDisplayName + '.lnk')
-        # WScript.Shell плохо работает с не-ASCII именами файлов в системной
-        # кодировке, поэтому сохраняем во временный ASCII-путь и переименовываем.
+        # Save under a temporary ASCII name before renaming. WScript.Shell can
+        # corrupt non-ASCII names through the system code page.
         $tempShortcut = Join-Path ([System.IO.Path]::GetTempPath()) ('better-mpv-center-' + [guid]::NewGuid().ToString('N') + '.lnk')
         $shell = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut($tempShortcut)
@@ -75,9 +75,8 @@ if (-not $SkipShortcut) {
         }
         $shortcut.Description = 'BetterMPV — Центр управления'
         $shortcut.Save()
-        # Закреплённый ярлык должен иметь тот же AppUserModelID, который
-        # устанавливает main.py для процесса pythonw.exe. Иначе Windows может
-        # показать отдельную/пустую иконку вместо значка приложения.
+        # Share the AppUserModelID with main.py so Windows groups the pinned
+        # shortcut and running window under one taskbar icon.
         try {
             Add-Type -TypeDefinition @'
 using System;

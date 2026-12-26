@@ -1,19 +1,38 @@
 """Sign in with ChatGPT for local apps. Never log the callback or token responses."""
+
 import base64
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
-from pathlib import Path
 import secrets
-from tempfile import NamedTemporaryFile
 import time
-from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import build_opener, HTTPRedirectHandler, Request
 import uuid
 import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from PySide6.QtCore import QLockFile
+
+from network_io import read_json
+
+try:
+    from pywintypes import error as ProtectionError
+except ImportError:
+    ProtectionError = OSError
+
+STORAGE_ERRORS = (
+    OSError,
+    ProtectionError,
+    ImportError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    RecursionError,
+)
 
 AUTH = "https://auth.openai.com"
 API = "https://api.openai.com/v1"
@@ -54,10 +73,12 @@ class ProtectedFile:
         if not self.path.exists():
             return {}
         import win32crypt
+
         return json.loads(win32crypt.CryptUnprotectData(self.path.read_bytes(), None, None, None, 1)[1])
 
     def save(self, data):
         import win32crypt
+
         sealed = win32crypt.CryptProtectData(json.dumps(data).encode(), None, None, None, None, 1)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=self.path.parent, delete=False) as handle:
@@ -114,7 +135,7 @@ def authorize(host_id, client, cancel):
             if any(len(values) != 1 for values in params.values()):
                 self.send_error(400)
                 return
-            result.update({k: v[0] for k, v in params.items()})
+            result.update({field_name: values[0] for field_name, values in params.items()})
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
             self.send_header("Cache-Control", "no-store")
@@ -135,10 +156,18 @@ def authorize(host_id, client, cancel):
     with Listener(("127.0.0.1", 0), Callback) as server:
         server.timeout = 0.3
         redirect = f"http://127.0.0.1:{server.server_port}/auth/callback"
-        query = dict(client_id=client or DYNAMIC, ext_agent_host_id=host_id,
-                     response_type="code", redirect_uri=redirect, resource=API,
-                     scope="openid profile email offline_access resource.invoke " + PLAN,
-                     state=state, nonce=nonce, code_challenge_method="S256", code_challenge=challenge)
+        query = dict(
+            client_id=client or DYNAMIC,
+            ext_agent_host_id=host_id,
+            response_type="code",
+            redirect_uri=redirect,
+            resource=API,
+            scope="openid profile email offline_access resource.invoke " + PLAN,
+            state=state,
+            nonce=nonce,
+            code_challenge_method="S256",
+            code_challenge=challenge,
+        )
         if not client:
             query["agent_name_hint"] = "BetterMPV"
         if not webbrowser.open(AUTH + "/api/accounts/authorize?" + urlencode(query)):
@@ -151,19 +180,36 @@ def authorize(host_id, client, cancel):
                 raise Failure("timeout")
             server.handle_request()
     issued = result.get("client_id", client)
-    if ("error" in result or not result.get("code") or not issued or issued == DYNAMIC
-            or (client and client != issued)):
+    if (
+        "error" in result
+        or not result.get("code")
+        or not issued
+        or issued == DYNAMIC
+        or (client and client != issued)
+    ):
         raise Failure("auth")
-    return dict(client_id=issued, code=result["code"], redirect_uri=redirect,
-                code_verifier=verifier, grant_type="authorization_code"), nonce
+    return dict(
+        client_id=issued,
+        code=result["code"],
+        redirect_uri=redirect,
+        code_verifier=verifier,
+        grant_type="authorization_code",
+    ), nonce
 
 
 def identity(token, client, nonce, subject):
     import jwt
+
     try:
         key = jwt.PyJWKClient(AUTH + "/.well-known/jwks.json", timeout=12).get_signing_key_from_jwt(token)
-        claims = jwt.decode(token, key.key, algorithms=["RS256"], issuer=AUTH, audience=client,
-                            options={"require": ["exp", "sub", "nonce"]})
+        claims = jwt.decode(
+            token,
+            key.key,
+            algorithms=["RS256"],
+            issuer=AUTH,
+            audience=client,
+            options={"require": ["exp", "sub", "nonce"]},
+        )
     except jwt.PyJWTError:
         raise Failure("auth") from None
     if claims["nonce"] != nonce or not claims["sub"] or (subject and claims["sub"] != subject):
@@ -171,22 +217,40 @@ def identity(token, client, nonce, subject):
     return dict(subject=claims["sub"], email=claims.get("email", ""), client_id=client)
 
 
+def _response_object(response):
+    try:
+        data = read_json(response)
+    except (ValueError, RecursionError):
+        raise Failure("service") from None
+    if not isinstance(data, dict):
+        raise Failure("service")
+    return data
+
+
 def exchange(form, previous=None):
     with request(AUTH + "/api/accounts/oauth/token", form=dict(form, resource=API)) as response:
-        tokens = json.load(response)
+        tokens = _response_object(response)
     previous = previous or {}
     scopes = tokens.get("scope", previous.get("scope", ""))
     if PLAN not in scopes.split() or not tokens.get("access_token"):
         raise Failure("auth")
-    return dict(access=tokens["access_token"], refresh=tokens.get("refresh_token") or previous.get("refresh"),
-                expires=time.time() + int(tokens["expires_in"]), scope=scopes,
-                id_token=tokens.get("id_token") or previous.get("id_token"))
+    return dict(
+        access=tokens["access_token"],
+        refresh=tokens.get("refresh_token") or previous.get("refresh"),
+        expires=time.time() + int(tokens["expires_in"]),
+        scope=scopes,
+        id_token=tokens.get("id_token") or previous.get("id_token"),
+    )
 
 
 def stream_text(response):
     pieces = []
     size = 0
-    for line in response:
+    # HTTPResponse iteration can allocate an entire unbounded event line.
+    lines = (
+        iter(lambda: response.readline(4_000_001 - size), b"") if hasattr(response, "readline") else response
+    )
+    for line in lines:
         size += len(line)
         if size > 4_000_000:
             break
@@ -230,6 +294,7 @@ class Plan:
         account = self.store.read()
         if action == "login":
             import jwt
+
             if not jwt.algorithms.has_crypto:
                 raise ImportError
             if "host" not in account:
@@ -244,7 +309,11 @@ class Plan:
             info = identity(tokens["id_token"], form["client_id"], nonce, selected.get("subject"))
             if cancel.is_set():
                 raise Failure("cancel")
-            others = [r for r in registrations if r["client_id"] != info["client_id"]]
+            others = [
+                registration
+                for registration in registrations
+                if registration["client_id"] != info["client_id"]
+            ]
             self.store.save(dict(account, **info, tokens=tokens, registrations=[info, *others]))
             return {"welcome": len(others) == len(registrations)}
 
@@ -256,9 +325,14 @@ class Plan:
                 for delay in (0, 1):
                     time.sleep(delay)
                     try:
-                        with request(AUTH + "/api/accounts/oauth/revoke", form=dict(
-                                token=tokens["refresh"], token_type_hint="refresh_token",
-                                client_id=account["client_id"])) as reply:
+                        with request(
+                            AUTH + "/api/accounts/oauth/revoke",
+                            form=dict(
+                                token=tokens["refresh"],
+                                token_type_hint="refresh_token",
+                                client_id=account["client_id"],
+                            ),
+                        ) as reply:
                             if reply.status == 200:
                                 return {}
                     except (Failure, OSError):
@@ -270,12 +344,18 @@ class Plan:
         if tokens["expires"] < time.time() + 90:
             if not tokens["refresh"]:
                 raise Failure("auth")
-            tokens = exchange(dict(grant_type="refresh_token", client_id=account["client_id"],
-                                   refresh_token=tokens["refresh"]), tokens)
+            tokens = exchange(
+                dict(
+                    grant_type="refresh_token",
+                    client_id=account["client_id"],
+                    refresh_token=tokens["refresh"],
+                ),
+                tokens,
+            )
             self.store.save(dict(account, tokens=tokens))
 
         with request(API + "/models", access=tokens["access"]) as reply:
-            models = available_presets(json.load(reply)["models"])
+            models = available_presets(_response_object(reply)["models"])
         if action == "models":
             return {"models": list(models), "client": account["client_id"]}
         model = payload.get("model")

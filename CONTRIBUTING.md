@@ -60,8 +60,38 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Area | Files |
 |---|---|
 | Screens and design | `qml/`, `qml/theme.js` |
-| Desktop entry point and UI bindings | `main.py`, `bridge.py`, `personal.py` |
-| Library, metadata and view data | `media.py`, `tmdb.py`, `viewmodel.py` |
-| Playback and episode countdown | `player.py`, `night_next.lua` |
-| Configuration and local history | `config.py`, `journal.py` |
-| Offline checks | `tests/test_*.py`, `tests/startup_check.py`, `tests/pipe_lifecycle.py` |
+| Startup, Qt interface and diagnostics | `main.py`, `bridge.py`, `diagnostics.py` |
+| Desktop composition, state and preferences | `desktop/application.py`, `desktop/state.py`, `desktop/events.py`, `personal.py` |
+| File discovery, resume matching, progress and retention | `library/scanner.py`, `library/resume.py`, `library/progress.py`, `library/catalog.py`, `relink.py` |
+| Published playback links, grid rows and deletion | `library/index.py`, `library/cards.py`, `library/storage.py`, `storage_delete.py` |
+| Metadata, episode ratings and provider requests | `tmdb.py`, `metadata/`, `network_io.py` |
+| QML projections and reports | `views/`, `viewmodel.py`, `desktop/pages.py` |
+| Player lifecycle, Qt controls, commands and IPC | `player.py`, `playback/`, `night_next.lua` |
+| Settings, sampling, SQLite, ledger and reports | `config.py`, `journal.py`, `history/` |
+| Recommendations, preview data and Backlog | `recommendations/`, `chatgpt.py` |
+| Focused checks | `tests/test_*.py`, `tests/startup_check.py`, `tests/pipe_lifecycle.py` |
+
+## Desktop responsibilities
+
+Keep QML properties, notifications and forwarding slots in `bridge.py`. Assemble services in `desktop/application.py`. Pass each controller its own dependencies. Use `WindowContext` for bound signals, logging and worker lifetime. Use `ViewState` when a controller coordinates the catalog, selection, playback and scans. Pass individual records to narrower components. Keep the Qt window and the composition root out of controllers. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
+
+The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and `library/grid.py` applies filters. `playback/presentation.py` publishes player snapshots, `playback/dispatch.py` serializes commands and `desktop/lifecycle.py` coordinates polling. Track restoration lives in `playback/tracks.py` and history sampling in `history/controller.py`. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
+
+## Python and QML conventions
+
+Write developer documentation and comments in English. Keep translatable interface strings in the existing Russian and English catalogs. Use snake_case inside Python and preserve Qt names, signal signatures and QML map keys at the boundary. Prefer descriptive names for domain objects. Use `watch_count` for completed plays, `completed_episode_count` for distinct episodes marked complete and `is_watched` for flags. The older SQLite column `library_entries.watched` stores a count. Translate it in the repository. The QML fields `playCount`, `watchedCount` and `watched` retain their existing meanings.
+
+Use typed dictionaries for records shared with existing dictionary consumers and immutable records for requests or snapshots with fixed fields. Keep provider responses and stored data validation at the point of entry. Use `library/progress.py` for resume and completion decisions. `resume_finished` honors a manual mark or the configured cutoff. `completed_watch` caps the automatic credit window at five seconds and five percent of known duration. Explicit end-of-file events can also confirm completion. Keep changes to the playable and retained episode indexes in the same catalog revision. Build recommendation previews and submissions with the same allowlist in `recommendations/profile.py`.
+
+Limit provider reads before decoding. Log operation names, exception types and numeric status codes. Keep raw errors, URLs, credentials, titles, filenames and personal paths out of diagnostics. Catch expected failures locally. At worker boundaries, make sure failure still clears busy state and reports the outcome to the GUI.
+
+## Optional development checks
+
+After setup, install the development tools into the project environment from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r tools\requirements-dev.txt
+.\tools\quality.bat
+```
+
+The quality command runs Ruff lint, formatting checks and mypy on all production Python under `app/`, including new modules. The Windows extensions `pywintypes` and `win32crypt` lack bundled type information. The command leaves source files unchanged and runs no application tests. Use targeted tests for behavior. The player and installer do not depend on these tools.

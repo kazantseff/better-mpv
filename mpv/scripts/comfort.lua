@@ -1,8 +1,8 @@
--- Comfort: ночной режим звука, сон-таймер и опциональная авто-пауза
--- при сворачивании окна.
+-- Provide night audio, a sleep timer and optional pausing
+-- when the player is minimized.
 --
--- F6 — ночной режим (выравнивание громкости диалогов, встроенный dynaudnorm).
--- F7 — сон-таймер: циклический выбор 15 → 30 → 45 → 60 → 90 → выкл.
+-- F6 toggles dialogue normalization using dynaudnorm.
+-- F7 cycles through 15, 30, 45, 60 and 90 minutes and off.
 
 local mp = require "mp"
 
@@ -73,14 +73,14 @@ local function has_night_filter()
 end
 
 -- ============================================================
--- Ночной режим
+-- Night audio
 -- ============================================================
 
 local function toggle_night_mode()
     if has_night_filter() then
         local _, err = mp.command_native({ "af", "remove", "@" .. FILTER_LABEL })
         if err then
-            mp.msg.error("Failed to remove night filter: " .. tostring(err))
+            mp.msg.error("Failed to remove night filter")
             show_osd(tr("Ночной режим: ошибка", "Night mode: error"))
             return
         end
@@ -94,7 +94,7 @@ local function toggle_night_mode()
     end
     local _, err = mp.command_native({ "af", "add", "@" .. FILTER_LABEL .. ":" .. filter })
     if err then
-        mp.msg.error("Failed to add night filter: " .. tostring(err))
+        mp.msg.error("Failed to add night filter")
         show_osd(tr("Ночной режим: ошибка", "Night mode: error"))
         return
     end
@@ -102,7 +102,7 @@ local function toggle_night_mode()
 end
 
 -- ============================================================
--- Сон-таймер
+-- Sleep timer
 -- ============================================================
 
 local function parse_presets()
@@ -129,7 +129,7 @@ local sleep = {
     generation = 0,
 }
 
--- Публикуем состояние таймера для интерфейса uosc и центра управления.
+-- Publish timer state to uosc and the control center.
 local published_sleep = { active = nil, remaining = nil }
 
 local function publish_sleep(force)
@@ -256,7 +256,7 @@ local function sleep_tick()
 end
 
 -- ============================================================
--- Опциональная авто-пауза при сворачивании окна
+-- Optional pause on minimize
 -- ============================================================
 
 local auto_pause = {
@@ -293,7 +293,7 @@ mp.observe_property("window-minimized", "native", function(_, value)
 end)
 
 mp.observe_property("pause", "native", function(_, value)
-    -- Если пользователь сам снял паузу, не возвращаем её при разворачивании.
+    -- Respect manual resume when restoring the window.
     if value == false and auto_pause.paused_by_us then
         auto_pause.paused_by_us = false
         auto_pause.was_playing = false
@@ -301,7 +301,7 @@ mp.observe_property("pause", "native", function(_, value)
 end)
 
 -- ============================================================
--- Клавиши и таймер
+-- Shortcuts and timing
 -- ============================================================
 
 local night_key = trim(options.night_mode_key)

@@ -102,7 +102,7 @@ def run(qt, exe, root, duration):
 
     def command(fn, condition):
         fn()
-        wait(lambda: not app._command_active and condition(app.player), str(fn))
+        wait(lambda: not app.components.commands.active and condition(app.player), str(fn))
 
     old_handler = qInstallMessageHandler(lambda level, context, message: errors.append(message))
     try:
@@ -122,7 +122,7 @@ def run(qt, exe, root, duration):
             wait(lambda: not app.playerBusy and app.player["path"] == path and app.player["position"] > 0, "play")
             panel = app.player
             assert panel["pid"] == process.pid and panel["current"]["inLibrary"]
-            assert abs(panel["position"] - (app.resume_start(12) if index == 0 else 0)) < 2, panel
+            assert abs(panel["position"] - (app.components.preferences.resume_start(12) if index == 0 else 0)) < 2, panel
             assert len(panel["audioTracks"]) == 2 and len(panel["subTracks"]) == 1
             assert app.player_manager._ipc.get_property("video-codec")
             if index:
@@ -185,21 +185,30 @@ def run(qt, exe, root, duration):
                 print("Detached and reconnected, same PID, playback advanced", flush=True)
             last = app.player["position"]
             deadline = time.monotonic() + duration / len(paths)
-            while time.monotonic() < deadline:
+            while True:
                 pump(2)
                 state = app.player
                 assert state["connected"] and state["pid"] == process.pid and state["path"] == path
                 assert state["position"] > last, (last, state)
                 last = state["position"]
+                final_sample = time.monotonic() >= deadline
+                if final_sample:
+                    # Let the live journal flush a newer position before testing
+                    # that an external save takes precedence by timestamp.
+                    wait(lambda: app.player["position"] > last, "advance before pause")
+                    command(app.togglePause, lambda player: player["paused"])
                 save(path, last)
                 samples += 1
                 if samples % 30 == 0:
                     print(f"{time.monotonic()-started:.1f}s {samples} playback samples passed", flush=True)
+                if final_sample:
+                    break
             wait(lambda: app.latestCard["progress"]["activePath"] == path
                  and app.latestCard["progress"]["position"] == last, "history refresh")
+            command(app.togglePause, lambda player: not player["paused"])
         app.quitMpv()
         wait(lambda: not app.playerBusy and not app.player["running"], "quit")
-        assert process.wait(timeout=5) == 0 and not app.player_manager.player_json.exists()
+        assert process.wait(timeout=5) == 0 and not app.player_manager.address.path.exists()
         print(f"PASS {samples} samples, 3 switches, normal exit, {time.monotonic()-started:.1f}s", flush=True)
     finally:
         try:

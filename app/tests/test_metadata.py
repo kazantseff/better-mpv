@@ -33,8 +33,8 @@ class MetadataTests(unittest.TestCase):
 
     def test_corrected_identity_takes_precedence_over_episode_mapping(self):
         show = dict(self.show, tmdb_ref="tv:42", kind="series")
-        with patch.object(self.meta, "_mapping_for", return_value={"tmdb_id": 88}):
-            self.assertEqual(self.meta._tmdb_id_for(self.meta.cache_key(show), show), 42)
+        with patch.object(self.meta.cache, "mapping_for", return_value={"tmdb_id": 88}):
+            self.assertEqual(self.meta.episodes.tmdb_id_for(self.meta.cache_key(show), show), 42)
             self.assertEqual(self.meta.series_id(show), 42)
 
     def test_missing_credentials_do_not_launch_worker(self):
@@ -129,7 +129,7 @@ class MetadataTests(unittest.TestCase):
         self.meta._fetch_metadata = lambda *args: {"updated": int(time.time()), "image_retry": True}
         self.meta.ensure_show(self.show)
         self.assertTrue(self.meta.needs_refresh(self.show))
-        self.assertTrue(self.meta._recently_failed("example", time.time()))
+        self.assertTrue(self.meta.refresh._recently_failed("example", time.time()))
 
     def test_refetch_after_clear_during_active_request(self):
         started, release = threading.Event(), threading.Event()
@@ -145,7 +145,7 @@ class MetadataTests(unittest.TestCase):
         self.meta._fetch_metadata = fetch
         self.meta.prefetch([self.show])
         self.assertTrue(started.wait(1))
-        worker = self.meta._worker
+        worker = self.meta.refresh._worker
         self.meta.clear_cache()
         self.meta.prefetch([self.show])
         release.set()
@@ -154,12 +154,13 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(self.meta.cached(self.show)["title"], "1")
 
     def test_malformed_fields_and_future_cache_time(self):
-        self.meta._meta["shows"]["example"] = {
+        self.meta.cache.data["shows"]["example"] = {
             "title": ["broken"], "genres": [None, {}, "Sample"], "rating": 10**400,
-            "updated": 2 * time.time(),
+            "updated": 2 * time.time(), "tmdb_id": ["invalid"],
         }
         cached = self.meta.cached(self.show)
         self.assertIsNone(cached["rating"])
+        self.assertIsNone(cached["tmdb_id"])
         self.assertFalse(cached["title"])
         self.assertEqual(cached["genres"], ["Sample"])
         self.assertTrue(self.meta.needs_refresh(self.show))
@@ -167,7 +168,7 @@ class MetadataTests(unittest.TestCase):
     def test_deeply_nested_cache_is_ignored(self):
         self.meta.cache_dir.mkdir()
         self.meta.meta_path.write_text("[" * 10000 + "]" * 10000)
-        self.assertEqual(self.meta._load_meta()["shows"], {})
+        self.assertEqual(self.meta.cache._load_meta()["shows"], {})
 
     def test_add_while_prefetch_active(self):
         started, release = threading.Event(), threading.Event()
@@ -183,7 +184,7 @@ class MetadataTests(unittest.TestCase):
         self.meta._token = lambda: True
         self.meta.prefetch([self.show])
         self.assertTrue(started.wait(1))
-        worker = self.meta._worker
+        worker = self.meta.refresh._worker
         self.meta.prefetch([self.show, {"folder": "Other"}])
         release.set()
         worker.join(timeout=3)

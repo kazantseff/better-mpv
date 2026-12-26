@@ -60,7 +60,7 @@ def main():
             with tempfile.TemporaryDirectory() as tmp:
                 settings = {"control_dir": tmp}
                 first, second = PlayerManager(settings), PlayerManager(settings)
-                first._write_player_json("\\\\.\\pipe\\" + name, os.getpid())
+                first.address.write("\\\\.\\pipe\\" + name, os.getpid())
                 path = Path(tmp) / "Тест 01.mkv"
                 path.touch()
                 try:
@@ -68,7 +68,7 @@ def main():
                     state = first.play(str(path), 38.5)
                     assert state["position"] == 38.5 and not state["paused"]
                     first.shutdown()
-                    assert first.player_json.exists() and "quit" not in commands
+                    assert first.address.path.exists() and "quit" not in commands
                     assert second.try_reconnect() and second.state()["position"] == 38.5
                     expected = str(path).upper().replace("\\", "/")
                     state = second.command("seek", {"position": 50}, expected_path=expected)
@@ -82,7 +82,7 @@ def main():
                         raise AssertionError("obsolete seek accepted")
                     assert second.command("volume", {"value": 45})["volume"] == 45
                     second.quit()
-                    assert not second.player_json.exists() and not second.state()["running"]
+                    assert not second.address.path.exists() and not second.state()["running"]
                     assert commands == ["loadfile", "seek", "set_property", "seek", "set_property", "quit"]
                 finally:
                     first.shutdown()

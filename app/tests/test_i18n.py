@@ -16,7 +16,9 @@ class TranslationTests(unittest.TestCase):
         for path in (app / "qml").glob("*.qml"):
             for match in re.finditer(r"""T\.t\((['"].*?['"])\)""", path.read_text(encoding="utf-8")):
                 keys.add(ast.literal_eval(match[1]))
-        for path in app.glob("*.py"):
+        for path in app.rglob("*.py"):
+            if "tests" in path.relative_to(app).parts:
+                continue
             tree = ast.parse(path.read_text(encoding="utf-8-sig"))
             for node in ast.walk(tree):
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)

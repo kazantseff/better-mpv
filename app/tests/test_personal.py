@@ -6,7 +6,7 @@ import time
 import unittest
 
 from bridge import ControlBridge
-from journal import match_track, preference
+from playback.tracks import match_track, preference
 from media import normalize_key
 from player import default_state
 
@@ -31,7 +31,7 @@ class PersonalTests(unittest.TestCase):
         app.settings["library_roots"] = [str(self.root / "Media")]
         app.tmdb.prefetch = lambda shows: False
         app.tmdb.cached = lambda show: dict(genres=["Test genre"], year=2019, rating=8.5)
-        app._reload_library(True, True)
+        app.components.scans.reload(True, True)
         return app
 
     def test_annual_report_groups_series_and_limits_streak_to_selected_year(self):
@@ -62,6 +62,36 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(report["top"][1]["title"], "Archive")
         self.assertFalse(report["top"][1]["available"])
 
+    def test_statistics_cache_tracks_session_changes_only(self):
+        journal = self.app.journal
+        reports = journal.reports
+        self.assertEqual(self.app.statistics["days"], 0)
+        totals = reports._cache["totals"]
+        journal.save("example", True)
+        self.assertEqual(self.app.statistics["days"], 0)
+        self.assertIs(reports._cache["totals"], totals)
+        with journal.db() as db:
+            db.execute("INSERT INTO sessions(day,series,title,seconds) VALUES('2024-01-10','k','A',12)")
+        self.assertEqual(self.app.statistics["days"], 1)
+        with journal.db() as db:
+            db.execute("UPDATE sessions SET seconds=22")
+        self.assertIn("22", self.app.statistics["total"])
+        with journal.db() as db:
+            db.execute("DELETE FROM sessions")
+        self.assertEqual(self.app.statistics["days"], 0)
+
+    def test_history_reuses_coordinates_across_progress_updates(self):
+        app = self.app
+        app.history
+        locations = app.journal.reports._locations
+        self.assertIn(normalize_key(self.paths[0]), locations)
+        app.components.scans.reload()
+        app.history
+        self.assertIs(app.journal.reports._locations, locations)
+        app.components.scans.reload(True)
+        app.history
+        self.assertIsNot(app.journal.reports._locations, locations)
+
     def test_existing_fileless_entries_upgrade_in_place(self):
         import sqlite3
         from contextlib import closing
@@ -88,11 +118,11 @@ class PersonalTests(unittest.TestCase):
         app.saveEntry("", "movie", "Typed name", False, 0)
         app = self.open()
         app.tmdb.cached = lambda show: dict(title="Проба" if app.languageId == "ru" else "Sample")
-        app.tmdb.generation += 1
-        app._reload_library(True)
-        keys = [k for k, v in app._by_id.items() if v["fileless"]]
-        self.assertEqual([app._by_id[k]["displayTitle"] for k in keys], ["Проба"] * 2)
-        key = next(k for k in keys if app._by_id[k]["tmdbRef"])
+        app.tmdb.cache.generation += 1
+        app.components.scans.reload(True)
+        keys = [k for k, v in app.components.catalog.cards.items() if v["fileless"]]
+        self.assertEqual([app.components.catalog.cards[k]["displayTitle"] for k in keys], ["Проба"] * 2)
+        key = next(k for k in keys if app.components.catalog.cards[k]["tmdbRef"])
         app.openShow(key)
         app.setLanguage("en")
         self.assertEqual(app.selectedOverview["displayTitle"], "Sample")
@@ -102,8 +132,8 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(app.librarySize, 1)
         self.assertEqual(app.libraryCard(0)["displayTitle"], "Sample")
         app.tmdb.cached = lambda show: None
-        app.tmdb.generation += 1
-        app._reload_library(True)
+        app.tmdb.cache.generation += 1
+        app.components.scans.reload(True)
         self.assertEqual(app.libraryCard(0)["displayTitle"], "Typed name")
 
     def test_fileless_titles_and_ratings_survive_restart(self):
@@ -120,9 +150,9 @@ class PersonalTests(unittest.TestCase):
         app = self.open()
         app.navigate("library")
         self.assertEqual(app.librarySize, 4)
-        self.assertEqual(app._by_id[self.key]["personalRating"], 2)
-        self.assertEqual(app._by_id[self.key]["rating"], 8.5)
-        self.assertEqual(app._by_id[self.key]["watchedCount"], 3)
+        self.assertEqual(app.components.catalog.cards[self.key]["personalRating"], 2)
+        self.assertEqual(app.components.catalog.cards[self.key]["rating"], 8.5)
+        self.assertEqual(app.components.catalog.cards[self.key]["watchedCount"], 3)
         self.assertFalse(app.missingTitles() or app.history["rows"] or app.counts["continue"])
         self.assertEqual(len(app.storage["rows"]), 1)
         app.setFilter("status", "Просмотрено")
@@ -130,36 +160,36 @@ class PersonalTests(unittest.TestCase):
         app.setFilter("status", "Не начато")
         self.assertEqual(app.librarySize, 1)
         self.assertEqual(app.libraryCard(0)["kind"], "movie")
-        data = viewing(app.journal, app._by_id)
+        data = viewing(app.journal, app.components.catalog.cards)
         self.assertEqual(len(data["saved_titles"]), 3)
         self.assertEqual(sorted(r["score"] for r in data["personal_ratings"]), [2, 10, 10])
         self.assertNotIn(str(self.root), str(data))
         app.rateTitle(self.key, 0)
-        self.assertEqual(app._by_id[self.key]["personalRating"], 0)
+        self.assertEqual(app.components.catalog.cards[self.key]["personalRating"], 0)
         app.settings["library_roots"] = []
-        app._reload_library(True)
-        self.assertEqual(len(app._by_id), 3)
+        app.components.scans.reload(True)
+        self.assertEqual(len(app.components.catalog.cards), 3)
         self.assertEqual(app.storage["rows"], [])
-        self.assertTrue(all(not v["primaryPath"] and not v["seasons"] for v in app._by_id.values()))
+        self.assertTrue(all(not v["primaryPath"] and not v["seasons"] for v in app.components.catalog.cards.values()))
 
     def test_fileless_edit_removal_and_collection_cleanup(self):
         from recommendations import viewing
         app = self.app
         app.saveEntry("", "series", "Sample", True, 8)
-        key = next(k for k, v in app._by_id.items() if v["fileless"])
+        key = next(k for k, v in app.components.catalog.cards.items() if v["fileless"])
         self.assertTrue(app.editCollection("create", "", "Synthetic"))
         self.assertTrue(app.editCollection("toggle", "Synthetic", key))
         self.assertFalse(app.saveEntry(key, "anime", "Renamed", True, 7))
         app.rateTitle(key, 9)
         app.removeEntry(self.key)
-        self.assertIn(self.key, app._by_id)
-        data = viewing(app.journal, app._by_id)
+        self.assertIn(self.key, app.components.catalog.cards)
+        data = viewing(app.journal, app.components.catalog.cards)
         self.assertEqual(data["personal_ratings"][0]["score"], 9)
         self.assertEqual(data["saved_titles"][0]["title"], "Renamed")
         app.removeEntry(key)
         self.assertTrue(app.saveEntry(key, "anime", "Stale", True, 1))
         app = self.open()
-        self.assertNotIn(key, app._by_id)
+        self.assertNotIn(key, app.components.catalog.cards)
         self.assertEqual(app.collections["Synthetic"], [])
         self.assertEqual(app.journal.library_extras(), ([], {}))
 
@@ -177,7 +207,7 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(restored.statistics["days"], 0)
         entry = dict(path=self.paths[0], position=60, duration=600, updated=time.time()+2)
         Path(app.settings["resume_state_file"]).write_text(json.dumps({"entries":{"a":entry}}))
-        restored._reload_library()
+        restored.components.scans.reload()
         self.assertEqual(restored.latestCard["progress"]["position"], 60)
 
     def test_collections_and_intersection(self):
@@ -213,7 +243,7 @@ class PersonalTests(unittest.TestCase):
 
     def test_session_time_pause_seek_stall_and_history(self):
         journal = self.app.journal
-        hit = self.app._episode_index[normalize_key(self.paths[0])]
+        hit = self.app.components.catalog.playable[normalize_key(self.paths[0])]
         raw = dict(default_state(), path=self.paths[0], connected=True, idle=False, duration=500)
         for t, pos, pause in [(0,0,False),(1,1,False),(2,2,False),(3,350,False),(4,351,False),
                               (5,351,True),(30,351,True),(31,351,False),(55,351,False),
@@ -240,16 +270,16 @@ class PersonalTests(unittest.TestCase):
                 ("2024-06-08", second, self.key, "Same", "S01E02", start + 40, 4, 0),
                 ("2024-06-08", normalize_key(first), self.key, "Same", "S01E01", start + 65, 40.5, 0),
             ])
-        page = journal.history(self.app._by_id, 1)
+        page = journal.history(self.app.components.catalog.cards, 1)
         self.assertTrue(page["more"])
         row, = page["rows"]
         self.assertEqual(row["clock"], "10:00")
         self.assertEqual(row["duration"], "1 мин 2 с")
         self.assertTrue(row["finished"])
-        self.assertEqual(row["title"], self.app._by_id[self.key]["displayTitle"])
+        self.assertEqual(row["title"], self.app.components.catalog.cards[self.key]["displayTitle"])
         self.assertEqual([s["clock"] for s in row["sessions"]], ["10:00:00", "10:01:05"])
         self.assertEqual([s["finished"] for s in row["sessions"]], [True, False])
-        full = journal.history(self.app._by_id, 3)
+        full = journal.history(self.app.components.catalog.cards, 3)
         self.assertFalse(full["more"])
         self.assertEqual([r["day"] for r in full["rows"]], ["08.06.2024", "08.06.2024", "07.06.2024"])
         self.assertEqual([len(r["sessions"]) for r in full["rows"]], [2, 1, 1])
@@ -275,8 +305,8 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(app.counts["movie"], 2)
         self.assertEqual(app.counts["series"], 0)
         self.assertEqual(app.storage["total"], "3.0 КБ")
-        show = app._episode_index[normalize_key(a)]["show"]
-        self.assertIsNone(app._episode_index[normalize_key(a)]["next"])
+        show = app.components.catalog.playable[normalize_key(a)]["show"]
+        self.assertIsNone(app.components.catalog.playable[normalize_key(a)]["next"])
         self.assertNotEqual(app.tmdb.cache_key(show), app.tmdb.cache_key(dict(show,kind="series")))
         service = MetadataService(app.settings)
         service._token = lambda: "offline"
@@ -290,8 +320,8 @@ class PersonalTests(unittest.TestCase):
         self.assertIn("primary_release_year=2009", get.call_args_list[0].args[0])
         self.assertIn("/movie/123?", get.call_args_list[1].args[0])
         stamp = show["added"]
-        app._reload_library(True)
-        self.assertEqual(app._episode_index[normalize_key(a)]["show"]["added"],stamp)
+        app.components.scans.reload(True)
+        self.assertEqual(app.components.catalog.playable[normalize_key(a)]["show"]["added"],stamp)
         app.setFeature("movie", False)
         self.assertEqual(app.librarySize, 0)
         self.assertTrue(a.exists())
@@ -304,49 +334,49 @@ class PersonalTests(unittest.TestCase):
             app.setFeature(flag, False)
         app.setRewind(10)
         app = self.open()
-        self.assertEqual(app.resume_start(24),14)
-        self.assertEqual(app.resume_start(2),0)
+        self.assertEqual(app.components.preferences.resume_start(24),14)
+        self.assertEqual(app.components.preferences.resume_start(2),0)
         app.setFeature("resume", False)
-        self.assertEqual(app.resume_start(24),0)
+        self.assertEqual(app.components.preferences.resume_start(24),0)
         self.assertIn("intro_skip-enabled=no", " ".join(app.player_manager._build_args("test", "test")))
         self.assertFalse(app.features["tracks"])
         self.assertFalse(app.tmdb._downloads)
         new_file = Path(self.paths[0]).parent / "S03E01.mkv"
         new_file.touch()
         app.library.expire_scan()
-        app._reload_library()
+        app.components.scans.reload()
         self.assertEqual(app.libraryCard(0)["episodeCount"], 3)
-        app._reload_library(True)
+        app.components.scans.reload(True)
         self.assertEqual(app.libraryCard(0)["episodeCount"], 4)
-        hit = app._episode_index[normalize_key(self.paths[0])]
+        hit = app.components.catalog.playable[normalize_key(self.paths[0])]
         raw = dict(default_state(), path=self.paths[0], connected=True, idle=False, duration=500)
         for t in range(5):
             app.journal.sample(dict(raw,position=t), hit, "Synthetic", now=t)
         app.journal.flush()
         self.assertFalse(app.history["rows"])
-        app._reload_library()
-        self.assertEqual(app._resume_target(self.paths[0])[0],4)
+        app.components.scans.reload()
+        self.assertEqual(app.components.catalog.resume_target(self.paths[0])[0],4)
         app.setFeature("progress", False)
         app.setFeature("record", True)
         for t in range(5,10):
             app.journal.sample(dict(raw,position=t), hit, "Synthetic", now=t)
         app.journal.flush()
-        app._reload_library()
+        app.components.scans.reload()
         self.assertTrue(app.history["rows"])
-        self.assertEqual(app._resume_target(self.paths[0])[0],4)
+        self.assertEqual(app.components.catalog.resume_target(self.paths[0])[0],4)
 
     def test_autoplay_plan_sleep_and_end(self):
         app = self.app
         commands = []
-        app._command = lambda action, data: commands.append(data)
-        app._player_raw.update(path=self.paths[0], idle=False, connected=True, night={})
-        app._update_plan()
+        app.components.commands.send = lambda action, data: commands.append(data)
+        app.components.session.raw.update(path=self.paths[0], idle=False, connected=True, night={})
+        app.components.autoplay_actions.update()
         self.assertEqual(commands[-1]["path"], self.paths[1])
-        app._player_raw["sleep_active"] = True
-        app._update_plan()
+        app.components.session.raw["sleep_active"] = True
+        app.components.autoplay_actions.update()
         self.assertEqual(commands[-1]["path"], "")
-        app._player_raw.update(sleep_active=False, path=self.paths[-1])
-        app._update_plan()
+        app.components.session.raw.update(sleep_active=False, path=self.paths[-1])
+        app.components.autoplay_actions.update()
         self.assertEqual(commands[-1]["path"], "")
         app.setAutoplay(False)
         self.assertFalse(self.open().autoplay)

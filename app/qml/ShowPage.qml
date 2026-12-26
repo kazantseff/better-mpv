@@ -62,7 +62,7 @@ ListView {
     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 7 }
     spacing: 8
     model: movie ? 0 : (currentSeason.rowCount || 0)
-    // Небольшой запас строк без незавершённых делегатов при быстрой смене страниц.
+    // Buffer a few complete rows during rapid page changes.
     cacheBuffer: 0
     displayMarginBeginning: 80
     displayMarginEnd: displayMarginBeginning
@@ -73,8 +73,8 @@ ListView {
 
     header: ColumnLayout {
         width: page.width
-        // ListView привязывает первую строку к экрану, когда шапка меняет высоту.
-        // Сохраняем верхнюю границу, если пользователь ещё не прокрутил список.
+        // ListView anchors the first row when header height changes.
+        // Keep the top edge fixed until the user scrolls.
         property real previousHeight: 0
         onHeightChanged: {
             if (!page.moving && (page.atYBeginning || page.contentY <= -previousHeight + 1))

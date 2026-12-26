@@ -1,8 +1,9 @@
 """One native mpv child surface for the lifetime of the Qt Quick window."""
+
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QRegion, QWindow
 from PySide6.QtQuick import QQuickWindow
 
@@ -18,7 +19,7 @@ class VideoHost(QObject):
         self._hide.timeout.connect(self._hide_controls)
         window.installEventFilter(self)
         self.surface = QWindow(window)
-        self.surface.setFlags(Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
+        self.surface.setFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.surface.setGeometry(0, 0, 480, 270)
         self.handle = int(self.surface.winId()) & 0xFFFFFFFF
         if not self.handle:
@@ -28,22 +29,26 @@ class VideoHost(QObject):
         enable.argtypes = [wintypes.HWND, wintypes.BOOL]
         enable.restype = wintypes.BOOL
         enable(self.handle, False)
-        self._last = None
+        self._last: tuple[QRect, QRect, QRect | None, float] | None = None
         window.afterAnimating.connect(self.sync)
 
     def _hide_controls(self):
         if self.window.property("cinema") and not self.window.property("tracksOpen"):
-            if QGuiApplication.mouseButtons() & Qt.LeftButton:
+            if QGuiApplication.mouseButtons() & Qt.MouseButton.LeftButton:
                 self._hide.start()
                 return
             self.window.setProperty("controlsShown", False)
 
     def eventFilter(self, source, event):
-        if event.type() in (QEvent.MouseMove, QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+        if event.type() in (
+            QEvent.Type.MouseMove,
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.MouseButtonRelease,
+        ):
             if source.property("cinema"):
-                pos = event.position().toPoint()
-                if self._cursor != pos or event.type() != QEvent.MouseMove:
-                    self._cursor = pos
+                cursor_position = event.position().toPoint()
+                if self._cursor != cursor_position or event.type() != QEvent.Type.MouseMove:
+                    self._cursor = cursor_position
                     source.setProperty("controlsShown", True)
                     self._hide.start()
         return False

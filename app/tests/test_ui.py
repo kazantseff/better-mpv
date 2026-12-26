@@ -65,8 +65,8 @@ class WindowTests(unittest.TestCase):
         app.player_manager.state = lambda: self.raw.copy()
         self.commands = []
         app.player_manager.command = lambda name, params, **kw: self.commands.append((name, params))
-        app._reload_library(True, True)
-        app._sync_player()
+        app.components.scans.reload(True, True)
+        app.components.now_playing.sync()
         self.engine = QQmlApplicationEngine()
         self.engine.rootContext().setContextProperty("app", app)
         self.engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "qml" / "Main.qml")))
@@ -141,7 +141,6 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.selectedOverview["tmdbRef"], "")
 
     def test_backlog_priority_and_tmdb_sort(self):
-        from recommendations import Recommendations
         api = self.app.recommendations
         for i, rating in enumerate([8.2, 10.0, 0]):
             api.addManual("series", "Example " + str(i), dict(ref=f"tv:{10+i}", rating=rating))
@@ -152,7 +151,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "priority-1"))
         self.click(self.find("objectName", "priority-level-2"))
         self.click(self.find("objectName", "sort-priority"))
-        restored = Recommendations(self.app)
+        restored = self.app.components.create_recommendations(self.app)
         self.assertEqual(restored.backlogSort, "priority")
         self.assertEqual(restored.backlog[0]["title"], "Example 0")
         self.assertEqual(restored.backlog[0]["priority"], 2)
@@ -171,11 +170,11 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(api.addManual("anime", "Sea (2020)", dict(ref="movie:18", rating=8.2)))
         self.assertEqual(api.backlog[0]["rating"], "★ 8.2")
         self.assertEqual(api.backlog[0]["tmdbRef"], "movie:18")
-        self.assertEqual(len(api.saved.read()), 3)
-        self.assertFalse(any(v["fileless"] for v in app._by_id.values()))
+        self.assertEqual(len(api.backlog_store.saved.read()), 3)
+        self.assertFalse(any(v["fileless"] for v in app.components.catalog.cards.values()))
 
     def test_backlog_persistence_and_move_to_library(self):
-        from recommendations import Recommendations, parse_cards
+        from recommendations import parse_cards
         api = self.app.recommendations
         title = "Необыкновенно длинное название вымышленного фильма " * 3
         api.cards = parse_cards(json.dumps([dict(title=title + str(i), year=2012, kind="movie",
@@ -186,7 +185,7 @@ class WindowTests(unittest.TestCase):
         api.setSaved(api.cards[1]["key"], True)
         self.assertEqual(len(api.backlog), 2)
         api.resetTaste()
-        self.assertEqual(Recommendations(self.app).backlog, api.backlog)
+        self.assertEqual(self.app.components.create_recommendations(self.app).backlog, api.backlog)
         api.cards = []
         self.click(self.find("section", "backlog"))
         for width, height in ((1020, 700), (1400, 900)):
@@ -201,13 +200,13 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "score-8"))
         self.click(self.find("objectName", "entry-save"))
         self.assertEqual(len(api.backlog), 1)
-        entry = next(v for v in self.app._by_id.values() if v["fileless"])
+        entry = next(v for v in self.app.components.catalog.cards.values() if v["fileless"])
         self.assertEqual(entry["personalRating"], 8)
         self.assertEqual(entry["tmdbRef"], "movie:77")
         self.click(self.find("objectName", "save-pick-0"))
-        self.assertFalse(Recommendations(self.app).backlog)
+        self.assertFalse(self.app.components.create_recommendations(self.app).backlog)
         self.find("title", "Список пока пуст")
-        self.assertEqual(Recommendations(self.app).libraryReasons[entry["id"]], "Причина")
+        self.assertEqual(self.app.components.create_recommendations(self.app).libraryReasons[entry["id"]], "Причина")
         self.app.openShow(entry["id"])
         QTest.qWait(70)
         self.assertEqual(self.find("objectName", "recommendation-reason").property("text"), "Причина")
@@ -215,7 +214,7 @@ class WindowTests(unittest.TestCase):
     def test_fileless_library_editor_and_rating(self):
         app = self.app
         app.settings["library_roots"] = []
-        app._reload_library(True)
+        app.components.scans.reload(True)
         app.navigate("anime")
         app.enable_async_scans()
         title = "Необыкновенно длинное название вымышленного аниме " * 3
@@ -268,7 +267,7 @@ class WindowTests(unittest.TestCase):
             image.fill(0xff126e80)
             return image.save(str(destination))
         app.tmdb._fetch_details = lambda *args: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
-        with patch("recommendations.http_json", return_value={"results": [hit]}), \
+        with patch("recommendations.cards.http_json", return_value={"results": [hit]}), \
                 patch("tmdb._download_file", side_effect=download) as fetch:
             app.navigate("backlog")
             QTest.qWait(70)
@@ -285,7 +284,7 @@ class WindowTests(unittest.TestCase):
             fetch.assert_called_once()
 
     def test_past_recommendations_backlog_and_votes(self):
-        from recommendations import Recommendations, parse_cards
+        from recommendations import parse_cards
         api = self.app.recommendations
         api._save(requests=["Старый запрос"])
         title = "Необыкновенно длинное название вымышленного фильма " * 3
@@ -293,7 +292,7 @@ class WindowTests(unittest.TestCase):
             cards = parse_cards(json.dumps([dict(title=title + str(i), year=2012, kind="movie",
                 format="movie", synopsis="Сюжет", why="Причина " + str(i))]))
             api._finish(dict(prompt="Повтор", cards=cards))
-        reopened = Recommendations(self.app)
+        reopened = self.app.components.create_recommendations(self.app)
         reopened.load()
         self.assertEqual(reopened.state["requestPicks"], api.state["requestPicks"])
         self.click(self.find("objectName", "recommendations-open"))
@@ -327,7 +326,7 @@ class WindowTests(unittest.TestCase):
         api.resetTaste()
         reopened.load()
         self.assertEqual(reopened.state["requestPicks"], [])
-        self.assertEqual(Recommendations(self.app).backlog[0]["why"], "Причина 0")
+        self.assertEqual(self.app.components.create_recommendations(self.app).backlog[0]["why"], "Причина 0")
 
     def test_similar_prompt_with_personal_note_and_optional_criteria(self):
         app = self.app
@@ -483,7 +482,6 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(api.lastPrompt or api.results)
 
     def test_recommendations_local_profile_history_and_cards(self):
-        from recommendations import Recommendations
         api = self.app.recommendations
         title = "Необыкновенно длинное название вымышленного сериала " * 3
         requests = []
@@ -546,7 +544,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "Подобрать"))
         self.wait_for(lambda: not api.state["busy"])
         self.assertEqual(requests[-1]["viewing"]["personal_ratings"][0]["score"], 8)
-        self.assertTrue(requests[-1]["viewing"]["saved_titles"][0]["watched"])
+        self.assertTrue(requests[-1]["viewing"]["saved_titles"][0]["is_watched"])
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(70)
@@ -572,7 +570,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "К подборке"))
         self.assertTrue(self.find("text", "Не для меня").property("checked"))
         self.assertEqual(len(requests), 3)
-        reopened = Recommendations(self.app)
+        reopened = self.app.components.create_recommendations(self.app)
         reopened.load()
         reopened.plan.run = fake
         reopened.refreshModels()
@@ -739,7 +737,7 @@ class WindowTests(unittest.TestCase):
     def test_library_filters_across_categories(self):
         app = self.app
         self.raw.update(default_state())
-        app._sync_player()
+        app.components.now_playing.sync()
         kinds = ("movie", "series", "anime")
         folders = []
         for kind in kinds:
@@ -839,12 +837,12 @@ class WindowTests(unittest.TestCase):
         app.enable_async_scans()
         new = Path(self.first).parent / "S01E02.mkv"
         new.touch()
-        app._last_scan -= 31
-        app._tick()
+        app.components.scans.last_scan -= 31
+        app.components.loop.tick()
         self.wait_for(lambda: not app.scanActive)
         self.assertEqual(app.libraryCard(0)["episodeCount"], 3)
-        hit = app._episode_index[self.first.lower().replace(chr(92), "/")]
-        app.journal.last = None
+        hit = app.components.catalog.playable[self.first.lower().replace(chr(92), "/")]
+        app.journal.sampler.last = None
         for i in range(8):
             app.journal.sample(dict(self.raw, position=60+i), hit, "Synthetic", now=i)
         app.navigate("history")
@@ -968,7 +966,7 @@ class WindowTests(unittest.TestCase):
         row = self.find("path", str(other))
         self.click(next(i for i in walk(row) if i.property("text") == "Аниме"))
         self.click(self.find("text", "Сохранить"))
-        self.wait_for(lambda: not (app.scanActive or app._status_active))
+        self.wait_for(lambda: not (app.scanActive or app.components.status_page.status_active))
         self.assertEqual((app.counts["series"], app.counts["anime"]), (18, 1))
         self.assertEqual(app.status["library"]["animeCount"], 1)
         self.click(self.find("text", "Папки библиотеки"))
@@ -982,7 +980,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "Папки библиотеки"))
         self.click(self.find("hint", "Убрать из библиотеки"))
         self.click(self.find("text", "Сохранить"))
-        self.wait_for(lambda: not (app.scanActive or app._status_active))
+        self.wait_for(lambda: not (app.scanActive or app.components.status_page.status_active))
         self.assertEqual((app.counts["series"], app.counts["anime"]), (0, 1))
         self.assertTrue(Path(self.first).exists())
 
@@ -1008,7 +1006,7 @@ class WindowTests(unittest.TestCase):
             release.set()
         self.wait_for(lambda: not app.scanActive)
         self.click(self.find("text", "Сохранить"))
-        self.wait_for(lambda: not (app.scanActive or app._status_active))
+        self.wait_for(lambda: not (app.scanActive or app.components.status_page.status_active))
         self.assertEqual(app.counts["all"], 0)
         QTest.qWait(60)  # Let the new empty state finish layout before hit testing.
         self.click(self.find("text", "Выбрать папки"))
@@ -1045,7 +1043,7 @@ class WindowTests(unittest.TestCase):
 
     def test_navigation_and_empty_home_fit_across_sidebar_breakpoint(self):
         Path(self.app.settings["resume_state_file"]).write_text('{"entries":{}}', encoding="utf-8")
-        self.app._reload_library(True, True)
+        self.app.components.scans.reload(True, True)
         self.app.navigate("continue")
         for width, height in ((1020, 700), (1139, 700), (1140, 700), (1400, 900), (1920, 1080)):
             self.window.resize(width, height)
@@ -1101,14 +1099,14 @@ class WindowTests(unittest.TestCase):
         app.tmdb.prefetch = lambda shows, **kw: requests.append(len(shows))
         app.tmdb._fetch_metadata = lambda *a: {"title": "Changed"}
         app.tmdb.ensure_show({"folder": "Sample 00"})
-        app._tick()
+        app.components.loop.tick()
         self.assertEqual(app.latestCard["displayTitle"], "Changed")
         app.clearCache("posters")
-        self.wait_for(lambda: not (app.cacheBusy or app._scan_active or app._status_active))
+        self.wait_for(lambda: not (app.cacheBusy or app.components.scan_state.active or app.components.status_page.status_active))
         self.assertEqual(app.latestCard["displayTitle"], "Sample 00")
         self.assertEqual(requests, [])
         app.manualRefresh()
-        self.wait_for(lambda: not (app._scan_active or app._status_active))
+        self.wait_for(lambda: not (app.components.scan_state.active or app.components.status_page.status_active))
         self.assertEqual(requests, [18])
 
     def test_scan_started_before_clear_does_not_restore_posters(self):
@@ -1135,7 +1133,7 @@ class WindowTests(unittest.TestCase):
         app.clearCache("posters")
         self.wait_for(lambda: not app.cacheBusy)
         release.set()
-        self.wait_for(lambda: not (app._scan_active or app._status_active or app.tmdb.is_fetching()))
+        self.wait_for(lambda: not (app.components.scan_state.active or app.components.status_page.status_active or app.tmdb.is_fetching()))
         self.assertEqual(calls, [])
         self.assertEqual(app.tmdb.cache_info()["metadata_entries"], 0)
 
@@ -1150,7 +1148,7 @@ class WindowTests(unittest.TestCase):
             slider = self.find("to", maximum)
             with self.assertLogs("test", level="ERROR"):
                 self.click(slider)
-                self.wait_for(lambda: not self.app._command_active)
+                self.wait_for(lambda: not self.app.components.commands.active)
             self.assertEqual(slider.property("value"), expected)
 
     def test_volume_above_100_and_unknown_duration(self):
@@ -1168,7 +1166,7 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(30)
         for duration, position, volume in [(0, 0, 35), (1600, 1300, 145), (1800, 1630, 180)]:
             self.raw.update(duration=duration, position=position, volume=volume, paused=True)
-            self.app._sync_player()
+            self.app.components.now_playing.sync()
             QTest.qWait(20)
             self.assertEqual(self.find("stepSize", 0.1).property("value"), position)
             self.assertEqual(self.find("stepSize", 1).property("value"), volume)
@@ -1180,7 +1178,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.app.navSection, "player")
         self.find("isCurrent", True)
         self.click(self.find("text", "Сезон 2  0/1"))
-        self.app._reload_library(True)
+        self.app.components.scans.reload(True)
         QTest.qWait(50)
         self.find("season", 2)
         self.assertEqual(self.app.selectedEpisode(1, 0)["path"], self.second)
@@ -1192,7 +1190,7 @@ class WindowTests(unittest.TestCase):
         self.app.playerPanelChanged.connect(lambda: panel_changes.append(True))
         for i in range(1, 41):
             self.raw["position"] = i
-            self.app._sync_player()
+            self.app.components.now_playing.sync()
         slider = self.find("to", 900)
         self.assertEqual(slider.property("value"), 40)
         self.assertEqual(self.app.player["remainingText"], "−14:20")
@@ -1205,7 +1203,7 @@ class WindowTests(unittest.TestCase):
         seconds = int(900 - slider.property("value"))
         self.assertEqual(remaining.property("text"), f"−{seconds // 60}:{seconds % 60:02}")
         self.raw.update(position=5, path=self.second)
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
         self.assertFalse(self.commands)
         self.assertEqual(slider.property("value"), 5)
@@ -1251,7 +1249,7 @@ class WindowTests(unittest.TestCase):
         self.app.navigate("library")
         self.assertEqual(self.app.page, "library")
         release.set()
-        self.wait_for(lambda: not (self.app.cacheBusy or self.app._scan_active or self.app._status_active))
+        self.wait_for(lambda: not (self.app.cacheBusy or self.app.components.scan_state.active or self.app.components.status_page.status_active))
         self.assertEqual(len(calls), 1)
 
     def test_file_switch_discards_pending_seek(self):
@@ -1274,7 +1272,7 @@ class WindowTests(unittest.TestCase):
         self.app.setVolume(70)
         self.raw["path"] = self.second
         release.set()
-        self.wait_for(lambda: not self.app._command_active)
+        self.wait_for(lambda: not self.app.components.commands.active)
         self.assertEqual(self.commands, [("next_episode", {}), ("volume", {"value": 70})])
 
     def test_drag_commits_once_on_release(self):
@@ -1286,7 +1284,7 @@ class WindowTests(unittest.TestCase):
             QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, point)
             value = slider.property("value")
             self.raw.update(position=100, volume=10)
-            self.app._sync_player()
+            self.app.components.now_playing.sync()
             self.assertEqual(slider.property("value"), value)
             self.assertFalse(self.commands)
             QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
@@ -1303,7 +1301,7 @@ class WindowTests(unittest.TestCase):
         self.assertGreater(end, 0)
         history = Path(self.app.settings["resume_state_file"])
         history.write_text('{"entries":[]}', encoding="utf-8")
-        self.app._reload_library()
+        self.app.components.scans.reload()
         QTest.qWait(40)
         self.assertAlmostEqual(grid.property("contentY"), end, delta=2)
         self.assertEqual(self.app.counts["continue"], 0)
@@ -1317,12 +1315,12 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(40)
         self.raw["tracks"] = [{"id": 3, "type": "audio", "lang": "en", "title": "Second"},
                               {"id": 4, "type": "sub", "lang": "en", "selected": True}]
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         QTest.qWait(40)
         self.click(self.find("text", "EN · Second"))
         self.click(self.find("text", "Выкл"))
         self.assertEqual(self.commands, [("audio", {"id": 3}), ("subtitle", {"id": "no"})])
-        self.app._player_busy = True
+        self.app.components.session.busy = True
         self.app.busyChanged.emit()
         self.click(self.find("section", "library"))
         self.assertEqual(self.app.page, "player")
@@ -1341,7 +1339,7 @@ class WindowTests(unittest.TestCase):
         app.openShow(app.latestCard["id"])
         QTest.qWait(50)
         play = []
-        app._start_play = lambda path, position, key: play.append((path, position))
+        app.components.playback.start_play = lambda path, position, key: play.append((path, position))
         app.playShow(app.latestCard["id"])
         app.playShowNext(app.latestCard["id"])
         app.playEpisode(self.first, app.latestCard["id"], True)
@@ -1349,8 +1347,8 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "Сезон 2  0/1"))
         app.enable_async_scans()
         Path(self.second).unlink()
-        app._last_scan -= 31
-        app._tick()
+        app.components.scans.last_scan -= 31
+        app.components.loop.tick()
         self.wait_for(lambda: not app.scanActive)
         QTest.qWait(40)
         self.find("season", 2)
@@ -1382,7 +1380,7 @@ class WindowTests(unittest.TestCase):
         self.app.rescan()
         self.app.rescan()
         self.app.setSearch("Sample 13")
-        self.wait_for(lambda: not self.app._scan_active and not self.app._status_active)
+        self.wait_for(lambda: not self.app.components.scan_state.active and not self.app.components.status_page.status_active)
         self.assertEqual(calls, [True, True])
         self.assertFalse(self.app.rescanBusy or self.app.refreshBusy)
         self.assertEqual(self.app.libraryCard(0)["folder"], "Sample 13")
@@ -1390,14 +1388,14 @@ class WindowTests(unittest.TestCase):
     def test_real_titles_in_show_player_and_mpv(self):
         app = self.app
         show_id = app.latestCard["id"]
-        raw_show = app._built_by_id[show_id]
+        raw_show = app.components.catalog.shows[show_id]
         key = app.tmdb.cache_key(raw_show)
         now = int(time.time())
-        app.tmdb._meta["shows"][key] = {
+        app.tmdb.cache.data["shows"][key] = {
             "title": "Настоящее шоу", "original_title": "Real Show", "year": 2024,
             "updated": now, "tmdb_id": 99,
         }
-        app.tmdb._meta.setdefault("episode_ratings", {})[key] = {
+        app.tmdb.cache.data.setdefault("episode_ratings", {})[key] = {
             "tmdb_id": 99,
             "seasons": {
                 "1": {"updated": now, "source": "omdb", "stills_checked": True, "titles_checked": True,
@@ -1407,11 +1405,11 @@ class WindowTests(unittest.TestCase):
                       "episodes": {"1": {"title": "Вторая серия"}}},
             },
         }
-        app._rebuild_views_only()
-        app._refresh_player_view()
+        app.components.views.rebuild()
+        app.components.now_playing.refresh()
         captured = []
         app.player_manager.set_media_title = lambda path, title: captured.append((path, title)) or True
-        app._sync_media_title(force=True)
+        app.components.titles.sync(force=True)
         self.wait_for(lambda: bool(captured))
         self.assertEqual(captured[-1][0].replace("\\", "/").lower(),
                          self.raw["path"].replace("\\", "/").lower())
@@ -1435,14 +1433,14 @@ class WindowTests(unittest.TestCase):
         show_id = app.latestCard["id"]
         app.openShow(show_id)
         QTest.qWait(40)
-        raw = app._built_by_id[show_id]
+        raw = app.components.catalog.shows[show_id]
         key = app.tmdb.cache_key(raw)
-        app.tmdb._meta.setdefault("episode_ratings", {})[key] = {
+        app.tmdb.cache.data.setdefault("episode_ratings", {})[key] = {
             "tmdb_id": 123,
             "seasons": {"1": {"updated": int(time.time()),
                               "episodes": {"1": {"rating": 8.7, "votes": 321}}}},
         }
-        app._rebuild_views_only()
+        app.components.views.rebuild()
         QTest.qWait(60)
         episode = app.selectedEpisode(0, 0)
         self.assertTrue(episode["hasRating"])
@@ -1450,10 +1448,10 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(episode["ratingVotes"], 321)
         self.find("text", "8.7")
 
-        app._refresh_player_view()
+        app.components.now_playing.refresh()
         QTest.qWait(50)
-        self.assertTrue(app._player_view["current"]["hasRating"])
-        self.assertEqual(app._player_view["current"]["ratingText"], "8.7")
+        self.assertTrue(app.components.session.view["current"]["hasRating"])
+        self.assertEqual(app.components.session.view["current"]["ratingText"], "8.7")
         app.navigate("player")
         QTest.qWait(60)
         self.find("text", "8.7")
@@ -1495,13 +1493,13 @@ class WindowTests(unittest.TestCase):
         app.navigate("storage")
         QTest.qWait(60)
         key = app.storage["rows"][0]["key"]
-        target = app._built_by_id[key]["episodes"]
+        target = app.components.catalog.shows[key]["episodes"]
         paths = [Path(ep["path"]) for ep in target]
         sidecar = paths[0].with_suffix(".srt")
         sidecar.write_text("test")
         other = Path(self.first).parents[1] / "Sample 17" / "S01E01.mkv"
         self.raw.update(default_state())
-        app._sync_player()
+        app.components.now_playing.sync()
         self.click(self.find("objectName", "delete-" + key))
         self.click(self.find("objectName", "cancel-delete"))
         self.assertTrue(all(path.exists() for path in paths))
@@ -1510,13 +1508,13 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(any(path.exists() for path in paths))
         self.assertTrue(sidecar.exists())
         self.assertTrue(other.exists())
-        self.assertTrue(app._by_id[key]["missing"])
+        self.assertTrue(app.components.catalog.cards[key]["missing"])
         self.assertNotIn(key, [row["key"] for row in app.storage["rows"]])
 
     def test_missing_series_and_anime_controls(self):
         app = self.app
         self.raw.update(default_state())
-        app._sync_player()
+        app.components.now_playing.sync()
         for kind in ("series", "anime"):
             root = Path(self.first).parents[2] / ("Examples " + kind)
             folder = root / ("Путешествие сквозь далёкие галактики " * 2 + kind)
@@ -1564,7 +1562,7 @@ class WindowTests(unittest.TestCase):
             "entries": {"a": {"path": str(video), "position": 60, "duration": 900}}
         }), encoding="utf-8")
         self.raw.update(default_state())
-        app._sync_player()
+        app.components.now_playing.sync()
         self.assertEqual(app.saveLibraryFolders([dict(path=str(folder), kind="movie")]), "")
         key = app.latestCard["id"]
         app.enable_async_scans()
@@ -1614,7 +1612,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "erase-watch-data"))
         self.find("text", "Watch history and progress will be permanently erased.")
         self.click(self.find("objectName", "cancel-removal"))
-        self.assertIn(key, app._by_id)
+        self.assertIn(key, app.components.catalog.cards)
         app.openShow(key)
         QTest.qWait(60)
         self.click(self.find("objectName", "show-more"))
@@ -1623,7 +1621,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "confirm-removal"))
         self.wait_for(lambda: not app.scanActive)
         self.assertEqual(app.page, "movie")
-        self.assertNotIn(key, app._by_id)
+        self.assertNotIn(key, app.components.catalog.cards)
         self.assertTrue(other.is_file())
 
     def test_right_click_selection_removes_only_chosen_missing_titles(self):
@@ -1676,7 +1674,7 @@ class WindowTests(unittest.TestCase):
         menu(2)
         self.click(self.find("objectName", "remove-missing"))
         self.click(self.find("objectName", "confirm-removal"))
-        self.assertEqual(set(app._by_id), {keys[1], keys[3]})
+        self.assertEqual(set(app.components.catalog.cards), {keys[1], keys[3]})
         self.assertTrue(videos[3].exists())
         self.assertEqual(app.page, "library")
         app.navigate("series")
@@ -1687,7 +1685,7 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(50)
         self.click(self.find("objectName", "confirm-removal"))
         self.assertEqual(app.page, "series")
-        self.assertEqual(set(app._by_id), {keys[3]})
+        self.assertEqual(set(app.components.catalog.cards), {keys[3]})
 
     def test_missing_selection_tracks_restores_and_resets_on_search(self):
         import i18n
@@ -1740,7 +1738,7 @@ class WindowTests(unittest.TestCase):
         keys = [row["key"] for row in app.storage["rows"]]
         for key in keys:
             app.markProgress(key, "", -1, True)
-            path = app._built_by_id[key]["show_dir"]
+            path = app.components.catalog.shows[key]["show_dir"]
             with app.journal.db() as db:
                 db.execute("""INSERT INTO sessions(path, series, title, label, started, seconds, day, finished)
                               VALUES (?, ?, 'Example', 'Movie', 1714923000, 100, '2024-05-05', 1)""", (path, key))
@@ -1752,13 +1750,13 @@ class WindowTests(unittest.TestCase):
         self.find("text", "Отсутствующих записей: 2")
         self.click(self.find("objectName", "erase-watch-data"))
         self.click(self.find("objectName", "confirm-removal"))
-        self.assertEqual(list(app._by_id), keys[2:])
+        self.assertEqual(list(app.components.catalog.cards), keys[2:])
         self.assertEqual([r["series"] for r in app.history["rows"]], keys[2:])
         self.assertEqual(sum(p.exists() for p in videos), 1)
         for path in videos:
             path.touch()
-        app._reload_library(True)
-        self.assertEqual([app._by_id[key]["watchedCount"] for key in keys], [0, 0, 1])
+        app.components.scans.reload(True)
+        self.assertEqual([app.components.catalog.cards[key]["watchedCount"] for key in keys], [0, 0, 1])
         app.saveLibraryFolders([])
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
@@ -1789,10 +1787,10 @@ class WindowTests(unittest.TestCase):
         self.addCleanup(i18n.set_language, "ru")
         app = self.app
         key = app.latestCard["id"]
-        raw = app._built_by_id[key]
+        raw = app.components.catalog.shows[key]
         title = "Длинное название для проверки календаря " * 5
-        app.tmdb._meta["shows"][app.tmdb.cache_key(raw)] = dict(title=title, tmdb_id=72)
-        app._rebuild_views_only()
+        app.tmdb.cache.data["shows"][app.tmdb.cache_key(raw)] = dict(title=title, tmdb_id=72)
+        app.components.views.rebuild()
         requests = []
         app.tmdb.upcoming = lambda number, day: requests.append(number) or [
             dict(day=day.isoformat(), label="S04E01"), dict(day=day.isoformat(), label="S04E02")]
@@ -1829,7 +1827,7 @@ class WindowTests(unittest.TestCase):
         from tmdb import ProviderError
 
         app = self.app
-        keys = [v["id"] for v in app._all_views[:3]]
+        keys = [v["id"] for v in app.components.catalog.all_cards[:3]]
         for number, key in enumerate(keys, 1):
             self.assertFalse(app.fixMatch(key, f"tv:{number}"))
             app.followReleases(key, True)
@@ -1870,17 +1868,17 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(app.fixMatch(key, "movie:42"))
         self.assertTrue(app.fixMatch(key, "tv:0"))
         self.assertFalse(app.fixMatch(key, "tv:42"))
-        app._reload_library(True)
+        app.components.scans.reload(True)
         self.assertEqual(app.selectedOverview["tmdbRef"], "tv:42")
-        self.assertEqual(app.tmdb.series_id(app._built_by_id[key]), 42)
+        self.assertEqual(app.tmdb.series_id(app.components.catalog.shows[key]), 42)
         self.assertEqual(app.selectedEpisode(0, 0)["percentInt"], 7)
         app.tmdb.episode_title = lambda *a: "Секрет"
         app.tmdb.episode_rating = lambda *a: {"rating": 8.5, "votes": 15}
-        app._rebuild_views_only()
+        app.components.views.rebuild()
         app.setFeature("spoilers", True)
         QTest.qWait(60)
         self.assertFalse(app.playerPanel["current"]["hasRating"])
-        self.assertNotIn("Секрет", app._desired_media_title()[1])
+        self.assertNotIn("Секрет", app.components.titles.desired()[1])
         self.assertNotIn("Секрет", app.playerPanel["nextLabel"])
         with app.journal.db() as db:
             db.execute("""INSERT INTO sessions(path,series,title,label,started,seconds,day,finished)
@@ -1893,7 +1891,7 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(100)
         self.click(self.find("objectName", "reveal-episode"))
         self.assertEqual(app.selectedEpisode(0, 0)["episodeTitle"], "Секрет")
-        self.assertIn("Секрет", app._desired_media_title()[1])
+        self.assertIn("Секрет", app.components.titles.desired()[1])
         self.assertTrue(app.selectedEpisode(1, 0)["concealed"])
         app.markProgress(key, self.second, -1, True)
         self.assertTrue(app.selectedEpisode(1, 0)["finished"])
@@ -1903,7 +1901,7 @@ class WindowTests(unittest.TestCase):
 
     def test_hold_speed_mini_and_episode_switch(self):
         self.raw.update(embedded=True, speed=1.25)
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.app.navigate("player")
         QTest.qWait(80)
         for width, height in ((1020, 700), (1400, 900)):
@@ -1943,22 +1941,22 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "video-fullscreen"))
         self.click(self.find("objectName", "quick-episodes"))
         played = []
-        self.app._start_play = lambda *args: played.append(args)
+        self.app.components.playback.start_play = lambda *args: played.append(args)
         self.click(self.find("objectName", "quick-episode-1"))
         self.assertEqual(played[0][0], self.second)
         self.assertTrue(self.window.property("cinema"))
         # During loadfile, mpv can temporarily report idle before the next snapshot.
-        self.app._player_busy = True
-        self.app._emit_busy()
+        self.app.components.session.busy = True
+        self.app.busyChanged.emit()
         self.raw.update(idle=True)
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.raw.update(idle=False, path=self.second)
         self.app._on_play_finished(True, "")
         self.assertTrue(self.window.property("cinema"))
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.app.navigate("player")
         QTest.qWait(70)
         slot = self.find("objectName", "videoSlot")
@@ -1973,7 +1971,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.commands, [])
         self.click(self.find("objectName", "video-fullscreen"))
         self.raw.update(default_state())
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.assertFalse(self.window.property("cinema"))
 
     def test_fullscreen_track_picker_and_compact_bar(self):
@@ -1982,7 +1980,7 @@ class WindowTests(unittest.TestCase):
             dict(type="audio", id=2, lang="rus", selected=False),
             dict(type="sub", id=3, lang="eng", selected=True),
         ])
-        self.app._sync_player()
+        self.app.components.now_playing.sync()
         self.app.navigate("player")
         QTest.qWait(70)
         self.click(self.find("objectName", "video-fullscreen"))

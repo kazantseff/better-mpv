@@ -1,9 +1,10 @@
 """Match moved local videos without modifying media or mpv's resume files."""
-from collections import defaultdict
+
 import hashlib
 import os
 import time
 import uuid
+from collections import defaultdict
 
 from media import normalize_key
 
@@ -48,11 +49,14 @@ def _absent(path):
 def _move_path(db, old, new):
     db.execute("UPDATE sessions SET path=? WHERE path=?", (new, old))
     db.execute("UPDATE OR IGNORE discovered SET path=? WHERE path=?", (new, old))
-    db.execute("""INSERT INTO progress SELECT ?,updated,position,duration,finished
+    db.execute(
+        """INSERT INTO progress SELECT ?,updated,position,duration,finished
                   FROM progress WHERE path=?
                   ON CONFLICT(path) DO UPDATE SET updated=excluded.updated, position=excluded.position,
                       duration=excluded.duration, finished=excluded.finished
-                  WHERE progress.updated < excluded.updated""", (new, old))
+                  WHERE progress.updated < excluded.updated""",
+        (new, old),
+    )
     db.execute("DELETE FROM progress WHERE path=?", (old,))
     db.execute("UPDATE moved_paths SET target=? WHERE target=?", (new, old))
     db.execute("INSERT OR REPLACE INTO moved_paths VALUES (?,?)", (old, new))
@@ -62,10 +66,16 @@ def _move_path(db, old, new):
 def identify(journal, shows):
     # Keep disk I/O outside the write transaction.
     with journal.db() as db:
-        saved = {path: (size, stamp, digest, key, kind, folder)
-                 for path, size, stamp, digest, key, kind, folder in db.execute("SELECT * FROM fingerprints")}
-        retained = {normalize_key(path): key for key, path in db.execute(
-            "SELECT id,path FROM retained_movies UNION ALL SELECT id,path FROM retained_series")}
+        saved = {
+            path: (size, stamp, digest, key, kind, folder)
+            for path, size, stamp, digest, key, kind, folder in db.execute("SELECT * FROM fingerprints")
+        }
+        retained = {
+            normalize_key(path): key
+            for key, path in db.execute(
+                "SELECT id,path FROM retained_movies UNION ALL SELECT id,path FROM retained_series"
+            )
+        }
         folders = dict(db.execute("SELECT * FROM original_titles"))
 
     known = set(retained.values())
@@ -74,10 +84,10 @@ def identify(journal, shows):
     for path, (size, _, digest, key, kind, _) in saved.items():
         sources[kind, size, digest].append(path)
     for show in shows:
-        for ep in show["episodes"]:
-            path = normalize_key(ep["path"])
+        for episode in show["episodes"]:
+            path = normalize_key(episode["path"])
             live[path] = show
-            sample = fingerprint(ep["path"], saved.get(path))
+            sample = fingerprint(episode["path"], saved.get(path))
             if sample:
                 samples[path] = sample[:3]
                 targets[show["kind"], sample[0], sample[2]].append(path)
@@ -119,10 +129,11 @@ def identify(journal, shows):
             show["id"] = key
             if key in known and directory not in retained:
                 table = "retained_movies" if show["kind"] == "movie" else "retained_series"
-                db.execute(f"UPDATE {table} SET path=?, root=? WHERE id=?",
-                           (show["show_dir"], show["root"], key))
-            for ep in show["episodes"]:
-                path = normalize_key(ep["path"])
+                db.execute(
+                    f"UPDATE {table} SET path=?, root=? WHERE id=?", (show["show_dir"], show["root"], key)
+                )
+            for episode in show["episodes"]:
+                path = normalize_key(episode["path"])
                 old = moves.get(path)
                 if old and saved[old][3] == key:
                     _move_path(db, old, path)

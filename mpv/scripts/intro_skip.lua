@@ -1,10 +1,10 @@
--- Intro Skip: автоматический пропуск опенингов, рекапов и титров.
+-- Skip openings, recaps and credits automatically.
 --
--- Таймкоды берутся из открытых API через intro_skip_helper.py:
---   • сериалы — TheIntroDB (поиск TMDB ID);
---   • аниме — AniSkip (MAL ID через Kitsu; русские названия — через TMDB).
--- При наличии таймкодов показывается короткий OSD-отсчёт; Enter — пропустить
--- сразу, Esc/n — оставить. Без сети/совпадений скрипт молча уступает SmartSkip.
+-- Request timestamps through intro_skip_helper.py.
+-- Series use TheIntroDB with a TMDB ID.
+-- Anime use AniSkip with a MAL ID from Kitsu and localized titles from TMDB.
+-- During the countdown, Enter skips immediately and Esc or N keeps playing.
+-- Leave skipping to SmartSkip when offline or no timestamps match.
 
 local mp = require "mp"
 
@@ -181,7 +181,7 @@ local function is_anime_path(path)
 end
 
 -- ============================================================
--- Состояние и OSD-подсказка
+-- State and on-screen prompt
 -- ============================================================
 
 local session = {
@@ -301,8 +301,8 @@ local function start_prompt(index, interval, now)
     else
         show_osd(countdown_text(interval.kind, nil), 3600)
     end
-    -- Если пауза уже стоит в момент появления подсказки, отсчёт начнётся
-    -- только после возобновления воспроизведения.
+    -- If playback is already paused, start the countdown
+    -- only when playback resumes.
     if mp.get_property_native("pause") == true and session.prompt.auto then
         session.prompt.paused_at = now
     end
@@ -323,8 +323,8 @@ local function update_prompt(now, paused)
 
     if prompt.auto and prompt.deadline then
         if paused then
-            -- На паузе отсчёт замирает; после снятия паузы сдвигаем дедлайн
-            -- на длительность паузы, чтобы не пропустить опенинг сразу.
+            -- Freeze the countdown on pause and extend the deadline by
+            -- the paused duration to avoid an immediate skip on resume.
             if not prompt.paused_at then
                 prompt.paused_at = now
             end
@@ -385,7 +385,7 @@ end
 mp.add_periodic_timer(0.2, tick)
 
 -- ============================================================
--- Загрузка таймкодов
+-- Timestamp requests
 -- ============================================================
 
 local function reset_session()
@@ -405,26 +405,25 @@ local function on_helper_done(generation, path, success, result, error)
     end
 
     if not success then
-        mp.msg.verbose("intro_skip: helper failed: " .. tostring(error))
+        mp.msg.verbose("intro_skip: helper failed")
         return
     end
 
     local status = type(result) == "table" and tonumber(result.status) or nil
     local stdout = type(result) == "table" and tostring(result.stdout or "") or ""
-    local stderr = type(result) == "table" and tostring(result.stderr or "") or ""
 
     if status ~= 0 then
-        mp.msg.verbose("intro_skip: helper exit status " .. tostring(status) .. ": " .. stderr:sub(1, 200))
+        mp.msg.verbose("intro_skip: helper exit status " .. tostring(status))
         return
     end
 
     local data = utils.parse_json(stdout)
     if type(data) ~= "table" then
-        mp.msg.verbose("intro_skip: invalid helper JSON: " .. stdout:sub(1, 200))
+        mp.msg.verbose("intro_skip: invalid helper JSON")
         return
     end
     if data.ok ~= true then
-        mp.msg.verbose("intro_skip: " .. tostring(data.error) .. " (" .. tostring(data.detail or "") .. ")")
+        mp.msg.verbose("intro_skip: provider request failed")
         return
     end
     if type(data.intervals) ~= "table" or #data.intervals == 0 then
@@ -446,8 +445,7 @@ local function on_helper_done(generation, path, success, result, error)
     end)
 
     session.intervals = intervals
-    mp.msg.verbose(string.format("intro_skip: %d intervals (%s, %s) for %s",
-        #intervals, tostring(data.source or "?"), tostring(data.status or "?"), file_basename(path)))
+    mp.msg.verbose(string.format("intro_skip: %d intervals", #intervals))
 end
 
 local function fetch_intervals(generation, path, info)
@@ -484,7 +482,7 @@ local function fetch_intervals(generation, path, info)
         on_helper_done(generation, path, success, result, error)
     end)
     if not started then
-        mp.msg.verbose("intro_skip: cannot start helper: " .. tostring(start_err))
+        mp.msg.verbose("intro_skip: cannot start helper")
     end
 end
 
