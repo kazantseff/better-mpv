@@ -9,12 +9,11 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from PySide6.QtCore import QObject, QTimer, Signal, SignalInstance
 
 from i18n import tr
-from library.catalog import CatalogIndex, PlaybackLink
-from library.models import CatalogSnapshot, LibraryRoot, LibraryShow
+from library import CatalogSnapshot, LibraryRoot, LibraryShow
 from library.progress import resume_position
-from media import end_threshold, normalize_key
+from media import CatalogIndex, PlaybackLink, end_threshold, normalize_key
 from playback.state import PlayerState
-from views.models import PlayerView, ShowView
+from views import PlayerView, ShowView
 
 if TYPE_CHECKING:
     from bridge import ControlBridge

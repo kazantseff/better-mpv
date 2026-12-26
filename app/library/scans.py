@@ -9,13 +9,12 @@ from typing import NamedTuple
 from desktop.state import ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
-from library.catalog import CatalogIndex
-from library.models import CatalogSnapshot
+from library import CatalogSnapshot
 from library.presentation import CatalogPresenter
-from media import MediaLibrary
+from media import CatalogIndex, MediaLibrary
 from playback.presentation import PlayerPresenter
 from tmdb import MetadataService
-from views.models import ShowView
+from views import ShowView
 
 class ScanPublication(NamedTuple):
     catalog: CatalogSnapshot

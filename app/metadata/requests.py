@@ -10,7 +10,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from desktop.state import QVARIANT_LIST, ViewState, WindowContext
 from i18n import tr
-from library.models import LibraryShow
+from library import LibraryShow
 from media import normalize_key
 from personal import Preferences
 from playback.state import PlayerState

@@ -10,13 +10,13 @@ import viewmodel as vm
 from desktop.navigation import LIST_PAGES, Headings, Navigator
 from desktop.state import CatalogState, NavigationState, ViewState, WindowContext, WindowEvents
 from i18n import tr
-from library.models import CatalogSnapshot, LibraryShow
+from library import CatalogSnapshot, LibraryShow
 from media import normalize_key
 from metadata.requests import MetadataRequests
 from personal import Preferences
 from recommendations.backlog import BacklogController
 from tmdb import MetadataService
-from views.models import ShowView
+from views import ShowView
 from views.shows import EMPTY_EPISODE
 
 @dataclass(eq=False)

@@ -13,7 +13,7 @@ from media import normalize_key
 from playback.controls import PlaybackControls
 from playback.state import PlayerState
 from player import PlayerError, PlayerManager
-from views.models import PlayerView
+from views import PlayerView
 from views.shows import EMPTY_EPISODE
 
 def playing_path(state: PlayerState) -> str:

@@ -14,7 +14,7 @@ from history import SAVE_PROGRESS, parse_day
 if TYPE_CHECKING:
     from journal import LiveSession
 from i18n import tr
-from library.models import IndexedPath, PlaybackProgress
+from library import IndexedPath, PlaybackProgress
 from media import normalize_key
 
 class LibraryEntry(NamedTuple):

@@ -9,8 +9,7 @@ from typing import Any
 
 from config import parse_int
 from i18n import tr
-
-from .models import Episode, LibraryRoot, ScannedShow, ScanResult, Season
+from library import Episode, LibraryRoot, ScannedShow, ScanResult, Season
 
 VIDEO_EXTS = frozenset("mkv mp4 avi mov m4v wmv webm ts m2ts flv mpg mpeg ogm ogv".split())
 

@@ -62,8 +62,8 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Screens and design | `qml/`, `qml/theme.js` |
 | Startup, Qt interface and diagnostics | `main.py`, `bridge.py`, `diagnostics.py` |
 | Desktop composition, state and preferences | `desktop/application.py`, `desktop/state.py`, `desktop/navigation.py`, `personal.py` |
-| File discovery, resume matching, progress and retention | `library/scanner.py`, `library/resume.py`, `library/progress.py`, `library/catalog.py`, `relink.py` |
-| Published playback links, grid rows and deletion | `library/catalog.py`, `library/presentation.py`, `library/storage.py`, `storage_delete.py` |
+| File discovery, resume matching, progress and retention | `library/scanner.py`, `library/progress.py`, `media.py`, `relink.py` |
+| Published playback links, grid rows and deletion | `media.py`, `library/presentation.py`, `library/storage.py` |
 | Metadata, episode ratings and provider requests | `tmdb.py`, `metadata/`, `network_io.py` |
 | QML projections and reports | `views/`, `viewmodel.py`, `desktop/status.py` |
 | Player lifecycle, Qt controls, commands and IPC | `player.py`, `playback/`, `night_next.lua` |
@@ -76,6 +76,8 @@ Application paths below are relative to `app/`. The installer and icon builder a
 Keep QML properties, notifications and forwarding slots in `bridge.py`. Use `view` for notifying properties, `action` for direct slot forwarding and explicit methods for overloads. Assemble services in `desktop/application.py`. Construct controllers in dependency order with their typed dependencies. Keep local names for shared services and expose only the components needed after startup. Use `WindowContext` for bound signals, logging and worker lifetime. Use `ViewState` when a controller coordinates the catalog, selection, playback and scans. `CatalogPresenter` owns the cards, grid, navigation helpers and metadata requests for that state. Pass individual records to narrower components. Keep the Qt window and the composition root out of controllers. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
 
 The SQLite schema lives in `history/schema.sql`. Keep existing database upgrades in `history/repository.py` and progress conflict rules in `history/__init__.py`.
+
+The `library` and `views` packages expose their shared record types directly. Resume file parsing and watch rules live together in `library/progress.py`. File checks and deletion plans live beside their caller in `library/storage.py`.
 
 Movie and series scans share a one-level directory reader and the same show builder as retained titles. Both synchronous and queued scans share index installation and completion notifications in `library/scans.py`. The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and applies filters. `playback/presentation.py` publishes player snapshots, `playback/controls.py` serializes commands and `desktop/lifecycle.py` coordinates polling. Launch and reconnect start the same generation-checked monitor in `player.py`. Track restoration lives in `playback/tracks.py` and history sampling in `journal.py`. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
 

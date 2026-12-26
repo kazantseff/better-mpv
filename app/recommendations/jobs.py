@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from PySide6.QtCore import SignalInstance
 
 from chatgpt import Failure, Plan, ProtectedFile
-from views.models import ShowView
+from views import ShowView
 
 from .cards import Pick, enrich, genre_names, parse_cards
 from .profile import INSTRUCTIONS, request_data

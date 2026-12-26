@@ -6,7 +6,7 @@ from typing import Any
 
 from config import APP_NAME, APP_VERSION, INTRO_DEFAULTS, parse_int
 from i18n import tr
-from library.models import CatalogSnapshot
+from library import CatalogSnapshot
 from media import read_intro_skip_cache
 from playback.state import PlayerState
 from views.formatting import (
@@ -22,8 +22,7 @@ from views.formatting import (
     rel_time,
 )
 from views.player import build_player_view, with_position
-from views.progress import build_progress_model
-from views.shows import build_episode_view, build_show_view, quality_labels
+from views.shows import build_episode_view, build_progress_model, build_show_view, quality_labels
 
 __all__ = [
     "fmt_time", "fmt_human", "fmt_bytes", "rel_time", "plural", "hue_for", "initials", "local_file_url", "kind_label",

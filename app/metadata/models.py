@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, TypedDict
 
-from library.models import LibraryShow
+from library import LibraryShow
 
 class CachedMetadata(TypedDict, total=False):
     """Fields checked when reading local data, including incomplete legacy records."""
