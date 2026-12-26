@@ -179,6 +179,17 @@ RowLayout {
         Layout.rightMargin: 6
         text: volumeSlider.pressed ? Math.round(volumeSlider.value) + '%' : (bar.panel.volumeText || '0%')
     }
+    UiButton {
+        objectName: 'video-speed'
+        visible: !bar.mini
+        text: Number((bar.panel.speed || 1).toFixed(3)) + '×'
+        font.pixelSize: 13
+        implicitWidth: 68
+        implicitHeight: 34
+        flatStyle: true
+        Accessible.name: T.t('Скорость воспроизведения') + ' ' + text
+        onClicked: bar.host.tool = 'speed'
+    }
     TransportButton {
         objectName: 'video-pip'
         visible: app.embeddedVideo

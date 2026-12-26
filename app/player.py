@@ -24,7 +24,7 @@ LEVEL_FILTER = (f"@{LEVEL_LABEL}:lavfi=[acompressor=threshold=0.063:ratio=4:atta
                 "alimiter=limit=0.89:attack=5:release=80:level=false:latency=1]")
 SUB_DEFAULTS = {"sub-font": "Segoe UI", "sub-font-size": 40, "sub-color": "#FFFFFF",
                 "sub-outline-size": 2, "sub-pos": 96, "sub-ass-override": "force"}
-FILE_ACTIONS = frozenset({"levels", "sub_style", "sub_delay", "seek", "seek_by", "audio", "subtitle", "night_plan", "visibility", "subtitles_toggle", "skip_accept", "skip_cancel", "next_episode"})
+FILE_ACTIONS = frozenset({"speed", "levels", "sub_style", "sub_delay", "seek", "seek_by", "audio", "subtitle", "night_plan", "visibility", "subtitles_toggle", "skip_accept", "skip_cancel", "next_episode"})
 # Общий канал вручную запущенного mpv: его открывает open_gui.lua при F9,
 # чтобы центр мог подключиться к уже идущему просмотру.
 EXTERNAL_IPC_PIPE = r"\\.\pipe\better-mpv-gui"
@@ -290,6 +290,7 @@ def default_state() -> dict[str, Any]:
         "position": 0.0,
         "duration": 0.0,
         "paused": False,
+        "speed": 1.0,
         "volume": 100.0,
         "mute": False,
         "aid": "no",
@@ -600,7 +601,7 @@ class PlayerManager:
     def _query_state(self, ipc: MpvIpc) -> dict[str, Any]:
         prop = ipc.get_properties((
             "sub-delay", "user-data/night-next", "path", "filename", "media-title", "idle-active", "time-pos", "duration",
-            "volume", "track-list", "user-data/better_mpv/sleep_remaining",
+            "speed", "volume", "track-list", "user-data/better_mpv/sleep_remaining",
             "playlist-pos", "playlist-count", "pid", "aid", "sid", "vid", "pause", "mute",
             "sub-visibility", "vf", "af", "user-data/better_mpv/sleep_active",
             "user-data/better_mpv/intro_skip_active", "user-data/better_mpv/intro_skip_kind",
@@ -656,6 +657,7 @@ class PlayerManager:
             "position": position,
             "duration": duration,
             "paused": bool(prop("pause")),
+            "speed": _number(prop("speed"), 1.0),
             "volume": volume,
             "mute": bool(prop("mute")),
             "aid": aid if aid is not None else "no",
@@ -874,6 +876,11 @@ class PlayerManager:
             ipc.command(["cycle", "pause"])
         elif action == "pause":
             ipc.command(["set_property", "pause", bool(params.get("paused"))])
+        elif action == "speed":
+            value = _number(params.get("value"))
+            if not 0.5 <= value <= 3:
+                raise PlayerError(tr("Введите скорость от 0,5 до 3"))
+            ipc.command(["set_property", "speed", value])
         elif action == "seek":
             position = max(0.0, _number(params.get("position"), 0.0))
             ipc.command(["seek", f"{position:.3f}", "absolute+exact"])

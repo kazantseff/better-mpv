@@ -32,9 +32,11 @@ ApplicationWindow {
     property rect savedRect
     property int savedFlags
     property bool miniMaximized
+    property string tool: ''
     readonly property bool inStage: cinema || mini
     function setMini(on) {
         if (mini === on || (on && !live)) return
+        tool = ''
         tracksOpen = false
         if (on) {
             if (cinema) setCinema(false)
@@ -67,7 +69,7 @@ ApplicationWindow {
     property bool restoreMaximized: false
     property bool controlsShown: true
     property bool tracksOpen: false
-    readonly property Item videoOverlay: tracksOpen && cinema ? trackPicker : null
+    readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
     readonly property bool live: app.page === 'player' && app.embeddedVideo
     readonly property Item videoTarget: !live || app.playerBusy || folders.visible || picks.visible ||
         !pages.item || pages.item.videoBlocked ? null : mini ? unobscured : cinema ? stage : (pages.item.videoSlot ?? null)
@@ -76,6 +78,7 @@ ApplicationWindow {
     function setCinema(on) {
         if (on && mini) setMini(false)
         if (cinema === on || (on && !live)) return
+        tool = ''
         if (on) {
             restoreMaximized = visibility === Window.Maximized
             cinema = true
@@ -94,6 +97,12 @@ ApplicationWindow {
     onKeepVideoModeChanged: if (!keepVideoMode) {
         setCinema(false)
         setMini(false)
+    }
+    onTracksOpenChanged: if (tracksOpen) tool = ''
+    onToolChanged: if (tool) tracksOpen = false
+    Connections {
+        target: app
+        function onPageChanged() { win.tool = '' }
     }
 
     readonly property bool compactSidebar: width < 1140
@@ -121,15 +130,16 @@ ApplicationWindow {
 
     Shortcut {
         sequence: 'Esc'
-        enabled: !win.inStage && app.search.length > 0 && !app.playerBusy && !folders.visible && !picks.visible
+        enabled: !win.inStage && !win.tool && app.search.length > 0 && !app.playerBusy && !folders.visible && !picks.visible
         onActivated: app.clearSearch()
     }
 
     Shortcut {
         sequence: 'Esc'
-        enabled: win.inStage
+        enabled: win.inStage || !!win.tool
         onActivated: {
-            if (win.mini) win.setMini(false)
+            if (win.tool) win.tool = ''
+            else if (win.mini) win.setMini(false)
             else if (win.tracksOpen) win.tracksOpen = false
             else win.setCinema(false)
         }
@@ -145,7 +155,7 @@ ApplicationWindow {
         onActivated: app.togglePause()
     }
     readonly property bool volumeKeys: app.page === 'player' && app.playerPanel.hasCurrent &&
-        !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen &&
+        !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen && !tool &&
         (inStage || !bar.searchFocused)
     Shortcut {
         sequence: 'Up'
@@ -244,7 +254,7 @@ ApplicationWindow {
             width: parent.width
             height: dock.implicitHeight + 12
             color: T.panel
-            visible: win.controlsShown || win.tracksOpen
+            visible: win.controlsShown || win.tracksOpen || !!win.tool
             MouseArea { anchors.fill: parent }
             ColumnLayout {
                 id: dock
@@ -252,6 +262,24 @@ ApplicationWindow {
                 width: parent.width - 36
             }
         }
+    }
+
+    MouseArea {
+        z: 710
+        anchors.fill: parent
+        visible: !!win.tool
+        onClicked: win.tool = ''
+    }
+    PlaybackTools {
+        id: tools
+        z: 720
+        visible: !!win.tool
+        anchors.right: parent.right
+        anchors.rightMargin: 24
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: win.cinema ? bottomBar.height + 8 : Math.max(20, (win.height - height) / 2)
+        mode: win.tool
+        onDismiss: win.tool = ''
     }
 
     BusyIndicator {

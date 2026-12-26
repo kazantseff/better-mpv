@@ -1644,6 +1644,14 @@ class WindowTests(unittest.TestCase):
             self.assertEqual((self.window.width(), self.window.height()), (width, height))
         # Qt offscreen cannot propagate the PiP minimum-size hints to an OS window.
         self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        self.click(self.find("objectName", "video-speed"))
+        field = self.find("objectName", "custom-speed")
+        self.assertEqual(field.property("text"), "1.25")
+        field.setProperty("text", "3.2")
+        self.assertFalse(self.find("objectName", "apply-speed").isEnabled())
+        field.setProperty("text", "1,325")
+        self.click(self.find("objectName", "apply-speed"))
+        self.assertEqual(self.commands[-1], ("speed", {"value": 1.325}))
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True

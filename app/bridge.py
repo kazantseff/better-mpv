@@ -2160,6 +2160,11 @@ class ControlBridge(PersonalBridge):
                                           "LEFT", "RIGHT", "m", "j", "v", "a", "s", "[", "]"}:
             self._command("keypress", {"key": key})
 
+    @Slot(float)
+    def setSpeed(self, speed):
+        if 0.5 <= speed <= 3:
+            self._command("speed", {"value": speed})
+
     @Slot()
     def togglePause(self) -> None:
         self._command("play_pause")
