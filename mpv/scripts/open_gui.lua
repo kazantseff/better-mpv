@@ -1,8 +1,8 @@
--- Open GUI: запуск нативного центра управления better-mpv по клавише F9.
+-- Use F9 to launch the BetterMPV control center.
 --
--- Открывает нативное окно PySide6 + Qt Quick (или поднимает уже открытое).
--- Python-интерпретатор с PySide6 и путь к main.py задаются в
--- script-opts/open_gui.conf (установщик прописывает pythonw из .venv проекта).
+-- Open the Qt Quick window or activate the existing one.
+-- The installer configures the project interpreter and
+-- main.py path in script-opts/open_gui.conf.
 
 local mp = require "mp"
 
@@ -49,9 +49,9 @@ if language_file then
 end
 
 local function ensure_ipc()
-    -- Центр управления подключается к уже запущенному вручную mpv по общему
-    -- IPC-каналу. Если mpv запущен без --input-ipc-server (в mpv.conf его нет),
-    -- включаем канал на лету; для экземпляров из центра (свой pipe) ничего не меняем.
+    -- Attach the control center to external mpv through a shared pipe.
+    -- Enable IPC on demand when no input server is configured.
+    -- Preserve existing private pipes for app-managed instances.
     local ok, current = pcall(mp.get_property, "options/input-ipc-server")
     if not ok or type(current) ~= "string" then
         current = ""
@@ -66,12 +66,12 @@ local function ensure_ipc()
 end
 
 local function notify_launch()
-    -- На паузе mpv не перерисовывает кадр, и OSD-сообщение может остаться на экране.
+    -- A paused frame can leave a stale message on screen.
     local ok_pause, paused = pcall(mp.get_property_native, "pause")
     if ok_pause and paused then
         return
     end
-    -- ВАЖНО: mp.osd_message() принимает длительность в СЕКУНДАХ (не в мс).
+    -- mp.osd_message takes a duration in seconds.
     mp.osd_message(tr("Центр управления: открываю…", "Opening BetterMPV…"), 1.5)
     mp.add_timeout(1.6, function()
         local ok, now_paused = pcall(mp.get_property_native, "pause")

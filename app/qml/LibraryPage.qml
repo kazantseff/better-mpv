@@ -147,7 +147,7 @@ Column {
         currentIndex: single ? 0 : -1
         cellWidth: single ? width : Math.max(1, Math.floor(width / columns))
         cellHeight: single && currentItem ? Math.max(1, currentItem.implicitHeight) : Math.ceil(cardWidth * 1.5) + 64 + gap
-        // Небольшой запас строк без незавершённых делегатов при быстрой смене страниц.
+        // Buffer a few complete rows during rapid page changes.
         cacheBuffer: 0
         displayMarginBeginning: Math.round(cellHeight * 0.6)
         displayMarginEnd: displayMarginBeginning

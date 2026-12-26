@@ -1,12 +1,12 @@
--- Watch Time: реально просмотренное время в mpv для календаря центра управления.
+-- Track actual playback time for the viewing calendar.
 --
--- Скрипт работает внутри mpv и пишет в ~~state/watch_time.jsonl события с
--- накопленными секундами просмотра по дням. Паузы, буферизация, перемотки и
--- простои не учитываются; время считается, даже если центр управления закрыт.
--- Считаются локальные файлы; URL-потоки пропускаются, поскольку их нельзя
--- сопоставить с эпизодами локальной библиотеки центра.
--- Центр импортирует события в viewing.sqlite3 и не дублирует их живым опросом,
--- пока активен этот скрипт (user-data/better_mpv/watch_time).
+-- Write cumulative daily counters to ~~state/watch_time.jsonl.
+-- Exclude pauses, buffering, seeks and idle time. Counting
+-- continues while the control center is closed.
+-- Track local files only. Remote URLs cannot be matched
+-- to episodes in the local library.
+-- The app imports events into viewing.sqlite3 and checks
+-- user-data/better_mpv/watch_time to avoid duplicate live samples.
 
 local mp = require "mp"
 local utils = require "mp.utils"
@@ -59,8 +59,8 @@ if parent_dir and parent_dir ~= "" and utils.mkdir then
     end
 end
 
--- Сообщаем центру, что время ведёт сам плеер: тогда живой опрос центра не
--- записывает дублирующие сессии (нужен для mpv без этого скрипта).
+-- Tell the app that mpv owns timekeeping so it can disable
+-- the fallback live sampler for this session.
 pcall(mp.set_property_native, "user-data/better_mpv/watch_time", true)
 
 local session = nil

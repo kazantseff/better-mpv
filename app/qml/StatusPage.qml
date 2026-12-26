@@ -71,7 +71,7 @@ ListView {
     bottomMargin: 42
     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 7 }
     model: entryCount
-    // Небольшой запас строк без незавершённых делегатов при быстрой смене страниц.
+    // Buffer a few complete rows during rapid page changes.
     cacheBuffer: 0
     displayMarginBeginning: 64
     displayMarginEnd: displayMarginBeginning
@@ -81,8 +81,8 @@ ListView {
 
     header: ColumnLayout {
         width: page.width
-        // ListView привязывает первую строку к экрану, когда шапка меняет высоту.
-        // Сохраняем верхнюю границу, если пользователь ещё не прокрутил список.
+        // ListView anchors the first row when header height changes.
+        // Keep the top edge fixed until the user scrolls.
         property real previousHeight: 0
         onHeightChanged: {
             if (!page.moving && (page.atYBeginning || page.contentY <= -previousHeight + 1))
@@ -90,7 +90,7 @@ ListView {
             previousHeight = height
         }
         spacing: 14
-        // ================= 4 компактные карточки =================
+        // Four compact cards
         RowLayout {
             Layout.fillWidth: true
             spacing: 14
@@ -133,7 +133,7 @@ ListView {
             }
         }
 
-        // ================= Действия и сводка API =================
+        // Actions and provider summary
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 2
@@ -168,7 +168,7 @@ ListView {
             }
         }
 
-        // ================= Строки проверки API =================
+        // Provider checks
         ColumnLayout {
             visible: page.providers.length > 0
             Layout.fillWidth: true
@@ -240,7 +240,7 @@ ListView {
             }
         }
 
-        // ================= Кэш Intro Skip =================
+        // Intro Skip cache
         Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
@@ -253,7 +253,7 @@ ListView {
             font.letterSpacing: -0.4
         }
 
-        // Шапка таблицы
+        // Table header
         Rectangle {
             visible: page.entryCount > 0
             Layout.fillWidth: true
@@ -353,7 +353,7 @@ ListView {
         width: page.width
         spacing: 14
         Item { visible: page.entryCount > 0; Layout.preferredHeight: 0 }
-        // Пустой кэш
+        // Empty cache
         Rectangle {
             visible: page.entryCount === 0
             Layout.fillWidth: true
@@ -374,7 +374,7 @@ ListView {
             }
         }
 
-        // Кнопки очистки кэшей
+        // Cache cleanup buttons
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
@@ -403,7 +403,7 @@ ListView {
             }
         }
 
-        // ================= Хранилище и метаданные =================
+        // Storage and metadata
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 4
@@ -439,7 +439,7 @@ ListView {
                 anchors.topMargin: 16
                 spacing: 9
 
-                // Папки библиотеки
+                // Library folders
                 Repeater {
                     model: page.roots.length
 
@@ -527,7 +527,7 @@ ListView {
 
                 Rectangle { Layout.fillWidth: true; height: 1; color: T.raised }
 
-                // Приложение
+                // Application
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -570,7 +570,7 @@ ListView {
             }
         }
 
-        // ================= Примечание =================
+        // Notes
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 2

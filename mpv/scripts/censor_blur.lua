@@ -1,9 +1,9 @@
--- Censor Blur: полноэкранный блюр для mpv на встроенном фильтре FFmpeg gblur.
+-- Apply FFmpeg gblur to the full frame.
 --
--- b — переключить блюр, h (удерживать) — временный блюр.
--- Клавиши и поведение настраиваются в script-opts/censor_blur.conf.
--- Для раскладок EN/RU (включая Shift/CapsLock) буквенные клавиши
--- автоматически получают алиасы: b <-> и/И, h <-> р/Р и т.д.
+-- Press B to toggle blur or hold H to blur temporarily.
+-- Configure shortcuts and behavior in script-opts/censor_blur.conf.
+-- Map physical keys across English and Russian keyboard layouts,
+-- including Shift and Caps Lock variants.
 
 local mp = require "mp"
 
@@ -35,15 +35,15 @@ end
 
 local FILTER_LABEL = "censor_blur"
 
--- Добавляйте сюда auto, когда появится автоматический режим:
+-- Add auto here when automatic mode becomes available.
 -- desired_blur = auto or toggle or hold.
 local state = {
     toggle = false,
     hold = false,
 }
 
--- Заглушка на время пересборки видеоцепочки: видео временно затемняется
--- через свойство brightness, пока mpv не будет готов показать размытый кадр.
+-- Darken the video while the filter chain is being rebuilt
+-- until mpv can present a blurred frame.
 local cover = {
     active = false,
     pending_restore = false,
@@ -59,9 +59,9 @@ local function trim(value)
     return (tostring(value or ""):match("^%s*(.-)%s*$")) or ""
 end
 
--- Безопасное чтение числового свойства: mp.get_property_number при
--- отсутствующем свойстве возвращает nil, сообщение об ошибке, и просто
--- оборачивать вызов в tonumber() нельзя (второй аргумент станет строкой).
+-- Read numeric properties into a local first. When a property is
+-- missing, mpv returns nil and an error string. Passing both values
+-- to tonumber would treat the message as the numeric base.
 local function get_number(name, default)
     local value = mp.get_property_number(name, default)
     if type(value) == "number" then
@@ -70,9 +70,9 @@ local function get_number(name, default)
     return default
 end
 
--- Соответствие физических клавиш US-раскладки символам русской ЙЦУКЕН
--- (нижний и верхний регистр). Нужно, потому что mpv на Windows получает
--- буквенные клавиши через ToUnicode и в русской раскладке видит "и", а не "b".
+-- Map physical US keys to lower- and uppercase Russian letters.
+-- On Windows mpv receives translated characters via ToUnicode,
+-- so the same physical key can produce a different letter.
 local RU_LAYOUT = {
     a = { "ф", "Ф" }, b = { "и", "И" }, c = { "с", "С" }, d = { "в", "В" },
     e = { "у", "У" }, f = { "а", "А" }, g = { "п", "П" }, h = { "р", "Р" },
@@ -85,7 +85,7 @@ local RU_LAYOUT = {
     ["'"] = { "э", "Э" }, [","] = { "б", "Б" }, ["."] = { "ю", "Ю" },
 }
 
--- Возвращает исходную клавишу и её варианты для EN/RU и Shift/CapsLock.
+-- Return the original key plus layout and case variants.
 local function build_key_variants(raw_key)
     local key = trim(raw_key)
     if key == "" then
@@ -137,10 +137,10 @@ local function find_ours(list)
     return nil
 end
 
--- sigma = высота кадра * sigma_ratio. При родном d3d11va-декодировании
--- кадры сначала скачиваются в память (hwdownload), иначе gblur не может
--- получить аппаратные кадры. При copy-back/софтном декодировании кадры уже
--- в памяти, поэтому префикс hwdownload не нужен.
+-- Scale sigma by frame height. With native d3d11va decoding,
+-- hwdownload makes hardware frames available to gblur.
+-- Copy-back and software decoders already place frames in
+-- system memory, so they can skip this step.
 local function compute_graph()
     local height = get_number("height", 0) or 0
     if height <= 0 then
@@ -180,8 +180,8 @@ local function compute_graph()
     local graph = string.format("gblur=sigma=%d", sigma)
     local hwdec = mp.get_property("hwdec-current") or ""
     if hwdec == "d3d11va" then
-        -- format=nv12 на выходе сохраняет исходный формат кадра (d3d11[nv12]),
-        -- поэтому при включении mpv не пересобирает видео-выход под yuv420p.
+        -- Use nv12 output to preserve the input format and avoid
+        -- rebuilding video output for yuv420p when enabling blur.
         graph = "hwdownload,format=nv12," .. graph .. ",format=nv12"
     end
     return graph
@@ -207,7 +207,7 @@ local function remove_ours(filter)
     return vf_command("remove", "@" .. (filter and filter.label or FILTER_LABEL))
 end
 
--- Возвращает ok, changed.
+-- Return success and whether the filter changed.
 local function reconcile()
     local list = get_vf_list()
     local ours = find_ours(list)
@@ -222,9 +222,9 @@ local function reconcile()
     local graph = compute_graph()
 
     if ours then
-        -- Уже включённый фильтр с нужными параметрами — норма.
-        -- Если mpv сам отключил фильтр из-за ошибки или пользователь сделал
-        -- это вручную, не зацикливаемся на пересоздании.
+        -- An existing matching filter already satisfies the request.
+        -- Avoid endless recreation if mpv disabled a broken filter
+        -- or the user switched it off manually.
         if vf_matches(ours, graph) then
             return true, false
         end
@@ -243,10 +243,10 @@ local function show_osd(text)
     end
 end
 
--- Мгновенная заглушка: затемняем видео через brightness (видео становится
--- чёрным, OSD и субтитры остаются видны), ждём кадр, затем добавляем gblur.
--- Когда mpv сообщает о завершении перезапуска воспроизведения, возвращаем
--- прежнюю яркость — под заглушкой уже размытый кадр.
+-- Immediately darken video while keeping subtitles and OSD visible.
+-- Wait one frame before adding gblur.
+-- Restore brightness after playback restarts, when the
+-- first blurred frame is ready.
 local function restore_cover()
     if not cover.active then
         return
@@ -302,7 +302,7 @@ local function start_cover()
         end
 
         if not changed then
-            -- Фильтр уже стоял; ждать события перезапуска не нужно.
+            -- An existing filter requires no restart event.
             mp.add_timeout(0.05, function()
                 if generation == cover.generation and cover.pending_restore then
                     restore_cover()
@@ -353,9 +353,9 @@ mp.register_event("shutdown", function()
     restore_cover()
 end)
 
--- Когда блюр выключен, внешние изменения vf не должны оставлять наш фильтр
--- в цепочке. Пока блюр включён, observer ничего не делает: это исключает
--- бесконечные попытки пересоздать фильтр, если mpv его отключил из-за ошибки.
+-- When blur is off, remove our filter after external chain edits.
+-- While active, ignore observer updates to avoid endless retries
+-- if mpv disables the filter after an error.
 mp.observe_property("vf", "native", function()
     if not desired_blur() then
         reconcile()
@@ -416,10 +416,10 @@ local function on_hold_event(event)
         cancel_fallback()
         set_hold(false)
     elseif kind == "press" then
-        -- mpv не смог отследить отпускание клавиши: блюрим временно.
+        -- Use temporary blur when mpv cannot detect key release.
         start_fallback()
     end
-    -- repeat игнорируем: удержание уже активно.
+    -- Ignore repeats while the key is held.
 end
 
 local function register_variants(base_name, variants, callback, flags)

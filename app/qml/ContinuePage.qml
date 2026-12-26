@@ -18,7 +18,7 @@ ColumnLayout {
 
     spacing: 0
 
-    // Ошибка загрузки библиотеки
+    // Library loading error
     EmptyState {
         visible: !app.loading && app.libraryError.length > 0 && !page.hasShows
         Layout.fillWidth: true
@@ -30,7 +30,7 @@ ColumnLayout {
         onActionTriggered: function (action) { if (action === 'retry') app.manualRefresh() }
     }
 
-    // Пустое состояние
+    // Empty state
     EmptyState {
         visible: !app.loading && app.libraryError.length === 0 && !page.hasShows
         Layout.fillWidth: true
@@ -49,14 +49,14 @@ ColumnLayout {
         }
     }
 
-    // Hero последнего сериала
+    // Most recent series
     HeroBanner {
         visible: page.hasShows
         Layout.fillWidth: true
         show: app.latestCard
     }
 
-    // Остальные начатые сериалы (карусель по три карточки)
+    // Other started shows in a three-card carousel
     ColumnLayout {
         visible: page.otherCount > 0
         Layout.fillWidth: true
@@ -105,7 +105,7 @@ ColumnLayout {
                 ResumeCard {
                     required property int index
                     show: page.cardAt(page.offset + 1 + index, page.revision)
-                    // Три карточки в ряд; на широких окнах ширина ограничена сверху.
+                    // Cap the width of each card on large displays.
                     width: Math.max(220, (page.width - 36) / 3)
                 }
             }

@@ -2,7 +2,7 @@ import QtQuick
 
 Canvas {
     antialiasing: true
-    // Во время перетаскивания края окна не рисуем тысячи линий на каждом шаге.
+    // Avoid redrawing thousands of lines during each resize step.
     id: sky
     onWidthChanged: redraw.restart()
     onHeightChanged: redraw.restart()
@@ -16,7 +16,7 @@ Canvas {
             return;
         const c = getContext('2d');
         c.reset();
-        // Стабильное расположение звёзд и рельефа при перерисовке.
+        // Keep stars and terrain stable across repaints.
         let seed = 427;
         function rand() {
             seed = (seed * 16807) % 2147483647;
@@ -114,7 +114,7 @@ Canvas {
             line([x, y, x + 3 + rand() * 41, y], '#ffd7bc', .5 + rand() * 1.8);
         }
         c.globalAlpha = 1;
-        // Дальний берег и лес на переднем плане.
+        // Distant shore and foreground forest.
         function pine(x, y, s, ink) {
             box(x - s * .015, y - s, s * .03, s, 0, ink);
             for (let i = 0; i < 9; i++) {

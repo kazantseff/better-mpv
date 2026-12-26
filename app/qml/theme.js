@@ -1,6 +1,6 @@
 .pragma library
 
-// Illustration Studio: бумажная и ночная палитры для приложения и превью.
+// Shared light and dark palettes for the application and previews.
 var light = {
     bg: '#f9f6ef', side: '#f9f6ef', panel: '#fffcf6', panelAlt: '#f0ede5',
     raised: '#e4dfd5', raisedHover: '#d1ccc1', line: '#c9c4bb',
