@@ -205,25 +205,18 @@ class MetadataCache:
         # The projection sees only validated fields. Keep other provider fields intact.
         return cast(CachedMetadata, data)
 
-    def poster_file(self, show: Mapping[str, Any]) -> Path | None:
-        entry = self.cached(show)
-        if not entry:
-            return None
-        filename = os.path.basename(str(entry.get("poster_file") or ""))
-        if not filename:
+    def image_file(self, value: Any) -> Path | None:
+        filename = os.path.basename(str(value or ""))
+        if not filename or "\x00" in filename:
             return None
         path = self.image_dir / filename
         return path if path.is_file() else None
 
+    def poster_file(self, show: Mapping[str, Any]) -> Path | None:
+        return self.image_file((self.cached(show) or {}).get("poster_file"))
+
     def backdrop_file(self, show: Mapping[str, Any]) -> Path | None:
-        entry = self.cached(show)
-        if not entry:
-            return None
-        filename = os.path.basename(str(entry.get("backdrop_file") or ""))
-        if not filename:
-            return None
-        path = self.image_dir / filename
-        return path if path.is_file() else None
+        return self.image_file((self.cached(show) or {}).get("backdrop_file"))
 
     def on_invalidate(self, callback: Callable[[bool], None]) -> None:
         """Register a queue owner. Notifications run while holding the cache lock."""
@@ -334,80 +327,38 @@ class EpisodeCache:
                 return tmdb_id
         return 0
 
-    def episode_rating(self, show: Mapping[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
-        """Return a cached rating and vote count when available."""
-        if not isinstance(show, dict):
-            return None
+    def _episode(self, show: Mapping[str, Any], season: Any, episode: Any) -> dict[str, Any]:
+        """Snapshot one episode under the cache lock, falling back only for absent seasons."""
+        if not isinstance(show, dict) or isinstance(season, bool) or isinstance(episode, bool):
+            return {}
         key = self.cache.cache_key(show)
-        if not key:
-            return None
-        if isinstance(season, bool) or isinstance(episode, bool):
-            return None
-        season_number = parse_int(season, -1)
-        episode_number = parse_int(episode, 0)
-        if season_number < 0 or episode_number <= 0:
-            return None
+        season_number, episode_number = parse_int(season, -1), parse_int(episode, 0)
+        if not key or season_number < 0 or episode_number <= 0:
+            return {}
         with self.cache.lock:
             item = self.rating_season_locked(key, season_number) or self.rating_season_locked(
                 self.cache.other_language_key(key), season_number
             )
-            episodes = item.get("episodes") if isinstance(item, dict) else None
+            episodes = item.get("episodes") if item else None
             raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
-            if not isinstance(raw, dict):
-                return None
-            rating = parse_float(raw.get("rating"), -1.0)
-            votes = max(0, parse_int(raw.get("votes"), 0))
-            source = str(raw.get("source") or "TMDB")
-        if not (0 < rating <= 10):
+            return raw.copy() if isinstance(raw, dict) else {}
+
+    def episode_rating(self, show: Mapping[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
+        raw = self._episode(show, season, episode)
+        rating = parse_float(raw.get("rating"), -1.0)
+        if not 0 < rating <= 10:
             return None
-        return {"rating": round(rating, 1), "votes": votes, "source": source}
+        return {
+            "rating": round(rating, 1),
+            "votes": max(0, parse_int(raw.get("votes"), 0)),
+            "source": str(raw.get("source") or "TMDB"),
+        }
 
     def episode_title(self, show: Mapping[str, Any], season: Any, episode: Any) -> str:
-        """Return the cached episode title without network access."""
-        if not isinstance(show, dict):
-            return ""
-        key = self.cache.cache_key(show)
-        if not key:
-            return ""
-        if isinstance(season, bool) or isinstance(episode, bool):
-            return ""
-        season_number = parse_int(season, -1)
-        episode_number = parse_int(episode, 0)
-        if season_number < 0 or episode_number <= 0:
-            return ""
-        with self.cache.lock:
-            item = self.rating_season_locked(key, season_number) or self.rating_season_locked(
-                self.cache.other_language_key(key), season_number
-            )
-            episodes = item.get("episodes") if isinstance(item, dict) else None
-            raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
-            title = raw.get("title") if isinstance(raw, dict) else ""
-        return _clean_title(title)
+        return _clean_title(self._episode(show, season, episode).get("title"))
 
     def still_file(self, show: Mapping[str, Any], season: Any, episode: Any) -> Path | None:
-        """Return the local episode still if already downloaded."""
-        if not isinstance(show, dict):
-            return None
-        key = self.cache.cache_key(show)
-        if not key:
-            return None
-        if isinstance(season, bool) or isinstance(episode, bool):
-            return None
-        season_number = parse_int(season, -1)
-        episode_number = parse_int(episode, 0)
-        if season_number < 0 or episode_number <= 0:
-            return None
-        with self.cache.lock:
-            item = self.rating_season_locked(key, season_number) or self.rating_season_locked(
-                self.cache.other_language_key(key), season_number
-            )
-            episodes = item.get("episodes") if isinstance(item, dict) else None
-            raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
-            filename = os.path.basename(str(raw.get("still") or "")) if isinstance(raw, dict) else ""
-        if not filename or "\x00" in filename:
-            return None
-        path = self.cache.image_dir / filename
-        return path if path.is_file() else None
+        return self.cache.image_file(self._episode(show, season, episode).get("still"))
 
     def show_title_for_ratings(self, key: str, show: Mapping[str, Any] | None = None) -> str:
         with self.cache.lock:

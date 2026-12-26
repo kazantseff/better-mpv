@@ -133,6 +133,22 @@ class Journal:
         self.sampler = SessionSampler(self.settings, self.repository.save_session)
         self.reports = SessionReports(self.repository.db)
 
+        # Bind the public operations once. Mutable state stays on its owner.
+        self.annual_report = self.reports.annual_report
+        self.history = self.reports.history
+        self.recorded_years = self.reports.recorded_years
+        self.stats = self.reports.stats
+        self.db = self.repository.db
+        self.library_extras = self.repository.library_extras
+        self.mark = self.repository.mark
+        self.play_counts = self.repository.play_counts
+        self.rate = self.repository.rate
+        self.save = self.repository.save
+        self.save_entry = self.repository.save_entry
+        self.finish_session = self.sampler.finish
+        self.flush = self.sampler.flush
+        self.sample = self.sampler.sample
+
     @property
     def options(self):
         return self.repository.options
@@ -140,18 +156,6 @@ class Journal:
     @property
     def current(self):
         return self.sampler.current
-
-    def db(self):
-        return self.repository.db()
-
-    def sample(self, raw, episode_match, title, now=None):
-        return self.sampler.sample(raw, episode_match, title, now)
-
-    def flush(self):
-        return self.sampler.flush()
-
-    def finish_session(self):
-        return self.sampler.finish()
 
     def remove_history(self, key, series, all_days):
         removed = self.repository.remove_history(key, series, all_days)
@@ -185,33 +189,3 @@ class Journal:
             self.settings,
             self.options.get("record_since", 0),
         )
-
-    def history(self, views, limit, episode_display=None, revision=None):
-        return self.reports.history(views, limit, episode_display, revision)
-
-    def recorded_years(self):
-        return self.reports.recorded_years()
-
-    def annual_report(self, views, year):
-        return self.reports.annual_report(views, year)
-
-    def stats(self, views, today=None):
-        return self.reports.stats(views, today)
-
-    def save(self, name, value):
-        return self.repository.save(name, value)
-
-    def play_counts(self):
-        return self.repository.play_counts()
-
-    def library_extras(self):
-        return self.repository.library_extras()
-
-    def rate(self, key, score):
-        return self.repository.rate(key, score)
-
-    def save_entry(self, key, kind, title, watch_count, score, tmdb_ref=""):
-        return self.repository.save_entry(key, kind, title, watch_count, score, tmdb_ref)
-
-    def mark(self, episodes, is_watched):
-        return self.repository.mark(episodes, is_watched)

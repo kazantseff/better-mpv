@@ -38,6 +38,32 @@ class MetadataCompositionTests(unittest.TestCase):
             self.assertEqual(EpisodeCache(cache).episode_title(show, 1, 1), "First")
 
 
+    def test_episode_reads_share_language_fallback_and_reject_boolean_numbers(self):
+        from pathlib import Path
+        from tmdb import MetadataService
+
+        with tempfile.TemporaryDirectory() as root:
+            service = MetadataService({"control_dir": root})
+            show = {"id": "demo", "folder": "Demo"}
+            key = service.cache_key(show)
+            other = service.cache.other_language_key(key)
+            image = Path(service.image_dir) / "still.jpg"
+            image.parent.mkdir(parents=True, exist_ok=True)
+            image.touch()
+            record = {"title": "First", "rating": 8.25, "votes": 3, "still": "../still.jpg"}
+            seasons = {"1": {"episodes": {"1": record}}}
+            service.cache.data["episode_ratings"][other] = {"seasons": seasons}
+            self.assertEqual(service.episode_title(show, 1, 1), "First")
+            self.assertEqual(service.episode_rating(show, 1, 1)["votes"], 3)
+            self.assertEqual(service.still_file(show, 1, 1), image)
+            for season, episode in [(True, 1), (1, True), (1, 0), (-1, 1)]:
+                self.assertEqual(service.episode_title(show, season, episode), "")
+                self.assertIsNone(service.episode_rating(show, season, episode))
+                self.assertIsNone(service.still_file(show, season, episode))
+            service.cache.data["episode_ratings"][key] = {"seasons": {"1": {"episodes": {}}}}
+            self.assertEqual(service.episode_title(show, 1, 1), "")
+
+
 class DesktopCompositionTests(unittest.TestCase):
     def test_navigation_cancels_pending_deletion_on_leave(self):
         from desktop.navigation import Navigator
