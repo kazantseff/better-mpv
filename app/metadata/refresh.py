@@ -63,19 +63,20 @@ class Artwork:
         media_id = f"movie_{tmdb_id}" if movie else str(tmdb_id)
         if self.cache.language == "en":
             media_id = "en_" + media_id
-        poster_file = f"poster_{media_id}.jpg"
-        backdrop_file = f"backdrop_{media_id}.jpg"
-        poster_path = str(details.get("poster_path") or "")
-        backdrop_path = str(details.get("backdrop_path") or "")
-        poster_ok = (self.cache.image_dir / poster_file).is_file()
-        if not poster_ok and poster_path:
-            poster_ok = self.download_image(f"{IMAGE_BASE}/w500{poster_path}", poster_file, epoch)
-        backdrop_ok = (self.cache.image_dir / backdrop_file).is_file()
-        if not backdrop_ok and backdrop_path:
-            backdrop_ok = self.download_image(f"{IMAGE_BASE}/w1280{backdrop_path}", backdrop_file, epoch)
 
-        return ShowImages(poster_file if poster_ok else None, backdrop_file if backdrop_ok else None,
-                          bool((poster_path and not poster_ok) or (backdrop_path and not backdrop_ok)))
+        def image(kind: str, width: int) -> tuple[str | None, bool]:
+            name = f"{kind}_{media_id}.jpg"
+            path = str(details.get(f"{kind}_path") or "")
+            if (self.cache.image_dir / name).is_file():
+                return name, False
+            if not path:
+                return None, False
+            ok = self.download_image(f"{IMAGE_BASE}/w{width}{path}", name, epoch)
+            return (name if ok else None), not ok
+
+        poster, retry_poster = image("poster", 500)
+        backdrop, retry_backdrop = image("backdrop", 1280)
+        return ShowImages(poster, backdrop, retry_poster or retry_backdrop)
 
 class ShowRefresh:
     def __init__(self, cache: MetadataCache, token: Callable[[], str], fetch: Callable[..., ShowMetadata | None],
@@ -114,14 +115,9 @@ class ShowRefresh:
                     epoch, key) not in self._fetching and not self._recently_failed(key, now)
             }
             entries = self.cache.data["shows"].copy()
-        needed = {
-            key: show
-            for key, show in pending.items() if self.cache.entry_needs_refresh(key, entries.get(key), now)
-        }
+        needed = {key: show for key, show in pending.items() if self.cache.entry_needs_refresh(entries.get(key), now)}
         with self.cache.lock:
-            if epoch != self.cache.epoch:
-                return False
-            if not self.cache.downloads_enabled:
+            if epoch != self.cache.epoch or not self.cache.downloads_enabled:
                 return False
             self._queued.update(needed)
             if self._worker is not None:
@@ -158,7 +154,7 @@ class ShowRefresh:
             epoch = self.cache.epoch
             existing = self.cache.data["shows"].get(key)
             existing_copy = dict(existing) if isinstance(existing, dict) else None
-            if (not force and isinstance(existing, dict) and not self.cache.entry_needs_refresh(key, existing, now)):
+            if (not force and isinstance(existing, dict) and not self.cache.entry_needs_refresh(existing, now)):
                 return existing_copy
             if (epoch, key) in self._fetching:
                 return existing_copy
@@ -233,31 +229,18 @@ class ShowSource:
             return None
         movie = category == "movie"
         images = self.artwork.for_show(tmdb_id, movie, details, epoch)
-        if movie:
-            details = dict(details, name=details.get("title"), original_name=details.get("original_title"),
-                           first_air_date=details.get("release_date"))
-        first_air = str(details.get("first_air_date") or "")
+        name = "title" if movie else "name"
+        original = details.get("original_" + name)
+        first_air = str(details.get("release_date" if movie else "first_air_date") or "")
         year = parse_int(first_air[:4], 0) if len(first_air) >= 4 else 0
-        genres = []
-        for genre in details.get("genres") or []:
-            if isinstance(genre, dict) and genre.get("name"):
-                genres.append(str(genre["name"]))
-
-        result: ShowMetadata = {
-            "tmdb_id": tmdb_id,
-            "title": str(details.get("name") or details.get("original_name") or show.get("folder") or ""),
-            "original_title": str(details.get("original_name") or ""),
-            "overview": str(details.get("overview") or ""),
-            "year": year or None,
-            "genres": genres[:4],
-            "rating": round(parse_float(details.get("vote_average"), 0.0), 1) or None,
-            "seasons": parse_int(details.get("number_of_seasons"), 0) or None,
-            "episodes": parse_int(details.get("number_of_episodes"), 0) or None,
-            "status": str(details.get("status") or ""),
-            "image_retry": images.retry,
-            "poster_file": images.poster,
-            "backdrop_file": images.backdrop,
-            "updated": int(time.time()),
-            "source": source,
-        }
-        return result
+        genres = [str(g["name"]) for g in details.get("genres") or [] if isinstance(g, dict) and g.get("name")]
+        title = str(details.get(name) or original or show.get("folder") or "")
+        rating = round(parse_float(details.get("vote_average"), 0.0), 1)
+        seasons = parse_int(details.get("number_of_seasons"), 0)
+        episodes = parse_int(details.get("number_of_episodes"), 0)
+        return ShowMetadata(tmdb_id=tmdb_id, title=title, original_title=str(original or ""),
+                            overview=str(details.get("overview")
+                                         or ""), year=year or None, genres=genres[:4], rating=rating or None,
+                            seasons=seasons or None, episodes=episodes or None, status=str(details.get("status") or ""),
+                            image_retry=images.retry, poster_file=images.poster, backdrop_file=images.backdrop,
+                            updated=int(time.time()), source=source)

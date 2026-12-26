@@ -6,6 +6,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, cast
 
@@ -37,29 +38,28 @@ class MetadataCache:
 
     # Disk cache
 
-    def _load_meta(self) -> dict[str, Any]:
+    @staticmethod
+    def _read_document(path: Path | str) -> dict[str, Any]:
         try:
-            with open(self.meta_path, "r", encoding="utf-8-sig") as handle:
+            with open(path, encoding="utf-8-sig") as handle:
                 raw = json.load(handle)
             if isinstance(raw, dict) and isinstance(raw.get("shows"), dict):
-                ratings = raw.get("episode_ratings")
-                return {
-                    "version": 1,
-                    "shows": raw["shows"],
-                    "episode_ratings": ratings if isinstance(ratings, dict) else {},
-                }
+                return raw
         except (OSError, ValueError, RecursionError):
             pass
-        return {"version": 1, "shows": {}, "episode_ratings": {}}
+        return {"shows": {}}
+
+    def _load_meta(self) -> dict[str, Any]:
+        raw = self._read_document(self.meta_path)
+        ratings = raw.get("episode_ratings")
+        return {"version": 1, "shows": raw["shows"], "episode_ratings": ratings if isinstance(ratings, dict) else {}}
 
     def publish_locked(self, key: str) -> dict[str, Any]:
         """Advance the title revision and capture both collections under the write lock."""
         self.generation += 1
         self.revisions_by_key[key] = self.generation
         return {
-            "version": 1,
-            "shows": self.data["shows"].copy(),
-            "episode_ratings": self.data["episode_ratings"].copy(),
+            "version": 1, "shows": self.data["shows"].copy(), "episode_ratings": self.data["episode_ratings"].copy()
         }
 
     def save_meta(self, snapshot: dict[str, Any]) -> None:
@@ -96,13 +96,8 @@ class MetadataCache:
     def mapping_for(self, show: Mapping[str, Any]) -> dict[str, Any] | None:
         if not self.mappings_file:
             return None
-        try:
-            with open(self.mappings_file, "r", encoding="utf-8-sig") as handle:
-                raw = json.load(handle)
-        except (OSError, ValueError, RecursionError):
-            return None
-        shows = raw.get("shows") if isinstance(raw, dict) else None
-        if not isinstance(shows, dict):
+        shows = self._read_document(self.mappings_file)["shows"]
+        if not shows:
             return None
         wanted = {
             normalize_title(show.get("folder")),
@@ -119,22 +114,16 @@ class MetadataCache:
 
     # Freshness checks
 
-    def _image_exists(self, filename: Any) -> bool:
-        if not isinstance(filename, str) or not filename or "\x00" in filename:
-            return False
-        name = os.path.basename(filename)
-        return (self.image_dir / name).is_file()
-
-    def entry_needs_refresh(self, key: str, entry: Any, now: float) -> bool:
+    def entry_needs_refresh(self, entry: Any, now: float) -> bool:
         if not isinstance(entry, dict):
             return True
         updated = parse_float(entry.get("updated"), 0.0)
         if not 0 <= now - updated <= CACHE_TTL or entry.get("image_retry"):
             return True
-        if entry.get("poster_file") and not self._image_exists(entry.get("poster_file")):
-            return True
-        if entry.get("backdrop_file") and not self._image_exists(entry.get("backdrop_file")):
-            return True
+        for field in ("poster_file", "backdrop_file"):
+            name = entry.get(field)
+            if name and (not isinstance(name, str) or "\x00" in name or self.image_file(name) is None):
+                return True
         return False
 
     def needs_refresh(self, show: Mapping[str, Any], now: float | None = None) -> bool:
@@ -142,7 +131,7 @@ class MetadataCache:
         key = self.cache_key(show)
         with self.lock:
             entry = self.data["shows"].get(key)
-        return self.entry_needs_refresh(key, entry, now)
+        return self.entry_needs_refresh(entry, now)
 
     def revisions(self) -> tuple[int, dict[str, int]]:
         with self.lock:
@@ -230,27 +219,19 @@ class MetadataCache:
             with self.lock:
                 self._invalidate_requests()
                 self.data = {"version": 1, "shows": {}, "episode_ratings": {}}
-            try:
+            with suppress(FileNotFoundError):
                 shutil.rmtree(self.image_dir)
-            except FileNotFoundError:
-                pass
 
     def cache_info(self) -> dict[str, Any]:
         with self.lock:
             count = len(self.data["shows"])
-        files = 0
-        size = 0
-        try:
-            with os.scandir(self.image_dir) as paths:
-                for path in paths:
-                    try:
-                        if path.is_file():
-                            size += path.stat().st_size
-                            files += 1
-                    except OSError:
-                        continue
-        except OSError:
-            pass
+        files = size = 0
+        with suppress(OSError), os.scandir(self.image_dir) as paths:
+            for path in paths:
+                with suppress(OSError):
+                    if path.is_file():
+                        size += path.stat().st_size
+                        files += 1
         return {"metadata_entries": count, "image_files": files, "image_bytes": size}
 
 class EpisodeCache:

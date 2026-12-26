@@ -1,7 +1,6 @@
 """Coordinate title lookup, artwork downloads and background metadata refreshes."""
 
-from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from metadata import normalize_title, title_score
 from metadata.cache import EpisodeCache, MetadataCache
@@ -30,6 +29,10 @@ class MetadataService:
     """Wire provider clients and independent queues to one revisioned cache."""
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
         self.cache = MetadataCache(settings, timeout)
+        self.settings: Final = self.cache.settings
+        self.cache_dir: Final = self.cache.cache_dir
+        self.image_dir: Final = self.cache.image_dir
+        self.meta_path: Final = self.cache.meta_path
         self.artwork = Artwork(self.cache, lambda url, path: _download_file(url, path))
         self.episodes = EpisodeCache(self.cache)
         self.lookup = TitleLookup(self.cache, lambda: self._token(), self._request_json)
@@ -98,22 +101,6 @@ class MetadataService:
     @property
     def locale(self) -> str:
         return self.cache.locale
-
-    @property
-    def meta_path(self) -> Path:
-        return self.cache.meta_path
-
-    @property
-    def image_dir(self) -> Path:
-        return self.cache.image_dir
-
-    @property
-    def cache_dir(self) -> Path:
-        return self.cache.cache_dir
-
-    @property
-    def settings(self) -> dict[str, Any]:
-        return self.cache.settings
 
     @property
     def _downloads(self) -> bool:
