@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections import Counter
 from typing import Any
 
 from config import APP_NAME, APP_VERSION, INTRO_DEFAULTS, parse_int
@@ -35,7 +36,7 @@ PROVIDERS = [("tmdb", "TMDB", "Постеры, описания, рейтинг�
              ("aniskip", "AniSkip", "Таймкоды опенингов и титров аниме")]
 
 def build_providers(checks: dict[str, Any] | None) -> tuple[list[dict[str, Any]], str]:
-    providers = (checks or {}).get("providers") if isinstance(checks, dict) else None
+    providers = checks.get("providers") if isinstance(checks, dict) else None
     result: list[dict[str, Any]] = []
     for key, name, purpose in PROVIDERS:
         purpose = tr(purpose)
@@ -49,19 +50,10 @@ def build_providers(checks: dict[str, Any] | None) -> tuple[list[dict[str, Any]]
         latency = int(item.get("latency_ms") or 0)
         badge = ("ok" if ok else "warn" if warn else "bad") if checked else ""
         label = str(item.get("label") or ("Доступен" if ok else "Ошибка")) if checked else "Не проверено"
-        row = {
-            "key": key,
-            "name": name,
-            "purpose": purpose,
-            "checked": checked,
-            "ok": ok,
-            "warn": warn,
-            "dot": badge,
-            "badgeClass": badge,
-            "label": tr(label),
-            "detailText": f"{purpose} · {detail}" if detail else purpose,
-            "latencyText": tr("{} мс").format(latency) if latency > 0 else "",
-        }
+        row: dict[str, Any] = dict(key=key, name=name, purpose=purpose, checked=checked, ok=ok, warn=warn, dot=badge,
+                                   badgeClass=badge, label=tr(label),
+                                   detailText=f"{purpose} · {detail}" if detail else purpose,
+                                   latencyText=tr("{} мс").format(latency) if latency > 0 else "")
         if not checked:
             row["badge"] = ""
         result.append(row)
@@ -82,19 +74,15 @@ def build_intro_entries(cache: dict[str, Any]) -> list[dict[str, Any]]:
             intervals.append({"kind": kind, "label": label, "text": text})
         status_label = (tr("Найдено") if found else
                         (tr("Нет данных") if item.get("status") == "not_found" else tr("Пусто")))
-        entries.append({
-            "key": item["key"],
-            "source": item["source"],
-            "sourceIsAniSkip": item["source"] == "AniSkip",
-            "label": item["label"],
-            "found": found,
-            "statusLabel": status_label,
-            "updatedText": rel_time(item.get("updated")),
-            "intervals": intervals,
-            "intervalsText": " · ".join(i["text"] for i in intervals),
-            "intervalsCount": len(intervals),
-        })
+        summary = " · ".join(i["text"] for i in intervals)
+        entries.append(
+            dict(key=item["key"], source=item["source"], sourceIsAniSkip=item["source"] == "AniSkip",
+                 label=item["label"], found=found, statusLabel=status_label, updatedText=rel_time(item.get("updated")),
+                 intervals=intervals, intervalsText=summary, intervalsCount=len(intervals)))
     return entries
+
+def _entry_label(count: int) -> str:
+    return plural(count, tr("запись"), tr("записи"), tr("записей"))
 
 def build_status_view(*, settings: dict[str, Any], built: CatalogSnapshot, tmdb: Any, player_state: PlayerState,
                       checks: dict[str, Any] | None, started_at: float,
@@ -102,13 +90,9 @@ def build_status_view(*, settings: dict[str, Any], built: CatalogSnapshot, tmdb:
     built_shows = built.get("shows") or []
     roots = []
     for root in built.get("roots") or []:
-        roots.append({
-            "path": root.get("path") or "",
-            "exists": bool(root.get("exists")),
-            "kind": root.get("kind") or "series",
-            "showCount": int(root.get("show_count") or 0),
-            "episodeCount": int(root.get("episode_count") or 0),
-        })
+        roots.append(
+            dict(path=root.get("path") or "", exists=bool(root.get("exists")), kind=root.get("kind") or "series",
+                 showCount=int(root.get("show_count") or 0), episodeCount=int(root.get("episode_count") or 0)))
     progress = built.get("progress") or {}
     progress_parts = [tr("источник: {}").format(progress.get("source") or "—")]
     if progress.get("relocated_count"):
@@ -138,66 +122,51 @@ def build_status_view(*, settings: dict[str, Any], built: CatalogSnapshot, tmdb:
     player_label = (tr("не запущен") if not running else (tr("запущен · idle") if idle else tr("воспроизводит")))
     if running and not idle and player_state.get("paused"):
         player_label = tr("на паузе")
-    player_ok = running
 
     uptime = max(0.0, time.time() - started_at)
-    series_count = sum(1 for show in built_shows if show.get("kind") == "series")
-    movies = sum(1 for show in built_shows if show.get("kind") == "movie")
-    anime_count = sum(1 for show in built_shows if show.get("kind") == "anime")
+    counts = Counter(show.get("kind") for show in built_shows)
+    series_count, movies, anime_count = counts["series"], counts["movie"], counts["anime"]
     show_count = len(built_shows)
     episode_count = sum(show["available_count"] for show in built_shows if show.get("kind") != "movie")
 
+    if movies:
+        show_text = tr("Фильмов: {} · Серий: {}").format(movies, episode_count)
+    else:
+        shows = plural(show_count, tr("сериал"), tr("сериала"), tr("сериалов"))
+        episodes = plural(episode_count, tr("серия"), tr("серии"), tr("серий"))
+        show_text = f"{show_count} {shows} · {episode_count} {episodes}"
+    library = dict(roots=roots, showCount=show_count, showCountText=show_text, episodeCount=episode_count,
+                   seriesCount=series_count, movieCount=movies, animeCount=anime_count,
+                   countsText=tr("Сериалы: {} · Аниме: {}").format(series_count, anime_count),
+                   progressText=tr("Прогресс: ") + " · ".join(progress_parts),
+                   scannedText=tr("Скан: {}").format(rel_time(built.get("scanned_at"))))
+
+    files, size = meta_info["image_files"], meta_info["image_bytes"]
+    entries = meta_info["metadata_entries"]
+    file_label = plural(files, tr("файл"), tr("файла"), tr("файлов"))
+    has_token = bool(tmdb._token())
+    pending_text = f"{meta_pending}" + (tr(" · загружаю…") if tmdb.is_fetching() else "")
+    meta = dict(metadataEntries=entries, metadataText=tr("{} {} в кэше").format(entries, _entry_label(entries)),
+                imageFiles=files, imageBytes=size, imagesText=f"{files} {file_label} · {fmt_bytes(size)}",
+                tokenPresent=has_token, pending=meta_pending, pendingText=pending_text, cacheDir=str(tmdb.cache_dir))
+    exists = bool(intro_cache.get("exists"))
+    cache_size = intro_cache.get("size") or 0
+    cache_file = intro_cache.get("path") or ""
+    count = len(intro_entries)
+    intro = dict(enabled=enabled, enabledLabel=tr("включён") if enabled else tr("выключен"), modeLabel=mode_label,
+                 categoriesText=", ".join(categories) or "—", exists=exists, size=int(cache_size),
+                 sizeText=fmt_bytes(cache_size) if exists else tr("файла ещё нет"), cacheFile=cache_file,
+                 entries=intro_entries, entriesCount=count, entriesText=f"{count} {_entry_label(count)}",
+                 empty=not intro_entries)
+
     return {
-        "app": {
-            "name": APP_NAME,
-            "version": APP_VERSION,
-            "engine": engine_label,
-            "pid": os.getpid(),
-            "uptimeText": fmt_human(uptime),
-            "configDir": settings.get("config_dir") or "",
-            "stateDir": settings.get("state_dir") or "",
-        },
-        "library": {
-            "roots": roots,
-            "showCount": show_count,
-            "showCountText": tr("Фильмов: {} · Серий: {}").format(movies, episode_count) if movies else
-            f"{show_count} {plural(show_count, tr('сериал'), tr('сериала'), tr('сериалов'))} · {episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
-            "episodeCount": episode_count,
-            "seriesCount": series_count,
-            "movieCount": movies,
-            "animeCount": anime_count,
-            "countsText": tr("Сериалы: {} · Аниме: {}").format(series_count, anime_count),
-            "progressText": tr("Прогресс: ") + " · ".join(progress_parts),
-            "scannedText": tr("Скан: {}").format(rel_time(built.get("scanned_at"))),
-        },
-        "meta": {
-            "metadataEntries": meta_info["metadata_entries"],
-            "metadataText": tr("{} {} в кэше").format(
-                meta_info["metadata_entries"],
-                plural(meta_info["metadata_entries"], tr("запись"), tr("записи"), tr("записей"))),
-            "imageFiles": meta_info["image_files"],
-            "imageBytes": meta_info["image_bytes"],
-            "imagesText": f"{meta_info['image_files']} {plural(meta_info['image_files'], tr('файл'), tr('файла'), tr('файлов'))} · {fmt_bytes(meta_info['image_bytes'])}",
-            "tokenPresent": bool(tmdb._token()),
-            "pending": meta_pending,
-            "pendingText": f"{meta_pending}" + (tr(" · загружаю…") if tmdb.is_fetching() else ""),
-            "cacheDir": str(tmdb.cache_dir),
-        },
-        "intro_skip": {
-            "enabled": enabled,
-            "enabledLabel": tr("включён") if enabled else tr("выключен"),
-            "modeLabel": mode_label,
-            "categoriesText": ", ".join(categories) or "—",
-            "exists": bool(intro_cache.get("exists")),
-            "size": int(intro_cache.get("size") or 0),
-            "sizeText": fmt_bytes(intro_cache.get("size") or 0) if intro_cache.get("exists") else tr("файла ещё нет"),
-            "cacheFile": intro_cache.get("path") or "",
-            "entries": intro_entries,
-            "entriesCount": len(intro_entries),
-            "entriesText": f"{len(intro_entries)} {plural(len(intro_entries), tr('запись'), tr('записи'), tr('записей'))}",
-            "empty": not intro_entries,
-        },
-        "player": {"running": running, "idle": idle, "ok": player_ok, "label": player_label},
+        "app": dict(name=APP_NAME, version=APP_VERSION, engine=engine_label, pid=os.getpid(),
+                    uptimeText=fmt_human(uptime), configDir=settings.get("config_dir") or "",
+                    stateDir=settings.get("state_dir") or ""),
+        "library": library,
+        "meta": meta,
+        "intro_skip": intro,
+        "player": {"running": running, "idle": idle, "ok": running, "label": player_label},
         "providers": providers,
         "checksCheckedText": checks_text,
         "providersAllOk": all(provider["ok"] for provider in providers),
@@ -210,13 +179,13 @@ def storage_report(shows, views):
     """Logical video bytes, excluding duplicate paths and non-media cache files."""
     groups = {"movie": tr("Фильмы"), "series": tr("Сериалы"), "anime": tr("Аниме")}
     totals = dict.fromkeys(groups, 0)
-    quality: dict[str, int] = {}
+    quality: Counter[str] = Counter()
     seen, rows = set(), []
     unavailable = 0
     for key, show in shows.items():
         if show.get("missing") or show.get("fileless"):
             continue
-        by_season: dict[int, int] = {}
+        by_season: Counter[int] = Counter()
         size = count = 0
         for episode in show["episodes"]:
             if episode.get("missing"):
@@ -231,11 +200,10 @@ def storage_report(shows, views):
                 continue
             amount = episode["bytes"]
             size += amount
-            season_number = episode["season"]
-            by_season[season_number] = by_season.get(season_number, 0) + amount
+            by_season[episode["season"]] += amount
             labels = quality_labels(episode["filename"]) or quality_labels(show["folder"])
             label = next(iter(labels)) if len(labels) == 1 else tr("Без метки")
-            quality[label] = quality.get(label, 0) + amount
+            quality[label] += amount
         if not count:
             continue
         totals[show["kind"]] += size
@@ -244,10 +212,11 @@ def storage_report(shows, views):
             f"{season['label']}   {fmt_bytes(by_season[season['season']])}" for season in show["seasons"]
             if season["season"] in by_season and show["kind"] != "movie"
         ]
+        title = view.get("displayTitle", show["folder"])
+        poster = view.get("posterUrl", "")
         rows.append(
-            dict(key=key, title=view.get("displayTitle", show["folder"]), size=size, kind=show["kind"],
-                 label=groups[show["kind"]], poster=view.get("posterUrl",
-                                                             ""), amount=fmt_bytes(size), count=count, seasons=seasons))
+            dict(key=key, title=title, size=size, kind=show["kind"], label=groups[show["kind"]], poster=poster,
+                 amount=fmt_bytes(size), count=count, seasons=seasons))
     rows.sort(key=lambda row: (-row["size"], row["title"].casefold()))
     total = sum(totals.values())
     for row in rows:
@@ -260,5 +229,4 @@ def storage_report(shows, views):
         ]
 
     return dict(total=fmt_bytes(total), files=len(seen), unavailable=unavailable, groups=segments(totals),
-                qualities=segments(dict(sorted(quality.items(),
-                                               key=lambda quality_total: -quality_total[1]))), rows=rows)
+                qualities=segments(dict(quality.most_common())), rows=rows)
