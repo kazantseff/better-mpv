@@ -45,6 +45,12 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Сначала новые": "Newest first",
+    "Рейтинг TMDB": "TMDB rating",
+    "Мой приоритет": "My priority",
+    "Низкий приоритет": "Low priority",
+    "Обычный приоритет": "Normal priority",
+    "Высокий приоритет": "High priority",
     "Уже в списке на потом": "Already in Backlog",
     "Добавить на потом": "Add to Backlog",
     "Выберите совпадение или введите название вручную. Год можно указать в скобках.": "Choose a match or enter a title manually. You can include a year in parentheses.",

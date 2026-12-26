@@ -138,6 +138,23 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "entry-save"))
         self.assertEqual(app.selectedOverview["tmdbRef"], "")
 
+    def test_backlog_priority_and_tmdb_sort(self):
+        from recommendations import Recommendations
+        api = self.app.recommendations
+        for i, rating in enumerate([8.2, 10.0, 0]):
+            api.addManual("series", "Example " + str(i), dict(ref=f"tv:{10+i}", rating=rating))
+        self.app.navigate("backlog")
+        QTest.qWait(60)
+        self.click(self.find("objectName", "sort-rating"))
+        self.assertEqual([c["title"] for c in api.backlog], ["Example 1", "Example 0", "Example 2"])
+        self.click(self.find("objectName", "priority-1"))
+        self.click(self.find("objectName", "priority-level-2"))
+        self.click(self.find("objectName", "sort-priority"))
+        restored = Recommendations(self.app)
+        self.assertEqual(restored.backlogSort, "priority")
+        self.assertEqual(restored.backlog[0]["title"], "Example 0")
+        self.assertEqual(restored.backlog[0]["priority"], 2)
+
     def test_manual_backlog_offline_and_tmdb(self):
         app = self.app
         api = app.recommendations

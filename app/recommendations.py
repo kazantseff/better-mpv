@@ -166,6 +166,7 @@ class Recommendations(QObject):
         self.profile = ProtectedFile(directory, "taste")
         self.saved = ProtectedFile(directory, "backlog")
         self._backlog = {}
+        self._sort = bridge.journal.options.get("backlogSort", "added")
         self.refresh_backlog()
         self.cancel = threading.Event()
         self.status = dict(busy="", error="", http=0, signed=False, email="", notes="", votes={},
@@ -186,7 +187,33 @@ class Recommendations(QObject):
 
     @Property("QVariantList", notify=backlogChanged)
     def backlog(self):
-        return list(self._backlog.values())
+        cards = list(self._backlog.values())
+        if self._sort == "rating":
+            def rating(card):
+                score = re.search(r"\d+(?:\.\d+)?", card.get("rating", ""))
+                return float(score[0]) if score else -1
+            cards.sort(key=rating, reverse=True)
+        elif self._sort == "priority":
+            cards.sort(key=lambda c: c.get("priority", 1), reverse=True)
+        return cards
+
+    @Property(str, notify=backlogChanged)
+    def backlogSort(self):
+        return self._sort
+
+    @Slot(str)
+    def sortBacklog(self, order):
+        if order in ("added", "rating", "priority") and self.bridge._save("backlogSort", order):
+            self._sort = order
+            self.backlogChanged.emit()
+
+    @Slot(str, int)
+    def setPriority(self, key, level):
+        if key in self._backlog and 0 <= level <= 2:
+            def change(saved):
+                if key in saved:
+                    saved[key]["priority"] = level
+            self._change_backlog(change)
 
     @Property("QStringList", notify=backlogChanged)
     def backlogKeys(self):

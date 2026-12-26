@@ -39,11 +39,57 @@ Rectangle {
         y: 16
         width: parent.width - x - 16
         spacing: 6
-        Copy {
-            text: card.modelData.title
-            color: T.ink
-            font.bold: true
-            font.pixelSize: 20
+        RowLayout {
+            Copy {
+                text: card.modelData.title
+                color: T.ink
+                font.bold: true
+                font.pixelSize: 20
+            }
+            UiButton {
+                id: priority
+                objectName: 'priority-' + card.index
+                visible: card.inBacklog
+                Layout.alignment: Qt.AlignTop
+                readonly property var labels: [T.t('Низкий приоритет'), T.t('Обычный приоритет'), T.t('Высокий приоритет')]
+                readonly property int level: card.modelData.priority ?? 1
+                implicitHeight: 34
+                glyph: 'flag'
+                ink: level === 2 ? T.accent : T.muted
+                text: labels[level]
+                flatStyle: true
+                onClicked: menu.open()
+                Popup {
+                    id: menu
+                    padding: 5
+                    width: 235
+                    x: priority.width - width
+                    y: priority.mapToItem(null, 0, 0).y + height + 48 > priority.Window.height ? -height : priority.height
+                    focus: true
+                    background: Rectangle { radius: T.radius; color: T.panel; border.color: T.line }
+                    contentItem: ColumnLayout {
+                        Repeater {
+                            model: menu.visible ? priority.labels : []
+                            UiButton {
+                                required property int index
+                                required property string modelData
+                                Layout.fillWidth: true
+                                objectName: 'priority-level-' + index
+                                text: modelData
+                                flatStyle: true
+                                checked: index === priority.level
+                                onClicked: {
+                                    const key = card.modelData.key
+                                    const level = index
+                                    const api = card.api
+                                    menu.close()
+                                    api.setPriority(key, level)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         Copy {
             text: (card.modelData.kind === 'movie' ? T.t('Фильм') :

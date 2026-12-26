@@ -131,3 +131,6 @@ the prompt. Sending a request also saves that prompt to the usual request histor
 Use **Add to Backlog** for a movie, TV show or anime. Pick a TMDB suggestion for
 a specific release and its rating, or enter a title offline with an optional year
 in parentheses. Saving an existing pick again keeps its original explanation.
+
+Use the flag on a Backlog card to set low, normal or high priority. **My priority**
+and **TMDB rating** sort highest first. Unrated titles come last when sorting by rating.

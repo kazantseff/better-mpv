@@ -12,6 +12,23 @@ Item {
     }
 
     LibraryEntry { id: manual; backlogMode: true }
+    Row {
+        visible: picks.count > 0
+        spacing: 6
+        Repeater {
+            model: [T.t('Сначала новые'), T.t('Рейтинг TMDB'), T.t('Мой приоритет')]
+            UiButton {
+                required property int index
+                required property string modelData
+                readonly property string order: ['added', 'rating', 'priority'][index]
+                objectName: 'sort-' + order
+                text: modelData
+                flatStyle: true
+                checked: app.recommendations.backlogSort === order
+                onClicked: app.recommendations.sortBacklog(order)
+            }
+        }
+    }
     UiButton {
         id: addTitle
         objectName: 'backlog-add'
