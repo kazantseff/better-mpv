@@ -20,30 +20,17 @@ RESUME_DEFAULTS = {
 }
 
 INTRO_DEFAULTS = {
-    "enabled": "yes",
-    "python_exe": "python",
-    "helper_path": "~~/intro_skip/intro_skip_helper.py",
-    "mappings_file": "~~/intro_skip/mappings.json",
-    "cache_file": "~~state/intro_skip_cache.json",
-    "token_file": "~~/intro_skip/.env",
-    "skip_categories": "opening,recap,ending",
-    "mode": "auto",
-    "countdown_ms": "2000",
-    "show_osd": "yes",
-    "osd_duration_ms": "1500",
+    "enabled": "yes", "python_exe": "python", "helper_path": "~~/intro_skip/intro_skip_helper.py",
+    "mappings_file": "~~/intro_skip/mappings.json", "cache_file": "~~state/intro_skip_cache.json",
+    "token_file": "~~/intro_skip/.env", "skip_categories": "opening,recap,ending", "mode": "auto",
+    "countdown_ms": "2000", "show_osd": "yes", "osd_duration_ms": "1500"
 }
 
 COMFORT_DEFAULTS = {
-    "night_mode_key": "F6",
-    "night_filter_label": "night_mode",
-    "night_filter": "lavfi=[dynaudnorm=f=500:g=15:p=0.9:m=20]",
-    "sleep_key": "F7",
-    "sleep_presets": "15,30,45,60,90",
-    "sleep_fade_seconds": "10",
-    "sleep_action": "pause",
-    "pause_on_minimize": "no",
-    "show_osd": "yes",
-    "osd_duration_ms": "2500",
+    "night_mode_key": "F6", "night_filter_label": "night_mode",
+    "night_filter": "lavfi=[dynaudnorm=f=500:g=15:p=0.9:m=20]", "sleep_key": "F7", "sleep_presets": "15,30,45,60,90",
+    "sleep_fade_seconds": "10", "sleep_action": "pause", "pause_on_minimize": "no", "show_osd": "yes",
+    "osd_duration_ms": "2500"
 }
 
 CENSOR_DEFAULTS = {
@@ -251,31 +238,26 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
     except ValueError:
         kinds = {}
 
-    return {
-        "config_dir": str(config_path),
-        "state_dir": str(state_path),
-        "control_dir": str(state_path / "control_center"),
-        "cache_dir": str(state_path / "control_center" / "cache"),
-        "resume": resume,
-        "intro": intro,
-        "comfort": COMFORT_DEFAULTS | read_script_conf(config_path, "comfort"),
-        "censor": CENSOR_DEFAULTS | read_script_conf(config_path, "censor_blur"),
-        "open_gui": open_gui | read_script_conf(config_path, "open_gui"),
-        "library_roots": roots,
-        "library_kinds": {
-            folder_path: kinds[folder_path]
-            for folder_path in roots
-            if isinstance(kinds, dict) and kinds.get(folder_path) in ("series", "anime", "movie")
-        },
-        "resume_state_file": option(state_file, "~~state/watch_progress.json"),
-        "resume_legacy_state_file": expand_mpv_path(legacy, config_path, state_path) if legacy else None,
-        "resume_history_file": option(resume["history_file"], "~~state/watch_history.jsonl"),
-        "watch_time": watch_time,
-        "watch_time_file": option(watch_time["ledger_file"], "~~state/watch_time.jsonl"),
-        "intro_cache_file": option(intro["cache_file"], INTRO_DEFAULTS["cache_file"]),
-        "intro_mappings_file": option(intro["mappings_file"], INTRO_DEFAULTS["mappings_file"]),
-        "intro_token_file": option(intro["token_file"], INTRO_DEFAULTS["token_file"]),
-        "intro_helper_file": option(intro["helper_path"], INTRO_DEFAULTS["helper_path"]),
-        "end_threshold_seconds": max(0.0, parse_float(resume.get("end_threshold_seconds"), 5.0)),
-        "max_entries": max(10, parse_int(resume.get("max_entries"), 300)),
+    def intro_path(key: str) -> str:
+        return option(intro[key], INTRO_DEFAULTS[key])
+
+    control = state_path / "control_center"
+    library_kinds = {
+        path: kinds[path]
+        for path in roots if isinstance(kinds, dict) and kinds.get(path) in ("series", "anime", "movie")
     }
+    threshold = max(0.0, parse_float(resume.get("end_threshold_seconds"), 5.0))
+    limit = max(10, parse_int(resume.get("max_entries"), 300))
+    return dict(config_dir=str(config_path), state_dir=str(state_path), control_dir=str(control),
+                cache_dir=str(control / "cache"), resume=resume, intro=intro,
+                comfort=COMFORT_DEFAULTS | read_script_conf(config_path, "comfort"),
+                censor=CENSOR_DEFAULTS | read_script_conf(config_path, "censor_blur"),
+                open_gui=open_gui | read_script_conf(config_path, "open_gui"), library_roots=roots,
+                library_kinds=library_kinds, resume_state_file=option(state_file, "~~state/watch_progress.json"),
+                resume_legacy_state_file=expand_mpv_path(legacy, config_path, state_path) if legacy else None,
+                resume_history_file=option(resume["history_file"],
+                                           "~~state/watch_history.jsonl"), watch_time=watch_time,
+                watch_time_file=option(watch_time["ledger_file"],
+                                       "~~state/watch_time.jsonl"), intro_cache_file=intro_path("cache_file"),
+                intro_mappings_file=intro_path("mappings_file"), intro_token_file=intro_path("token_file"),
+                intro_helper_file=intro_path("helper_path"), end_threshold_seconds=threshold, max_entries=limit)
