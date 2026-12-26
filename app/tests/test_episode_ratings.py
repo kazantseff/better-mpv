@@ -282,6 +282,15 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         self.assertTrue(any(u.endswith("/tv/55/external_ids") for u in calls))
         self.assertTrue(any(q.get("i") == ["tt55"] and q.get("Season") == ["1"] for q in omdb_queries(calls)))
 
+    def test_movies_never_queue_tv_season_requests(self):
+        movie = dict(kind="movie", folder="Sample", episodes=[dict(season=0, episode=0)])
+        self.meta.cache.data["shows"][self.meta.cache_key(movie)] = {"tmdb_id": 42}
+        with patch("tmdb.http_json") as fetch:
+            for show in (movie, dict(movie, kind="anime", tmdb_ref="movie:42")):
+                self.assertFalse(self.meta.request_episode_ratings(show, [0], priority=True))
+            self.assertFalse(self.meta.ratings._rating_pending)
+            fetch.assert_not_called()
+
     def test_missing_season_is_not_cached_as_rating(self):
         show = {"folder": "SIGNAL", "episodes": [{"season": 99, "episode": 1}]}
 

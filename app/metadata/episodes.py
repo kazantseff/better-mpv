@@ -305,7 +305,7 @@ class EpisodeQueue:
     def request_episode_ratings(self, show: Mapping[str, Any], seasons: Any, *, priority: bool = False,
                                 force: bool = False) -> bool:
         """Queue season ratings with TMDB as the fallback for IMDb data from OMDb."""
-        if not isinstance(show, dict) or show.get("tmdb_ref", "").startswith("movie:"):
+        if not isinstance(show, dict) or show.get("kind") == "movie" or show.get("tmdb_ref", "").startswith("movie:"):
             return False
         if not self.cache.downloads_enabled:
             return False
