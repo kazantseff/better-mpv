@@ -73,22 +73,16 @@ def _download_file(url: str, destination: Path, timeout: float = 12.0) -> bool:
     tmp = destination.with_suffix(destination.suffix + ".tmp")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                chunk = response.read(65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > 12 * 1024 * 1024:
+            limit = 12 * 1024 * 1024
+            data = bytearray()
+            while chunk := response.read(65536):
+                if len(data) + len(chunk) > limit:
                     return False
-                chunks.append(chunk)
-        data = b"".join(chunks)
+                data.extend(chunk)
         if not data:
             return False
         destination.parent.mkdir(parents=True, exist_ok=True)
-        with open(tmp, "wb") as handle:
-            handle.write(data)
+        tmp.write_bytes(data)
         os.replace(tmp, destination)
         return True
     except (OSError, ValueError):
@@ -103,53 +97,41 @@ class TokenSource(Protocol):
     def _token(self) -> str: ...
 
 
-def _probe_http(url: str, headers: dict[str, str] | None = None, accept_json: bool = True) -> dict[str, Any]:
+def _probe_result(label: str, status: str, detail: str, code: int | None = None, latency: int = 0):
+    return {
+        "ok": status == "ok",
+        "label": label,
+        "status": status,
+        "http_status": code,
+        "latency_ms": latency,
+        "detail": detail,
+    }
+
+
+def _probe_http(url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
     started = time.monotonic()
-    request_headers = {"User-Agent": UA, "Accept": "application/json" if accept_json else "*/*"}
-    if headers:
-        request_headers.update(headers)
-    request = urllib.request.Request(url, headers=request_headers)
+    request = urllib.request.Request(
+        url, headers={"User-Agent": UA, "Accept": "application/json", **(headers or {})}
+    )
     try:
         with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT) as response:
             response.read(4096)
             code = response.status
-        latency = int((time.monotonic() - started) * 1000)
         ok = 200 <= code < 300
-        return {
-            "ok": ok,
-            "label": "Доступен" if ok else "Ошибка API",
-            "status": "ok" if ok else f"http_{code}",
-            "http_status": code,
-            "latency_ms": latency,
-            "detail": f"HTTP {code}",
-        }
+        label, status = ("Доступен", "ok") if ok else ("Ошибка API", f"http_{code}")
     except urllib.error.HTTPError as exc:
-        latency = int((time.monotonic() - started) * 1000)
         code = int(exc.code)
-        if code in (401, 403):
-            label, status = "Ошибка авторизации", "unauthorized"
-        else:
-            label, status = "Ошибка API", f"http_{code}"
-        return {
-            "ok": False,
-            "label": label,
-            "status": status,
-            "http_status": code,
-            "latency_ms": latency,
-            "detail": f"HTTP {code}",
-        }
-    except (TimeoutError, OSError, urllib.error.URLError) as exc:
-        latency = int((time.monotonic() - started) * 1000)
+        exc.close()
+        label, status = (
+            ("Ошибка авторизации", "unauthorized") if code in (401, 403) else ("Ошибка API", f"http_{code}")
+        )
+    except OSError as exc:
         reason = getattr(exc, "reason", exc)
-        is_timeout = isinstance(reason, TimeoutError) or "timed out" in str(reason).lower()
-        return {
-            "ok": False,
-            "label": "Таймаут" if is_timeout else "Нет соединения",
-            "status": "timeout" if is_timeout else "network",
-            "http_status": None,
-            "latency_ms": latency,
-            "detail": "Сервер не ответил вовремя" if is_timeout else "Сетевая ошибка",
-        }
+        latency = int((time.monotonic() - started) * 1000)
+        if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
+            return _probe_result("Таймаут", "timeout", "Сервер не ответил вовремя", latency=latency)
+        return _probe_result("Нет соединения", "network", "Сетевая ошибка", latency=latency)
+    return _probe_result(label, status, f"HTTP {code}", code, int((time.monotonic() - started) * 1000))
 
 
 def probe_providers(service: TokenSource | None) -> dict[str, Any]:
@@ -158,14 +140,9 @@ def probe_providers(service: TokenSource | None) -> dict[str, Any]:
     def probe_tmdb() -> dict[str, Any]:
         token = service._token() if service is not None else read_token_file("")
         if not token:
-            return {
-                "ok": False,
-                "label": "Нет токена",
-                "status": "no_token",
-                "http_status": None,
-                "latency_ms": 0,
-                "detail": "Файл intro_skip/.env не содержит TMDB_BEARER_TOKEN",
-            }
+            return _probe_result(
+                "Нет токена", "no_token", "Файл intro_skip/.env не содержит TMDB_BEARER_TOKEN"
+            )
         params = urllib.parse.urlencode({"language": "ru-RU"})
         result = _probe_http(f"{TMDB_BASE}/configuration?{params}", {"Authorization": "Bearer " + token})
         if result["status"] == "http_404":
@@ -206,12 +183,5 @@ def probe_providers(service: TokenSource | None) -> dict[str, Any]:
             try:
                 providers[name] = future.result(timeout=PROBE_TIMEOUT + 3)
             except (OSError, ValueError, RuntimeError, ProviderError) as exc:
-                providers[name] = {
-                    "ok": False,
-                    "label": "Нет соединения",
-                    "status": "network",
-                    "http_status": None,
-                    "latency_ms": 0,
-                    "detail": type(exc).__name__,
-                }
+                providers[name] = _probe_result("Нет соединения", "network", type(exc).__name__)
     return {"checked_at": int(time.time()), "providers": providers}

@@ -65,43 +65,31 @@ def build_providers(checks: dict[str, Any] | None) -> tuple[list[dict[str, Any]]
     for key, name, purpose in PROVIDERS:
         purpose = tr(purpose)
         item = (providers or {}).get(key)
+        checked = isinstance(item, dict)
         if not isinstance(item, dict):
-            result.append(
-                {
-                    "key": key,
-                    "name": name,
-                    "purpose": purpose,
-                    "checked": False,
-                    "ok": False,
-                    "warn": False,
-                    "dot": "",
-                    "badge": "",
-                    "badgeClass": "",
-                    "label": tr("Не проверено"),
-                    "detailText": purpose,
-                    "latencyText": "",
-                }
-            )
-            continue
+            item = {}
         ok = bool(item.get("ok"))
         warn = item.get("status") == "no_token"
         detail = tr(str(item.get("detail") or ""))
         latency = int(item.get("latency_ms") or 0)
-        result.append(
-            {
-                "key": key,
-                "name": name,
-                "purpose": purpose,
-                "checked": True,
-                "ok": ok,
-                "warn": warn,
-                "dot": "ok" if ok else ("warn" if warn else "bad"),
-                "badgeClass": "ok" if ok else ("warn" if warn else "bad"),
-                "label": tr(str(item.get("label") or ("Доступен" if ok else "Ошибка"))),
-                "detailText": f"{purpose} · {detail}" if detail else purpose,
-                "latencyText": tr("{} мс").format(latency) if latency > 0 else "",
-            }
-        )
+        badge = ("ok" if ok else "warn" if warn else "bad") if checked else ""
+        label = str(item.get("label") or ("Доступен" if ok else "Ошибка")) if checked else "Не проверено"
+        row = {
+            "key": key,
+            "name": name,
+            "purpose": purpose,
+            "checked": checked,
+            "ok": ok,
+            "warn": warn,
+            "dot": badge,
+            "badgeClass": badge,
+            "label": tr(label),
+            "detailText": f"{purpose} · {detail}" if detail else purpose,
+            "latencyText": tr("{} мс").format(latency) if latency > 0 else "",
+        }
+        if not checked:
+            row["badge"] = ""
+        result.append(row)
     checked_text = tr("TMDB, TheIntroDB и AniSkip")
     if isinstance(checks, dict) and checks.get("checked_at"):
         checked_text = tr("Проверено {}").format(rel_time(checks.get("checked_at")))
@@ -115,13 +103,9 @@ def build_intro_entries(cache: dict[str, Any]) -> list[dict[str, Any]]:
         intervals = []
         for interval in item.get("intervals") or []:
             kind = interval.get("kind") or ""
-            intervals.append(
-                {
-                    "kind": kind,
-                    "label": interval.get("label") or kind_label(kind),
-                    "text": f"{interval.get('label') or kind_label(kind)} {fmt_time(interval.get('start'))}–{fmt_time(interval.get('end'))}",
-                }
-            )
+            label = interval.get("label") or kind_label(kind)
+            text = f"{label} {fmt_time(interval.get('start'))}–{fmt_time(interval.get('end'))}"
+            intervals.append({"kind": kind, "label": label, "text": text})
         status_label = (
             tr("Найдено")
             if found

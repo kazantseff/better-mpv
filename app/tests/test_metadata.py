@@ -16,6 +16,47 @@ class MetadataTests(unittest.TestCase):
         self.meta._token = Mock(return_value="")
         self.show = {"folder": "Example"}
 
+    def test_provider_status_omits_raw_exceptions_and_distinguishes_unchecked(self):
+        from io import BytesIO
+        from urllib.error import HTTPError, URLError
+        from metadata.providers import _probe_http
+        from viewmodel import build_providers
+
+        url = "https://example.invalid"
+        body = BytesIO(b"private")
+        cases = [
+            (HTTPError(url, 401, "private", {}, body), "unauthorized"),
+            (URLError(TimeoutError("private")), "timeout"),
+            (OSError("private"), "network"),
+        ]
+        for error, status in cases:
+            with patch("metadata.providers.urllib.request.urlopen", side_effect=error):
+                report = _probe_http(url)
+            self.assertNotIn("private", str(report))
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["status"], status)
+        self.assertTrue(body.closed)
+        rows, _ = build_providers({"providers": {"tmdb": report, "aniskip": {"ok": True}}})
+        self.assertEqual([row["badgeClass"] for row in rows], ["bad", "", "ok"])
+        self.assertFalse(rows[1]["checked"])
+
+    def test_artwork_rejects_excess_chunks_without_overwriting_cached_file(self):
+        from pathlib import Path
+        from metadata.providers import _download_file
+
+        destination = Path(self.meta.cache_dir) / "cover.jpg"
+        destination.parent.mkdir(exist_ok=True)
+        destination.write_bytes(b"old")
+        with patch("metadata.providers.urllib.request.urlopen") as request:
+            read = request.return_value.__enter__.return_value.read
+            read.return_value = b"x" * 65536
+            self.assertFalse(_download_file("https://example.invalid", destination))
+            self.assertEqual(read.call_count, 193)
+            self.assertEqual(destination.read_bytes(), b"old")
+            read.side_effect = [b"a", b"b", b""]
+            self.assertTrue(_download_file("https://example.invalid", destination))
+            self.assertEqual(destination.read_bytes(), b"ab")
+
     def test_upcoming_episodes_include_today_and_deduplicate_the_next_air_date(self):
         from datetime import date
         self.meta._token.return_value = "synthetic"
