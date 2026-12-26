@@ -124,6 +124,8 @@ class PersonalBridge(QObject):
         values = {**self.features, key: enabled}
         try:
             if key in ("record", "progress"):
+                # Consume complete pending events under the previous policy.
+                self._ingest_watch_time()
                 self.journal.flush()
                 self.journal.current = self.journal.last = None
             self.journal.save("features", values)

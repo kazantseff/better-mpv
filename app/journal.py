@@ -124,6 +124,8 @@ class Journal:
                     title TEXT, label TEXT, started REAL, seconds REAL, day TEXT, finished INT,
                     source_id TEXT);
                 CREATE INDEX IF NOT EXISTS calendar ON sessions(day);
+                CREATE TABLE IF NOT EXISTS recording_offsets (
+                    source_id TEXT PRIMARY KEY, excluded_through REAL NOT NULL, credited REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS removed_sessions (source_id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS ledger_state (path TEXT PRIMARY KEY, offset INTEGER,
                     size INTEGER, mtime REAL, ino INTEGER, tail BLOB);
@@ -478,6 +480,36 @@ class Journal:
         except OSError:
             return False
 
+    @staticmethod
+    def _recordable_days(db, session_id, days, record):
+        """Lua reports cumulative counters, including when recording was off.
+
+        Store only a counter boundary per playback day. Replayed events up to
+        that boundary cannot restore skipped time or mark a session complete.
+        """
+        result = {}
+        for day, total in days.items():
+            source_id = f"lua:{session_id}|{day}"
+            if not record:
+                db.execute("""
+                    INSERT INTO recording_offsets VALUES (?, ?, coalesce(
+                        (SELECT seconds FROM sessions WHERE source_id=?), 0))
+                    ON CONFLICT(source_id) DO UPDATE SET
+                        excluded_through=excluded.excluded_through, credited=excluded.credited
+                    WHERE excluded.excluded_through > recording_offsets.excluded_through
+                """, (source_id, total, source_id))
+                continue
+            boundary = db.execute(
+                "SELECT excluded_through, credited FROM recording_offsets WHERE source_id=?",
+                (source_id,)).fetchone()
+            if boundary:
+                skipped, prior = boundary
+                if total <= skipped:
+                    continue
+                total = prior + total - skipped
+            result[day] = total
+        return result
+
     def _apply_ledger_events(self, db, events, resolve, record, progress):
         changed = False
         now = time.time()
@@ -520,7 +552,8 @@ class Journal:
             duration = max(0.0, _finite(event.get("duration"), 0.0))
             near_end = duration > 0 and position >= duration - min(5.0, duration * 0.05)
             finished = bool(event.get("finished")) or near_end
-            if record:
+            clean_days = self._recordable_days(db, session_id, clean_days, record)
+            if clean_days:
                 start_day = datetime.fromtimestamp(started).date().isoformat()
                 for day_text, seconds in clean_days.items():
                     source_id = f"lua:{session_id}|{day_text}"

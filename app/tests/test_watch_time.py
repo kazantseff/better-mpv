@@ -326,6 +326,32 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(self.session_seconds(), {today: 30.0})
         self.assertIsNone(self.progress_row(self.paths[1]))
 
+    def test_recording_boundaries_survive_replay_restart_and_multiple_toggles(self):
+        day = date.today().isoformat()
+        now = time.time()
+
+        def sample(seconds, finished=False):
+            return self.event("same", self.paths[0], {day: seconds}, started=now-120,
+                              at=now-120+seconds, finished=finished)
+
+        app = self.app
+        app.setFeature("record", False)
+        self.append_ledger([sample(60, True)])
+        app.setFeature("record", True)
+        app = self.open()
+        self.append_ledger([sample(60, True), sample(65)])
+        app._ingest_watch_time()
+        self.assertEqual(self.session_seconds(), {day: 5})
+        self.assertFalse(app.journal.play_counts())
+        app.setFeature("record", False)
+        self.append_ledger([sample(100)])
+        app._ingest_watch_time()
+        app.setFeature("record", True)
+        self.append_ledger([sample(65), sample(103, True)])
+        app._ingest_watch_time()
+        self.assertEqual(self.session_seconds(), {day: 8})
+        self.assertEqual(app.journal.play_counts()[normalize_key(self.paths[0])], 1)
+
     def test_bridge_skips_live_sampling_when_mpv_script_is_active(self):
         app = self.app
         today = date.today().isoformat()
