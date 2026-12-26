@@ -106,7 +106,7 @@ RowLayout {
     UiButton {
         visible: app.features.collections
         flatStyle: true
-        text: actions.width < 1020 ? '' : T.t('Коллекции')
+        text: actions.width < 880 ? '' : T.t('Коллекции')
         Accessible.name: T.t('Коллекции')
         ToolTip.visible: hovered && !text
         ToolTip.text: T.t('Коллекции')
