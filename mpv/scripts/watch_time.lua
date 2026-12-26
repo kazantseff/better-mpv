@@ -139,6 +139,7 @@ local function emit_event(finished)
         at = at,
         total = round_number(session.seconds, 3),
         days = days,
+        eof = finished == true or session.eof == true,
         finished = finished == true or session.eof == true or near_end(),
         position = round_number(session.position or 0, 3),
         duration = round_number(session.duration or 0, 3),

@@ -20,6 +20,7 @@ from typing import Any
 from PySide6.QtCore import QEvent, QAbstractListModel, QModelIndex, Qt, QUrl
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
+from library.progress import resume_position
 import links
 import storage_delete
 import viewmodel as vm
@@ -1931,16 +1932,7 @@ class ControlBridge(PersonalBridge):
         hit = self._episode_index.get(normalize_key(path))
         if not hit:
             return 0.0, None
-        ep = hit["episode"]
-        pr = ep.get("progress")
-        threshold = end_threshold(self.settings)
-        position = 0.0
-        if pr:
-            dur = float(pr.get("duration") or 0.0)
-            pos = float(pr.get("position") or 0.0)
-            if not pr.get("finished") and not (dur > 0 and pos >= dur - threshold):
-                position = max(0.0, pos)
-        return position, hit
+        return resume_position(hit["episode"], end_threshold(self.settings)), hit
 
     def _validate_play(self, path: str, show_id: str | None) -> tuple[str, float, str] | None:
         path = str(path or "")

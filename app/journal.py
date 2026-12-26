@@ -12,6 +12,7 @@ import time
 import uuid
 
 from media import normalize_key
+from library.progress import completed_watch, end_threshold
 
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
 
@@ -91,7 +92,8 @@ def match_track(tracks, kind, pref):
 
 
 class Journal:
-    def __init__(self, directory, ledger_path=None):
+    def __init__(self, directory, ledger_path=None, settings=None):
+        self.settings = settings if settings is not None else {}
         self.path = Path(directory) / "viewing.sqlite3"
         self.ledger_path = (Path(ledger_path) if ledger_path is not None
                             else self.path.parent.parent / "watch_time.jsonl")
@@ -393,7 +395,7 @@ class Journal:
             if 0 < delta <= 2 and 0 < pos - self.last[1] <= 4 * delta + .3:
                 session["seconds"] += delta
                 session.update(position=pos, duration=raw.get("duration", 0), updated=time.time())
-                session["finished"] = session["duration"] > 0 and pos >= session["duration"] - min(5, session["duration"] * .05)
+                session["finished"] = completed_watch(pos, session["duration"], end_threshold(self.settings))
         if session["seconds"] == 0:
             session["started"] = time.time()
         self.last = now, pos, raw.get("paused")
@@ -550,8 +552,9 @@ class Journal:
                 continue
             position = max(0.0, _finite(event.get("position"), 0.0))
             duration = max(0.0, _finite(event.get("duration"), 0.0))
-            near_end = duration > 0 and position >= duration - min(5.0, duration * 0.05)
-            finished = bool(event.get("finished")) or near_end
+            # New scripts distinguish EOF from their legacy five-second heuristic.
+            eof = event.get("eof", event.get("finished", False))
+            finished = bool(eof) or completed_watch(position, duration, end_threshold(self.settings))
             clean_days = self._recordable_days(db, session_id, clean_days, record)
             if clean_days:
                 start_day = datetime.fromtimestamp(started).date().isoformat()

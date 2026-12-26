@@ -18,8 +18,7 @@ from typing import Any
 from config import load_settings, parse_float, parse_int
 
 
-def end_threshold(settings: dict[str, Any]) -> float:
-    return max(0.0, parse_float(settings.get("end_threshold_seconds"), 5.0))
+from library.progress import PlaybackProgress, end_threshold, reached_end, resume_position as episode_resume_position
 
 VIDEO_EXTS = {
     "mkv", "mp4", "avi", "mov", "m4v", "wmv", "webm", "ts", "m2ts", "flv",
@@ -632,7 +631,7 @@ def _resolve_all_progress(
         pos = float(entry["position"])
         dur = float(entry["duration"])
         finished = entry["finished"] if entry["finished"] is not None else False
-        if not finished and dur > 0 and pos >= dur - threshold:
+        if not finished and reached_end(pos, dur, threshold):
             finished = True
         item = {
             "path": target["path"],
@@ -681,11 +680,11 @@ def _apply_progress_to_shows(
                 ep_copy["label"] = f"#{len(episodes) + 1}"
             path = normalize_key(ep["path"])
             ep_copy["play_count"] = play_counts.get(path, 0) if play_counts else 0
-            entry = resolved_map.get(path)
+            entry: PlaybackProgress | None = resolved_map.get(path)
             if entry:
                 pos = entry["position"]
                 dur = entry["duration"]
-                finished = bool(entry["finished"]) or (dur > 0 and pos >= dur - threshold)
+                finished = bool(entry["finished"]) or (reached_end(pos, dur, threshold))
                 percent = max(0.0, min(1.0, pos / dur)) if dur > 0 else 0.0
                 ep_copy["progress"] = {
                     "position": pos,
@@ -729,16 +728,6 @@ def _apply_progress_to_shows(
                                 if not e.get("missing") and not (e["progress"] or {}).get("finished")), None)
             updated = max(ep["progress"]["updated"] for ep in with_progress)
 
-            def target_for(episode: dict[str, Any] | None) -> float:
-                if not episode or not episode["progress"]:
-                    return 0.0
-                ep_progress = episode["progress"]
-                if ep_progress["finished"]:
-                    return 0.0
-                if ep_progress["duration"] > 0 and ep_progress["position"] >= ep_progress["duration"] - threshold:
-                    return 0.0
-                return max(0.0, ep_progress["position"])
-
             if active.get("missing") and playable and not active_progress["finished"]:
                 resume_path = next_ep["path"]
                 resume_position = 0.0
@@ -749,7 +738,7 @@ def _apply_progress_to_shows(
                 resume_kind = "continue" if resume_position > 0 else "start"
             elif next_ep is not None:
                 resume_path = next_ep["path"]
-                resume_position = target_for(next_ep)
+                resume_position = episode_resume_position(next_ep, threshold)
                 resume_kind = "next"
             else:
                 resume_path = active["path"]
@@ -804,17 +793,6 @@ def _apply_progress_to_shows(
 
     shows.sort(key=lambda s: (-s["updated"], s["folder"].lower(), s["id"]))
     return shows
-
-
-def _episode_resume_position(episode: dict[str, Any], threshold: float) -> float:
-    progress = episode.get("progress")
-    if not progress:
-        return 0.0
-    dur = float(progress.get("duration") or 0.0)
-    pos = float(progress.get("position") or 0.0)
-    if progress.get("finished") or (dur > 0 and pos >= dur - threshold):
-        return 0.0
-    return max(0.0, pos)
 
 
 # ---------------------------------------------------------------------------
@@ -1023,7 +1001,7 @@ class MediaLibrary:
         if not found:
             return 0.0
         threshold = end_threshold(self.settings)
-        return _episode_resume_position(found["episode"], threshold)
+        return episode_resume_position(found["episode"], threshold)
 
     def contains_path(self, path: str) -> bool:
         return self.find_episode_by_path(path) is not None

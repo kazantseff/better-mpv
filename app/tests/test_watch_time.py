@@ -226,6 +226,35 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(app.recommendations.state["titleNotes"][key], "Cinematography")
         self.assertEqual(app.recommendations.libraryReasons[key], "Character growth")
 
+    def test_ledger_and_samples_honor_resume_threshold(self):
+        app = self.app
+        path = self.paths[0]
+        now = time.time()
+        day = date.today().isoformat()
+        app.settings["end_threshold_seconds"] = 0
+        event = self.event("partial", path, {day: 98}, started=now-98, at=now,
+                           position=98, duration=100)
+        self.append_ledger([event, dict(event, id="lua", finished=True, eof=False)])
+        self.ingest()
+        app._reload_library()
+        self.assertEqual(app._resume_target(path)[0], 98)
+        self.assertFalse(app.journal.play_counts())
+        hit = app._episode_index[normalize_key(path)]
+        raw = dict(default_state(), path=path, connected=True, idle=False, duration=100)
+        for tick in range(3):
+            app.journal.sample(dict(raw, position=96+tick), hit, "Synthetic", now=tick)
+        app.journal.flush()
+        self.assertFalse(app.journal.play_counts())
+        app.settings["end_threshold_seconds"] = 20
+        self.append_ledger([dict(event, id="early", position=82, at=now+1)])
+        self.ingest()
+        app._reload_library()
+        self.assertEqual(app._resume_target(path)[0], 0)
+        self.assertFalse(app.journal.play_counts())
+        self.append_ledger([dict(event, id="end", eof=True, at=now+2)])
+        self.ingest()
+        self.assertEqual(app.journal.play_counts()[normalize_key(path)], 1)
+
     def test_final_event_while_episode_is_missing(self):
         path = Path(self.paths[0])
         hidden = path.with_suffix(".offline")

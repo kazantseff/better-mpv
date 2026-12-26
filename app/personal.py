@@ -23,7 +23,7 @@ class PersonalBridge(QObject):
     countdownChanged = Signal()
 
     def _init_personal(self):
-        self.journal = Journal(self.settings["control_dir"], self.settings.get("watch_time_file"))
+        self.journal = Journal(self.settings["control_dir"], self.settings.get("watch_time_file"), self.settings)
         self.library.journal = self.journal
         self.settings["language"] = i18n.read_preference(self.settings["control_dir"])
         i18n.set_language(self.languageId)
