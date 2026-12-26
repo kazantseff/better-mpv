@@ -26,7 +26,6 @@ from PySide6.QtCore import (
 )
 
 import links
-import storage_delete
 import viewmodel as vm
 from config import APP_VERSION, load_settings, save_library_folders
 from diagnostics import setup_logger
@@ -34,12 +33,12 @@ from headers import player_header, show_header
 from i18n import tr
 from library.index import CatalogIndex
 from library.rows import LibraryRows, card_at
+from library.storage import DeletionPlan, validate_missing
 from media import (
     MediaLibrary,
     clear_intro_skip_cache,
     library_kind,
     normalize_key,
-    scan_show,
 )
 from playback.controller import PlaybackController
 from player import PlayerError
@@ -331,26 +330,7 @@ class ControlBridge(PlaybackController):
         if not keys:
             return
         try:
-            # Only remove the exact cards shown in the confirmation. A file may
-            # have returned since the last scan, even with auto-scan disabled.
-            for key in keys:
-                title = self._built_by_id.get(key)
-                if not title or not title.get("missing"):
-                    raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
-                path = title["show_dir"]
-                # Series directories can still contain subtitles after deletion.
-                restored = (
-                    os.path.exists(path)
-                    if title["kind"] == "movie"
-                    else scan_show(
-                        path,
-                        sizes=False,
-                        dates=False,
-                        root_keys={normalize_key(r) for r in self.settings["library_roots"]},
-                    )
-                )
-                if restored:
-                    raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
+            validate_missing(keys, self._built_by_id, self.settings["library_roots"])
             self.journal.remove_titles(keys, erase)
         except (ValueError, sqlite3.Error) as exc:
             self.toast.emit(str(exc), "error")
@@ -375,24 +355,24 @@ class ControlBridge(PlaybackController):
         roots = tuple(Path(root) for root in self.settings["library_roots"])
         state = self.player_manager.state()
         active = state.get("path") if state.get("running") and not state.get("idle") else None
-        return roots, storage_delete.snapshot(show, roots, active)
+        return DeletionPlan.capture(show, roots, active)
 
     @Slot(str, result="QVariantMap")
     def prepareDeletion(self, key):
         self._deletion = None
         try:
-            roots, files = self._deletion_snapshot(key)
+            plan = self._deletion_snapshot(key)
         except (OSError, RuntimeError, ValueError) as exc:
             self.toast.emit(str(exc), "error")
             return {}
         token = secrets.token_hex(16)
-        self._deletion = token, key, roots, files
+        self._deletion = token, plan
         return dict(
             token=token,
             title=self._by_id[key]["displayTitle"],
             kind=self._by_id[key]["kind"],
-            files=[str(file.path) for file in files],
-            amount=vm.fmt_bytes(sum(file.size for file in files)),
+            files=[str(file.path) for file in plan.files],
+            amount=vm.fmt_bytes(sum(file.size for file in plan.files)),
         )
 
     @Slot()
@@ -404,24 +384,8 @@ class ControlBridge(PlaybackController):
         pending, self._deletion = self._deletion, None
         if not pending or pending[0] != token:
             return
-        _, key, roots, files = pending
-        deleted = 0
-        try:
-            # Recheck the entire selection before deleting even the first file.
-            if self._deletion_snapshot(key) != (roots, files):
-                raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
-            show = self._built_by_id[key]
-            self.journal.retain_title(show)
-            for file in files:
-                if storage_delete.inspect_video(file.path, roots) != file:
-                    raise ValueError(tr("Файл изменился. Проверьте список снова."))
-                file.path.unlink()
-                deleted += 1
-        except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
-            message = tr("Удалено файлов: {} из {}. {}").format(deleted, len(files), exc)
-            kind = "error"
-        else:
-            message, kind = tr("Удалено видеофайлов: {}").format(deleted), "success"
+        _, plan = pending
+        message, kind = plan.execute(self._deletion_snapshot, self._built_by_id, self.journal)
         if self._async_scans:
             self._request_scan("deletion")
         else:
