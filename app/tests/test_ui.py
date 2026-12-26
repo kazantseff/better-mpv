@@ -555,6 +555,23 @@ class WindowTests(unittest.TestCase):
                     if roots:
                         self.find("title", app.libraryCard(0)["displayTitle"])
 
+    def test_viewing_calendar_labels_align_with_alternate_rows(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        self.app.navigate("stats")
+        for language, labels in (("ru", ("Пн", "Ср", "Пт", "Вс")), ("en", ("Mon", "Wed", "Fri", "Sun"))):
+            self.app.setLanguage(language)
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(60)
+                chart = self.find("objectName", "viewing-calendar")
+                cells = [cell for cell in chart.childItems() if cell.property("modelData")]
+                self.assertEqual(len(cells), 26 * 7)
+                for label, cell in zip(labels, cells[:7:2]):
+                    text = self.find("text", label)
+                    self.assertAlmostEqual(text.mapToScene(text.boundingRect().center()).y(),
+                                           cell.mapToScene(cell.boundingRect().center()).y(), delta=0.5)
+
     def test_new_controls(self):
         app = self.app
         key = app.latestCard["id"]
