@@ -473,7 +473,7 @@ class Recommendations(QObject):
             self._reasons = reasons
             self.backlogChanged.emit()
 
-    def move_to_library(self, moves):
+    def move_to_library(self, moves, *, notify=True):
         """Archive the first explanation and remove each pick in one protected write."""
         def move(saved):
             reasons = saved.setdefault("@reasons", {})
@@ -484,7 +484,7 @@ class Recommendations(QObject):
                     reasons.setdefault(title_id, why)
             if not reasons:
                 saved.pop("@reasons")
-        return self._change_backlog(move)
+        return self._change_backlog(move, notify=notify)
 
     def _cards_for(self, request):
         if request == -1:
@@ -538,7 +538,7 @@ class Recommendations(QObject):
             self.sync_library()
         return error
 
-    def _change_backlog(self, change):
+    def _change_backlog(self, change, *, notify=True):
         lock = QLockFile(str(self.saved.path) + ".lock")
         try:
             if not lock.tryLock(100):
@@ -552,7 +552,8 @@ class Recommendations(QObject):
             saved = dict(sorted(saved.items(), key=lambda item: item[0] in previous))
             self.saved.save(saved)
         except Exception:
-            self.bridge.toast.emit(tr("Не удалось обновить список на потом"), "error")
+            if notify:
+                self.bridge.toast.emit(tr("Не удалось обновить список на потом"), "error")
             return tr("Не удалось обновить список на потом")
         finally:
             if lock.isLocked():

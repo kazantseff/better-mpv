@@ -143,6 +143,7 @@ ENGLISH = {
     "Сохранено": "Saved",
     "Убрать из списка": "Remove from backlog",
     "Не удалось открыть список на потом": "Could not open your backlog",
+    "Запись сохранена, но список на потом не обновлён": "Entry saved, but the backlog was not updated",
     "Не удалось обновить список на потом": "Could not update your backlog",
     "Выбрано в TMDB": "Selected on TMDB",
     "Поиск в TMDB…": "Searching TMDB…",

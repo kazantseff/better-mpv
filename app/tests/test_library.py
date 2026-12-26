@@ -385,6 +385,20 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(set(restored.libraryReasons.values()), {"Reason 0", "Reason 1", "Reason 2"})
         self.assertEqual(set(restored.libraryReasons), set(app._by_id))
 
+    def test_failed_backlog_transfer_can_retry_without_duplicates(self):
+        api = self.app.recommendations
+        self.assertEqual(api.addManual("movie", "Synthetic", {}), "")
+        args = ("", "movie", "Synthetic", 1, 8, "", api.backlog[0]["key"], "Reason")
+        with patch.object(api.saved, "save", side_effect=OSError):
+            self.assertTrue(self.app.saveEntry(*args))
+        self.assertEqual(len(api.backlog), 1)
+        self.assertNotIn("success", self.messages)
+        self.assertEqual(self.app.journal.library_extras(), ([], {}))
+        self.assertEqual(self.app.saveEntry(*args), "")
+        self.assertEqual(len(self.app._by_id), 1)
+        self.assertFalse(api.backlog)
+        self.assertEqual(list(api.libraryReasons.values()), ["Reason"])
+
     def test_backlog_waits_for_confident_playable_match(self):
         from recommendations import library_matches
         card = dict(key="a", title="Example", year=2010, kind="series", tmdbRef="tv:18", why="Good")

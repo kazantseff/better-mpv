@@ -1584,6 +1584,7 @@ class ControlBridge(PersonalBridge):
         if tmdb_ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref)
                          or (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))):
             return tr("Проверьте название и оценку")
+        creating = not key
         try:
             key = self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
         except ValueError as exc:
@@ -1591,7 +1592,19 @@ class ControlBridge(PersonalBridge):
         except sqlite3.Error:
             return tr("Не удалось сохранить запись")
         if pick_key:
-            self._recommendations.move_to_library([(pick_key, key, why[:800])])
+            error = self._recommendations.move_to_library([(pick_key, key, why[:800])], notify=False)
+            if error:
+                # The protected backlog and SQLite cannot share a transaction.
+                # Undo only a freshly created entry so Save can be retried safely.
+                if creating:
+                    try:
+                        self.journal.remove_entry(key)
+                    except sqlite3.Error:
+                        self.logger.error("Could not undo a partial backlog transfer")
+                    else:
+                        return error
+                self._reload_library()
+                return tr("Запись сохранена, но список на потом не обновлён")
         self._reload_library()
         self.toast.emit(tr("Запись сохранена"), "success")
         return ""
