@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import i18n
 from config import parse_bool
-from desktop.state import CatalogState, ViewState, WindowContext, WindowEvents
+from desktop import CatalogState, ViewState, WindowContext, WindowEvents
 from i18n import tr
 from journal import Journal
 
@@ -18,9 +18,8 @@ if TYPE_CHECKING:
     from library.presentation import CatalogPresenter
     from library.scans import ScanController
     from playback.controller import AutoplayController
-    from playback.controls import CommandDispatcher
+    from playback.controls import CommandDispatcher, PlaybackStyles
     from playback.presentation import PlayerPresenter
-    from playback.tracks import PlaybackStyles
 
 @dataclass(eq=False)
 class Preferences:

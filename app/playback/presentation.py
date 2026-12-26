@@ -6,12 +6,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import viewmodel as vm
-from desktop.state import PlaybackSession, ViewState, WindowContext
+from desktop import PlaybackSession, ViewState, WindowContext
 from desktop.status import StatusController
 from library.presentation import CatalogPresenter
 from media import normalize_key
+from playback import PlayerState
 from playback.controls import PlaybackControls
-from playback.state import PlayerState
 from player import PlayerError, PlayerManager
 from views import PlayerView
 from views.shows import EMPTY_EPISODE

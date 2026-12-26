@@ -4,7 +4,7 @@ from i18n import tr
 from library import Episode, LibraryShow
 from media import PlaybackLink, episode_label, file_basename, is_url, parse_episode_info
 from metadata import CachedMetadata, MetadataReader
-from playback.state import PlayerState
+from playback import PlayerState
 from views import CurrentFileView, NextEpisodeView, PlayerView, TrackView
 from views.formatting import fmt_time, hue_for, initials, kind_label, lang_label, local_file_url
 from views.shows import EMPTY_EPISODE, episode_fields, episode_title

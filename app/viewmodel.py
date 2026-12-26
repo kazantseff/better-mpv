@@ -8,7 +8,7 @@ from config import APP_NAME, APP_VERSION, INTRO_DEFAULTS, parse_int
 from i18n import tr
 from library import CatalogSnapshot
 from media import read_intro_skip_cache
-from playback.state import PlayerState
+from playback import PlayerState
 from views.formatting import (
     fmt_bytes,
     fmt_human,

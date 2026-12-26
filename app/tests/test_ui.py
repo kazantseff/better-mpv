@@ -1466,7 +1466,7 @@ class WindowTests(unittest.TestCase):
                              ("https", "thepiratebay.org", "/search.php"))
             return parse_qs(url.query)
 
-        with patch("links.open_url", return_value=True) as open_url:
+        with patch("desktop.navigation.open_url", return_value=True) as open_url:
             app = self.app
             app.navigate("library")
             app.setSearch("Сигнал & #7")

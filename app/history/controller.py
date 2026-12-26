@@ -4,14 +4,14 @@ import sqlite3
 import time
 from dataclasses import dataclass
 
-from desktop.state import CatalogState, ScanState, WindowContext
+from desktop import CatalogState, ScanState, WindowContext
 from i18n import tr
 from journal import Journal
 from library.presentation import CardPresenter
 from library.scans import ScanController
 from media import PlaybackLink
 from personal import Preferences
-from playback.state import PlayerState
+from playback import PlayerState
 
 @dataclass(eq=False)
 class HistoryController:

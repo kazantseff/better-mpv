@@ -9,9 +9,7 @@ from PySide6.QtCore import QObject
 
 import viewmodel as vm
 from config import load_settings
-from desktop.lifecycle import ApplicationLoop, PlaybackObserver
-from desktop.navigation import NavigationController
-from desktop.state import (
+from desktop import (
     CatalogState,
     Lifetime,
     NavigationState,
@@ -22,8 +20,9 @@ from desktop.state import (
     WindowContext,
     WindowEvents,
 )
+from desktop.lifecycle import ApplicationLoop, PlaybackObserver, setup_logger
+from desktop.navigation import NavigationController
 from desktop.status import CacheController, StatusController
-from diagnostics import setup_logger
 from history.controller import HistoryController
 from journal import Journal
 from library.presentation import CatalogPresenter, LibraryRows
@@ -33,9 +32,8 @@ from media import MediaLibrary
 from metadata.requests import ReleaseCalendar
 from personal import Preferences, SettingsController
 from playback.controller import AutoplayController, PlaybackController, PlayerConnection
-from playback.controls import CommandDispatcher, PlaybackControls
+from playback.controls import CommandDispatcher, PlaybackControls, PlaybackStyles, TrackPreferences
 from playback.presentation import MediaTitles, PlayerPresenter
-from playback.tracks import PlaybackStyles, TrackPreferences
 from player import PlayerError, PlayerManager, default_state
 from recommendations import Recommendations
 from tmdb import MetadataService

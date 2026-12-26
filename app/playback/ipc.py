@@ -1,11 +1,14 @@
-"""Thread-safe JSON requests and named pipe lifetime for mpv."""
+"""Thread-safe mpv JSON requests, saved addresses and named pipe lifetime."""
 
 import ctypes
 import json
 import os
 import threading
 import time
+from contextlib import suppress
+from dataclasses import dataclass
 from io import FileIO
+from pathlib import Path
 from typing import Any, TypedDict
 
 from i18n import tr
@@ -247,3 +250,28 @@ class MpvIpc:
                 file_obj.close()
             except OSError:
                 pass
+
+@dataclass(frozen=True, slots=True)
+class PlayerAddress:
+    path: Path
+
+    def read(self) -> dict[str, Any] | None:
+        try:
+            with open(self.path, "r", encoding="utf-8-sig") as handle:
+                data = json.load(handle)
+            return data if isinstance(data, dict) else None
+        except (OSError, ValueError, RecursionError):
+            return None
+
+    def write(self, pipe: str, pid: int | None) -> None:
+        with suppress(OSError):
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(dict(pipe=pipe, pid=pid, started=int(time.time()))), encoding="utf-8")
+            tmp.replace(self.path)
+
+    def remove(self, pipe: str | None = None) -> None:
+        with suppress(OSError):
+            data = self.read() if pipe is not None else None
+            if not data or data.get("pipe") == pipe:
+                self.path.unlink(missing_ok=True)

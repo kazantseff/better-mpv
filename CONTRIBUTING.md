@@ -60,8 +60,8 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Area | Files |
 |---|---|
 | Screens and design | `qml/`, `qml/theme.js` |
-| Startup, Qt interface and diagnostics | `main.py`, `bridge.py`, `diagnostics.py` |
-| Desktop composition, state and preferences | `desktop/application.py`, `desktop/state.py`, `desktop/navigation.py`, `personal.py` |
+| Startup, Qt interface and diagnostics | `main.py`, `bridge.py`, `desktop/lifecycle.py` |
+| Desktop composition, state and preferences | `desktop/application.py`, `desktop/__init__.py`, `desktop/navigation.py`, `personal.py` |
 | File discovery, resume matching, progress and retention | `library/scanner.py`, `library/progress.py`, `media.py`, `relink.py` |
 | Published playback links, grid rows and deletion | `media.py`, `library/presentation.py`, `library/storage.py` |
 | Metadata, episode ratings and provider requests | `tmdb.py`, `metadata/`, `network_io.py` |
@@ -81,7 +81,7 @@ The SQLite schema lives in `history/schema.sql`. Keep existing database upgrades
 
 The `library` and `views` packages expose their shared record types directly. Resume file parsing and watch rules live together in `library/progress.py`. File checks and deletion plans live beside their caller in `library/storage.py`.
 
-Movie and series scans share a one-level directory reader and the same show builder as retained titles. Both synchronous and queued scans share index installation and completion notifications in `library/scans.py`. The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and applies filters. `playback/presentation.py` publishes player snapshots, `playback/controls.py` serializes commands and `desktop/lifecycle.py` coordinates polling. Launch and reconnect start the same generation-checked monitor in `player.py`. Track restoration lives in `playback/tracks.py` and history sampling in `journal.py`. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
+Movie and series scans share a one-level directory reader and the same show builder as retained titles. Both synchronous and queued scans share index installation and completion notifications in `library/scans.py`. The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and applies filters. `playback/presentation.py` publishes player snapshots, `playback/controls.py` serializes commands and `desktop/lifecycle.py` coordinates polling. Launch and reconnect start the same generation-checked monitor in `player.py`. Track restoration lives with the controls. The `playback` package defines the player snapshot, `playback/ipc.py` owns the connection and saved address, and `journal.py` handles history sampling and reports. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
 
 ## Python and QML conventions
 

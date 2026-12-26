@@ -2,7 +2,7 @@
 
 from typing import NotRequired, TypedDict
 
-from playback.state import PlayerState
+from playback import PlayerState
 
 class EpisodeFields(TypedDict):
     stillUrl: str

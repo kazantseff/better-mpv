@@ -10,8 +10,8 @@ from typing import Any, Concatenate, ParamSpec, TypeVar
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from config import APP_VERSION
+from desktop import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowEvents
 from desktop.application import Desktop
-from desktop.state import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowEvents
 
 def view(kind: type, read: Callable[[Desktop], Any], notify: Signal) -> Property:
     return Property(kind, lambda bridge: read(bridge.components), notify=notify)

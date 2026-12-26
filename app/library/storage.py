@@ -13,7 +13,7 @@ from PySide6.QtCore import QUrl
 
 import viewmodel as vm
 from config import save_library_folders
-from desktop.state import CatalogState, ScanState, ViewState, WindowContext, WindowEvents
+from desktop import CatalogState, ScanState, ViewState, WindowContext, WindowEvents
 from history.repository import HistoryRepository
 from i18n import tr
 from library import LibraryRoot

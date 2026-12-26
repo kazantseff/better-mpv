@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from config import parse_bool
-from desktop.state import CatalogState, PlaybackSession, ViewState, WindowContext
+from desktop import CatalogState, PlaybackSession, ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
 from library.presentation import CatalogPresenter

@@ -852,7 +852,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
 
     def test_file_diagnostics_exclude_exception_contents_and_paths(self):
-        from diagnostics import setup_logger
+        from desktop.lifecycle import setup_logger
         logger = setup_logger(str(self.root))
         try:
             try:

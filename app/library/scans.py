@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from desktop.state import ViewState, WindowContext
+from desktop import ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
 from library import CatalogSnapshot

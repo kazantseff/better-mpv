@@ -8,12 +8,12 @@ from datetime import date
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from desktop.state import QVARIANT_LIST, ViewState, WindowContext
+from desktop import QVARIANT_LIST, ViewState, WindowContext
 from i18n import tr
 from library import LibraryShow
 from media import normalize_key
 from personal import Preferences
-from playback.state import PlayerState
+from playback import PlayerState
 from tmdb import MetadataService, ProviderError
 
 @dataclass(eq=False)

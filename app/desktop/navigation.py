@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
-import links
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+
 import viewmodel as vm
-from desktop.state import NavigationState, ViewState, WindowContext, WindowEvents
+from desktop import NavigationState, ViewState, WindowContext, WindowEvents
 from i18n import tr
 from media import normalize_key
 
@@ -219,7 +222,7 @@ class NavigationController:
 
     def open_tracker_url(self, url: str) -> bool:
         try:
-            opened = links.open_url(url)
+            opened = open_url(url)
         except (OSError, RuntimeError, TypeError):
             self.window.logger.exception("cannot open tracker search in browser")
             opened = False
@@ -229,7 +232,7 @@ class NavigationController:
 
     def open_tracker_search(self, query: str) -> bool:
         """Open a search for the query or the search form when empty."""
-        return self.open_tracker_url(links.tracker_search_url(query))
+        return self.open_tracker_url(tracker_search_url(query))
 
     def open_tracker_for_show(self, show_id: str) -> bool:
         """Search for the resolved movie, series or anime title."""
@@ -253,3 +256,27 @@ class NavigationController:
         self.state.catalog.revealed.symmetric_difference_update({key})
         self.window.events.selected_show_changed.emit()
         self.now_playing.refresh()
+
+TRACKER_SEARCH_URL = "https://thepiratebay.org/search.php"
+MAX_QUERY_LENGTH = 200
+
+def clean_query(value: object) -> str:
+    """Normalize whitespace and bound the query length."""
+    text = str(value or "").replace("\x00", " ")
+    if "://" in text or "\\" in text or text.startswith("/"):
+        return ""
+    return " ".join(text.split())[:MAX_QUERY_LENGTH].strip()
+
+def tracker_search_url(query: object = "") -> str:
+    """Build a search URL or open the search form for an empty query."""
+    text = clean_query(query)
+    if not text:
+        return TRACKER_SEARCH_URL
+    return TRACKER_SEARCH_URL + "?" + urlencode({"q": text})
+
+def open_url(url: str) -> bool:
+    """Open the link in the default browser."""
+    try:
+        return bool(QDesktopServices.openUrl(QUrl(url)))
+    except (RuntimeError, TypeError):
+        return False

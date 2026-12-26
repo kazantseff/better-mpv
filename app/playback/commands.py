@@ -4,9 +4,9 @@ import os
 from typing import Any
 
 from i18n import tr
+from playback import has_label, number
 
 from .ipc import IpcError, MpvIpc, PlayerError
-from .state import has_label, number
 
 LEVEL_LABEL = "center_levels"
 LEVEL_FILTER = (f"@{LEVEL_LABEL}:lavfi=[acompressor=threshold=0.063:ratio=4:attack=5:"
@@ -170,3 +170,36 @@ class PlayerCommands:
             raise
         if not style:
             ipc.command(["set_property", tag, {}])
+
+def launch_arguments(exe: str, pipe: str, extra_args: list[str], settings: dict[str, Any],
+                     video_handle: int | None) -> list[str]:
+    """Combine script options in one argument to prevent overwrites. Extra options can override autoload=no."""
+    script_opts = ["resume_last-autoload=no"]
+    cleaned: list[str] = []
+    extra = iter(extra_args)
+    for arg in extra:
+        if isinstance(arg, str) and arg.startswith("--script-opts="):
+            value = arg.partition("=")[2].strip()
+        elif arg == "--script-opts":
+            try:
+                value = str(next(extra)).strip()
+            except StopIteration:
+                cleaned.append(arg)
+                break
+        else:
+            cleaned.append(arg)
+            continue
+        if value:
+            script_opts.append(value)
+    if "features" in settings:
+        script_opts.append("intro_skip-enabled=" + ("yes" if settings["features"]["intro"] else "no"))
+    args = [
+        exe, f"--input-ipc-server={pipe}", "--force-window=yes", "--idle=yes", "--resume-playback=no",
+        "--script-opts=" + ",".join(script_opts), *cleaned
+    ]
+    if video_handle is not None:
+        if not 0 < video_handle <= 0xFFFFFFFF:
+            raise PlayerError(tr("Недоступна область видео"))
+        args.append(f"--wid={video_handle}")
+        args.extend("--fullscreen=no --osc=no --input-cursor=no --input-vo-keyboard=no".split())
+    return args

@@ -7,8 +7,8 @@ from typing import Any
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, Qt
 
 import viewmodel as vm
+from desktop import CatalogState, NavigationState, ViewState, WindowContext, WindowEvents
 from desktop.navigation import LIST_PAGES, Headings, Navigator
-from desktop.state import CatalogState, NavigationState, ViewState, WindowContext, WindowEvents
 from i18n import tr
 from library import CatalogSnapshot, LibraryShow
 from media import normalize_key

@@ -67,7 +67,7 @@ class MetadataCompositionTests(unittest.TestCase):
 class DesktopCompositionTests(unittest.TestCase):
     def test_navigation_cancels_pending_deletion_on_leave(self):
         from desktop.navigation import Navigator
-        from desktop.state import NavigationState
+        from desktop import NavigationState
 
         location = NavigationState("storage")
         location.pending_deletion = ("synthetic", Mock())
@@ -83,7 +83,7 @@ class DesktopCompositionTests(unittest.TestCase):
 
     def test_open_from_player_returns_to_player_even_from_another_page(self):
         from desktop.navigation import NavigationController, Navigator
-        from desktop.state import NavigationState, ViewState
+        from desktop import NavigationState, ViewState
 
         location = NavigationState("library")
         state = ViewState(Mock(cards={"demo": {"id": "demo"}}, shows={}), location, Mock(),
@@ -101,9 +101,9 @@ class DesktopCompositionTests(unittest.TestCase):
         navigation.now_playing.sync.assert_called_once_with()
 
     def test_command_queue_coalesces_absolute_changes_and_drops_stale_file_actions(self):
-        from desktop.state import Lifetime, PlaybackSession, ScanState, WindowContext
+        from desktop import Lifetime, PlaybackSession, ScanState, WindowContext
         from playback.controls import CommandDispatcher
-        from playback.state import default_state
+        from playback import default_state
 
         raw = default_state()
         raw["path"] = "synthetic.mp4"

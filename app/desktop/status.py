@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import viewmodel as vm
-from desktop.state import CatalogState, ScanState, WindowContext
+from desktop import CatalogState, ScanState, WindowContext
 from i18n import tr
 from media import clear_intro_skip_cache
 from player import PlayerManager
