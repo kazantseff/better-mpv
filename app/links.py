@@ -34,5 +34,5 @@ def open_url(url: str) -> bool:
     """Открыть ссылку в браузере по умолчанию."""
     try:
         return bool(QDesktopServices.openUrl(QUrl(url)))
-    except Exception:  # noqa: BLE001
+    except (RuntimeError, TypeError):
         return False

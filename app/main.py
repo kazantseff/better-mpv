@@ -63,7 +63,7 @@ def _set_windows_app_user_model_id() -> None:
         shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.c_wchar_p]
         shell32.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
         shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
-    except Exception:  # noqa: BLE001
+    except (AttributeError, OSError, RuntimeError, TypeError):
         pass
 
 
@@ -94,7 +94,7 @@ def activate_existing() -> bool:
         socket.write(b"activate\n")
         socket.flush()
         socket.waitForBytesWritten(350)
-    except Exception:  # noqa: BLE001
+    except (AttributeError, OSError, RuntimeError, TypeError):
         pass
     socket.disconnectFromServer()
     return True
@@ -144,7 +144,7 @@ class InstanceGuard:
                     self._handle = handle
                     self.primary = err != self.ERROR_ALREADY_EXISTS
                     return self.primary
-            except Exception:  # noqa: BLE001
+            except (AttributeError, OSError, RuntimeError, TypeError):
                 pass
         self._lock = QLockFile(QDir.temp().filePath(self.name + ".lock"))
         self.primary = bool(self._lock.tryLock(0))
@@ -156,14 +156,14 @@ class InstanceGuard:
                 self._kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
                 self._kernel32.CloseHandle.restype = ctypes.c_bool
                 self._kernel32.CloseHandle(self._handle)
-            except Exception:  # noqa: BLE001
+            except (AttributeError, OSError, RuntimeError, TypeError):
                 pass
             self._handle = None
         if self._lock is not None:
             try:
                 if self._lock.isLocked():
                     self._lock.unlock()
-            except Exception:  # noqa: BLE001
+            except (AttributeError, OSError, RuntimeError, TypeError):
                 pass
             self._lock = None
         self.primary = False
@@ -184,8 +184,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
     )
     bridge.enable_async_commands()
     bridge.enable_async_scans()
-    bridge.logger.info("native control center starting (config=%s, state=%s)",
-                       bridge.settings["config_dir"], bridge.settings["state_dir"])
+    bridge.logger.info("native control center starting")
 
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("app", bridge)
@@ -193,20 +192,21 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
     def on_warnings(warnings) -> None:
         for warning in warnings or []:
             try:
-                bridge.logger.warning("QML: %s", warning.toString())
-            except Exception:  # noqa: BLE001
+                bridge.logger.warning("QML warning at line %d, column %d", warning.line(), warning.column())
+            except (AttributeError, OSError, RuntimeError, TypeError):
                 pass
 
     try:
         engine.warnings.connect(on_warnings)
-    except Exception:  # noqa: BLE001
+        engine.setOutputWarningsToStandardError(False)
+    except (AttributeError, OSError, RuntimeError, TypeError):
         pass
 
     main_qml = QML_DIR / "Main.qml"
     engine.load(QUrl.fromLocalFile(str(main_qml)))
     roots = engine.rootObjects()
     if not roots:
-        bridge.logger.error("failed to load %s", main_qml)
+        bridge.logger.error("failed to load Main.qml")
         bridge.shutdown()
         return 1
     window = roots[0]
@@ -221,7 +221,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
             icon = load_window_icon()
             if not icon.isNull():
                 window.setIcon(icon)
-        except Exception:  # noqa: BLE001
+        except (AttributeError, OSError, RuntimeError, TypeError):
             pass
         if sys.platform == "win32" and app.platformName() == "windows":
             from video_host import VideoHost
@@ -244,7 +244,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
                     window.showNormal()
                 window.raise_()
                 window.requestActivate()
-        except Exception:  # noqa: BLE001
+        except (AttributeError, OSError, RuntimeError, TypeError):
             pass
         QTimer.singleShot(1700, bridge.clearMpvOsd)
 
@@ -260,7 +260,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
         try:
             bridge.logger.info("native control center stopped (uptime %.1fs)", time.time() - started)
             bridge.shutdown()
-        except Exception:  # noqa: BLE001
+        except (AttributeError, OSError, RuntimeError, TypeError):
             pass
 
     app.aboutToQuit.connect(on_about_to_quit)
@@ -284,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     try:
         QLocale.setDefault(QLocale(i18n.language()))
-    except Exception:  # noqa: BLE001
+    except (AttributeError, OSError, RuntimeError, TypeError):
         pass
 
     app = QGuiApplication(sys.argv[:1])
@@ -293,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationDisplayName(tr(APP_DISPLAY_NAME))
     try:
         app.setDesktopFileName(APP_NAME)
-    except Exception:  # noqa: BLE001
+    except (AttributeError, OSError, RuntimeError, TypeError):
         pass
     icon = load_window_icon()
     if not icon.isNull():
@@ -322,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         try:
             local_server.close()
-        except Exception:  # noqa: BLE001
+        except (AttributeError, OSError, RuntimeError, TypeError):
             pass
         guard.release()
 

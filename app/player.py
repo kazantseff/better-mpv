@@ -367,7 +367,7 @@ class PlayerManager:
         if self.logger is not None:
             try:
                 self.logger.info("player: " + message)
-            except Exception:  # noqa: BLE001
+            except (OSError, RuntimeError):
                 pass
 
     # ---------- сохранённый экземпляр ----------
@@ -697,7 +697,7 @@ class PlayerManager:
                     state = self._query_state(ipc)
                 except PlayerError as exc:
                     failures += 1
-                    reason = f"query error {failures}: {exc}"
+                    reason = f"query error {failures}: {type(exc).__name__}"
                     if self._closed.is_set() or self._generation != generation:
                         return
                     process = self._process
@@ -717,10 +717,10 @@ class PlayerManager:
                         self._state_revision += 1
                 self._closed.wait(0.25)
             if reason == "loop finished":
-                reason = "ipc closed: " + str(ipc.last_error or "EOF")
+                reason = "ipc closed"
         finally:
             if not self._closed.is_set() and self._generation == generation and not self._expected_exit:
-                self._log(f"mpv monitor finished: {reason} (last_error={ipc.last_error!r})")
+                self._log(f"mpv monitor finished: {reason}")
             with self._lock:
                 if self._generation == generation and not self._closed.is_set():
                     self._disconnect_locked(ipc, keep_address=failures >= 8 and not ipc.closed.is_set())

@@ -21,6 +21,7 @@ from PySide6.QtCore import QEvent, QAbstractListModel, QModelIndex, Qt, QUrl
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from library.progress import resume_position
+from diagnostics import setup_logger
 import links
 import storage_delete
 import viewmodel as vm
@@ -38,37 +39,6 @@ from tmdb import MetadataService, ProviderError, probe_providers
 LIST_PAGES = ("continue", "series", "anime", "movie", "library")
 NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog", "calendar")
 VALID_PAGES = NAV_PAGES + ("show",)
-
-
-def setup_logger(control_dir: str) -> logging.Logger:
-    logger = logging.getLogger("better_mpv_native")
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-    for handler in list(logger.handlers):
-        logger.removeHandler(handler)
-        try:
-            handler.close()
-        except Exception:  # noqa: BLE001
-            pass
-    try:
-        os.makedirs(control_dir, exist_ok=True)
-        log_path = os.path.join(control_dir, "native.log")
-        try:
-            if os.path.isfile(log_path) and os.path.getsize(log_path) > 1024 * 1024:
-                backup = log_path + ".1"
-                try:
-                    os.remove(backup)
-                except OSError:
-                    pass
-                os.replace(log_path, backup)
-        except OSError:
-            pass
-        handler = logging.FileHandler(log_path, encoding="utf-8")
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-        logger.addHandler(handler)
-    except OSError:
-        logger.addHandler(logging.NullHandler())
-    return logger
 
 
 class _LibraryRows(QAbstractListModel):
@@ -298,8 +268,8 @@ class ControlBridge(PersonalBridge):
     def _clear_osd_worker(self) -> None:
         try:
             self.player_manager.clear_osd()
-        except Exception:  # noqa: BLE001
-            pass
+        except (RuntimeError, OSError, PlayerError):
+            self.logger.debug("player operation failed", exc_info=True)
 
     def _probe_external_mpv(self) -> None:
         # Если центр открыт без mpv, а mpv появился позже (например, F9 в уже
@@ -321,8 +291,8 @@ class ControlBridge(PersonalBridge):
                 self.logger.info("reconnected to existing mpv")
         except Exception as exc:  # noqa: BLE001
             try:
-                self.logger.debug("reconnect probe: %s", exc)
-            except Exception:  # noqa: BLE001
+                self.logger.debug("reconnect probe: %s", type(exc).__name__)
+            except (RuntimeError, OSError):
                 pass
         finally:
             self._reconnect_running = False
@@ -1157,8 +1127,8 @@ class ControlBridge(PersonalBridge):
                     self._media_title_sent = job
                 else:
                     try:
-                        self.logger.debug("media title was not applied for %s", os.path.basename(path))
-                    except Exception:  # noqa: BLE001
+                        self.logger.debug("media title was not applied")
+                    except (RuntimeError, OSError):
                         pass
 
     # ------------------------------------------------------------------
@@ -1222,7 +1192,7 @@ class ControlBridge(PersonalBridge):
             return
         try:
             self.tmdb.request_episode_ratings(raw, seasons)
-        except Exception:  # noqa: BLE001
+        except (OSError, ValueError, TypeError, RuntimeError) :
             self.logger.exception("episode ratings request failed")
 
     def _request_current_episode_ratings(self, raw: dict[str, Any]) -> None:
@@ -1246,7 +1216,7 @@ class ControlBridge(PersonalBridge):
         try:
             season = int(ep.get("season") or 0)
             self.tmdb.request_episode_ratings(show, [season], priority=True)
-        except Exception:  # noqa: BLE001
+        except (OSError, ValueError, TypeError, RuntimeError) :
             self.logger.exception("episode rating request failed")
 
     # ------------------------------------------------------------------
@@ -1308,7 +1278,8 @@ class ControlBridge(PersonalBridge):
     def _sync_player(self) -> None:
         try:
             raw = self.player_manager.state()
-        except Exception:  # noqa: BLE001
+        except (PlayerError, OSError):
+            self.logger.exception("player state unavailable")
             return
         if raw == self._player_raw:
             return
@@ -1655,7 +1626,7 @@ class ControlBridge(PersonalBridge):
             return
         try:
             self.tmdb.request_episode_ratings(raw, [season_number], priority=True)
-        except Exception:  # noqa: BLE001
+        except (OSError, ValueError, TypeError, RuntimeError) :
             self.logger.exception("episode ratings request failed")
 
     @Slot()
@@ -1868,7 +1839,7 @@ class ControlBridge(PersonalBridge):
             result = probe_providers(self.tmdb)
         except Exception as exc:  # noqa: BLE001
             self.logger.exception("api check failed")
-            result = {"checked_at": int(time.time()), "providers": {}, "error": str(exc)}
+            result = {"checked_at": int(time.time()), "providers": {}, "error": type(exc).__name__}
         if self._closing:
             return
         self.checksFinished.emit(result)
@@ -1982,7 +1953,7 @@ class ControlBridge(PersonalBridge):
 
     def _play_worker(self, path: str, position: float, show_id: str) -> None:
         try:
-            self.logger.info("play request: %s @ %.3f", os.path.basename(path), position)
+            self.logger.info("play request")
             self.player_manager.play(path, position)
             if self._closing:
                 return
@@ -2337,5 +2308,5 @@ class ControlBridge(PersonalBridge):
             if self._timer is not None:
                 self._timer.stop()
             self.player_manager.shutdown(terminate=False)
-        except Exception:  # noqa: BLE001
-            pass
+        except (RuntimeError, OSError, PlayerError):
+            self.logger.debug("player operation failed", exc_info=True)

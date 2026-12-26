@@ -789,6 +789,24 @@ class LibraryTests(unittest.TestCase):
         self.app._reload_library(True, True)
         self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
 
+    def test_file_diagnostics_exclude_exception_contents_and_paths(self):
+        from diagnostics import setup_logger
+        logger = setup_logger(str(self.root))
+        try:
+            try:
+                raise OSError("private-file.mkv?token=synthetic-secret")
+            except OSError:
+                logger.exception("scan failed")
+            contents = (self.root / "native.log").read_text(encoding="utf-8")
+            self.assertIn("OSError", contents)
+            self.assertNotIn("private-file", contents)
+            self.assertNotIn("synthetic-secret", contents)
+            self.assertNotIn(str(self.root), contents)
+        finally:
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+
     def test_failed_cache_clear(self):
         path = Path(self.app.settings["intro_cache_file"])
         path.touch()
