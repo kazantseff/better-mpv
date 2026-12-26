@@ -55,6 +55,27 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(settings["resume_state_file"], str(state / "progress.json"))
         self.assertIsNone(settings["resume_legacy_state_file"])
 
+    def test_scan_reuses_unchanged_titles_and_respects_nested_roots(self):
+        series = str(self.series)
+        films = str(self.series / "Films")
+        self.add("Series A", "S2/E03.mkv")
+        self.add("Series A", "E02.mkv")
+        self.add("Films", "First.mp4")
+        self.add("Films", "Second/Movie.mkv")
+        self.add("Films", "Second/Trailer.mkv")
+        self.add("Films", "Second/Extras/Behind.mkv")
+        self.add("Films", ".hidden.mkv")
+        def scan(previous=None):
+            return media.scan_library([series, films], previous, {films: "movie"})
+        first = scan()
+        self.assertEqual([r["episode_count"] for r in first["roots"]], [2, 2])
+        self.assertEqual([s["folder"] for s in first["shows"]], ["Series A", "First", "Movie"])
+        self.assertIs(scan(first)["shows"], first["shows"])
+        self.add("Series A", "S2/E04.mkv")
+        changed = scan(first)
+        self.assertEqual(changed["episode_count"], 5)
+        self.assertIs(changed["shows"][1], first["shows"][1])
+
     def test_drive_root_and_network_share_round_trip_without_scanning(self):
         paths = ["X:\\", r"\\sample-server\shows\Подборка #2"]
         rows = [self.app.selectedFolder(self.app.folderUrl(p)) for p in paths]

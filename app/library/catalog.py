@@ -23,10 +23,10 @@ from .progress import apply_progress, end_threshold
 from .progress import resume_position as episode_resume_position
 from .resume import path_index, resolve_all_progress
 from .scanner import (
+    _episode,
     _episode_order,
     _episodes_from_paths,
-    _movie,
-    _series,
+    _show,
     library_kind,
     norm_path,
     normalize_key,
@@ -129,8 +129,8 @@ class MediaLibrary:
                 parent = normalize_key(os.path.dirname(path))
                 if parent != normalize_key(root) and parent in configured:
                     continue
-                title = _movie(path, root, (None, None), None)
-                title["episodes"][0].update(added=added, missing=True)
+                episodes = [_episode(path, (None, None), movie=True)]
+                episodes[0].update({"added": added, "missing": True})
             else:
                 if normalize_key(path) in configured:
                     continue
@@ -141,19 +141,17 @@ class MediaLibrary:
                 }
                 if not paths:
                     continue
-                episodes = _episodes_from_paths(paths, dict.fromkeys(paths, (None, None)))
+                episodes = _episodes_from_paths(dict.fromkeys(paths, (None, None)))
                 for episode in episodes:
-                    episode.update(added=paths[episode["path"]], missing=True)
+                    episode.update({"added": paths[episode["path"]], "missing": True})
                 if current:
                     episodes.extend(current["episodes"])
                     episodes.sort(key=_episode_order)
-                title = _series(path, root, kind, episodes)
-            title.update(
-                id=key,
-                folder=self.repository.original_titles.get(key, title["folder"]),
-                missing=current is None,
-                added=added,
-            )
+            title = _show(path, root, kind, episodes)
+            title["id"] = key
+            title["folder"] = self.repository.original_titles.get(key, title["folder"])
+            title["missing"] = current is None
+            title["added"] = added
             shows[title["id"]] = title
         return list(shows.values())
 
