@@ -8,9 +8,11 @@ from typing import Any
 
 from config import APP_NAME, APP_VERSION, INTRO_DEFAULTS, parse_int
 from i18n import tr
+from library.models import CatalogSnapshot
 from media import (
     read_intro_skip_cache,
 )
+from playback.state import PlayerState
 from views.episodes import build_episode_view, quality_labels
 from views.formatting import (
     fmt_bytes,
@@ -146,9 +148,9 @@ def build_intro_entries(cache: dict[str, Any]) -> list[dict[str, Any]]:
 def build_status_view(
     *,
     settings: dict[str, Any],
-    built: dict[str, Any],
+    built: CatalogSnapshot,
     tmdb: Any,
-    player_state: dict[str, Any],
+    player_state: PlayerState,
     checks: dict[str, Any] | None,
     started_at: float,
     engine_label: str = "PySide6 6.12 · Qt Quick",

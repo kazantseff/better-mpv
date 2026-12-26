@@ -3,12 +3,15 @@ from __future__ import annotations
 from typing import Any
 
 from i18n import tr
+from library.index import PlaybackLink
+from library.models import Episode, LibraryShow
 from media import (
     episode_label,
     file_basename,
     is_url,
     parse_episode_info,
 )
+from playback.state import PlayerState
 from views.episodes import (
     _episode_rating_fields,
     _episode_still_url,
@@ -63,8 +66,8 @@ def with_position(view: dict[str, Any], value: Any) -> dict[str, Any]:
     )
 
 
-def _player_controls(raw: dict[str, Any]) -> dict[str, Any]:
-    player = dict(raw)
+def _player_controls(raw: PlayerState) -> dict[str, Any]:
+    player: dict[str, Any] = dict(raw)
     running = bool(raw.get("running"))
     idle = bool(raw.get("idle"))
     path = str(raw.get("path") or "")
@@ -108,7 +111,7 @@ def _player_controls(raw: dict[str, Any]) -> dict[str, Any]:
     return player
 
 
-def _set_tracks(player: dict[str, Any], raw: dict[str, Any]) -> None:
+def _set_tracks(player: dict[str, Any], raw: PlayerState) -> None:
     raw_tracks = raw.get("tracks") or []
     audio_raw = [t for t in raw_tracks if isinstance(t, dict) and t.get("type") == "audio"]
     sub_raw = [t for t in raw_tracks if isinstance(t, dict) and t.get("type") == "sub"]
@@ -121,7 +124,7 @@ def _set_tracks(player: dict[str, Any], raw: dict[str, Any]) -> None:
     player["playlistPos"] = int(playlist_position) if playlist_position is not None else -1
 
 
-def _current_file(raw: dict[str, Any], path: str) -> dict[str, Any]:
+def _current_file(raw: PlayerState, path: str) -> dict[str, Any]:
     return {
         "path": path,
         "filename": raw.get("filename") or file_basename(path),
@@ -155,7 +158,7 @@ def _current_file(raw: dict[str, Any], path: str) -> dict[str, Any]:
 
 
 def _next_episode(
-    show: dict[str, Any], following: dict[str, Any] | None, tmdb: Any
+    show: LibraryShow, following: Episode | None, tmdb: Any
 ) -> tuple[dict[str, Any] | None, str]:
     next_info = None
     next_full = ""
@@ -172,7 +175,7 @@ def _next_episode(
     return next_info, next_full
 
 
-def _library_details(current: dict[str, Any], match: dict[str, Any], tmdb: Any) -> str:
+def _library_details(current: dict[str, Any], match: PlaybackLink, tmdb: Any) -> str:
     show = match["show"]
     episode = match["episode"]
     following = match.get("next")
@@ -247,7 +250,7 @@ def _library_details(current: dict[str, Any], match: dict[str, Any], tmdb: Any) 
     return next_full
 
 
-def _external_file(current: dict[str, Any], raw: dict[str, Any], path: str) -> None:
+def _external_file(current: dict[str, Any], raw: PlayerState, path: str) -> None:
     if not is_url(path):
         info = parse_episode_info(path)
         title = info.get("title") or file_basename(info.get("show_dir") or "")
@@ -269,9 +272,7 @@ def _external_file(current: dict[str, Any], raw: dict[str, Any], path: str) -> N
         current.update({"showTitle": title, "initials": initials(title), "subtitle": subtitle})
 
 
-def build_player_view(
-    raw: dict[str, Any], episode_index: dict[str, dict[str, Any]], tmdb: Any
-) -> dict[str, Any]:
+def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink], tmdb: Any) -> dict[str, Any]:
     player = _player_controls(raw)
     _set_tracks(player, raw)
     if not player["hasCurrent"]:

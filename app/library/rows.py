@@ -4,11 +4,13 @@ from typing import Any
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, Qt
 
+from views.models import ShowView
 
-def card_at(views: list[dict[str, Any]], index: int) -> dict[str, Any]:
+
+def card_at(views: list[ShowView], index: int) -> dict[str, Any]:
     if not 0 <= index < len(views):
         return {}
-    card = views[index].copy()
+    card = dict(views[index])
     card.pop("seasons", None)
     return card
 
@@ -20,7 +22,7 @@ class LibraryRows(QAbstractListModel):
 
     def __init__(self, parent: QObject):
         super().__init__(parent)
-        self._rows: list[dict[str, Any]] = []
+        self._rows: list[ShowView] = []
 
     def roleNames(self):
         return {self.CardRole: b"showCard"}
@@ -33,7 +35,7 @@ class LibraryRows(QAbstractListModel):
             return card_at(self._rows, index.row())
         return None
 
-    def update_rows(self, rows: list[dict[str, Any]]) -> None:
+    def update_rows(self, rows: list[ShowView]) -> None:
         before, after = len(self._rows), len(rows)
         changed = [i for i, (a, b) in enumerate(zip(self._rows, rows)) if a is not b]
         if after < before:

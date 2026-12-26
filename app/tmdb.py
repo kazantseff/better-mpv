@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -131,10 +132,10 @@ class MetadataService:
     def cache_info(self) -> dict[str, Any]:
         return self.cache.cache_info()
 
-    def cache_key(self, show: dict[str, Any]) -> str:
+    def cache_key(self, show: Mapping[str, Any]) -> str:
         return self.cache.cache_key(show)
 
-    def cached(self, show: dict[str, Any]) -> dict[str, Any] | None:
+    def cached(self, show: Mapping[str, Any]) -> dict[str, Any] | None:
         return self.cache.cached(show)
 
     def clear_cache(self) -> None:
@@ -143,25 +144,25 @@ class MetadataService:
     def set_language(self, code: str) -> None:
         return self.cache.set_language(code)
 
-    def needs_refresh(self, show: dict[str, Any], now: float | None = None) -> bool:
+    def needs_refresh(self, show: Mapping[str, Any], now: float | None = None) -> bool:
         return self.cache.needs_refresh(show, now)
 
-    def poster_file(self, show: dict[str, Any]) -> Path | None:
+    def poster_file(self, show: Mapping[str, Any]) -> Path | None:
         return self.cache.poster_file(show)
 
-    def backdrop_file(self, show: dict[str, Any]) -> Path | None:
+    def backdrop_file(self, show: Mapping[str, Any]) -> Path | None:
         return self.cache.backdrop_file(show)
 
     def revisions(self) -> tuple[int, dict[str, int]]:
         return self.cache.revisions()
 
-    def episode_title(self, show: dict[str, Any], season: Any, episode: Any) -> str:
+    def episode_title(self, show: Mapping[str, Any], season: Any, episode: Any) -> str:
         return self.episodes.episode_title(show, season, episode)
 
-    def episode_rating(self, show: dict[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
+    def episode_rating(self, show: Mapping[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
         return self.episodes.episode_rating(show, season, episode)
 
-    def still_file(self, show: dict[str, Any], season: Any, episode: Any) -> Path | None:
+    def still_file(self, show: Mapping[str, Any], season: Any, episode: Any) -> Path | None:
         return self.episodes.still_file(show, season, episode)
 
     def suggest_titles(self, kind, query, cancelled):
@@ -177,16 +178,16 @@ class MetadataService:
         return self.lookup.fetch_details(tmdb_id, token, category)
 
     def request_episode_ratings(
-        self, show: dict[str, Any], seasons: Any, *, priority: bool = False, force: bool = False
+        self, show: Mapping[str, Any], seasons: Any, *, priority: bool = False, force: bool = False
     ) -> bool:
         return self.ratings.request_episode_ratings(show, seasons, priority=priority, force=force)
 
     def ensure_show(
-        self, show: dict[str, Any], force: bool = False, *, epoch: int | None = None
+        self, show: Mapping[str, Any], force: bool = False, *, epoch: int | None = None
     ) -> dict[str, Any] | None:
         return self.refresh.ensure_show(show, force, epoch=epoch)
 
-    def prefetch(self, shows: list[dict[str, Any]], *, expected_epoch: int | None = None) -> bool:
+    def prefetch(self, shows: Sequence[Mapping[str, Any]], *, expected_epoch: int | None = None) -> bool:
         return self.refresh.prefetch(shows, expected_epoch=expected_epoch)
 
     def _download_image(self, url: str, filename: str, epoch: int) -> bool:
@@ -199,5 +200,5 @@ class MetadataService:
     def _request_json(url: str, headers: dict[str, str] | None = None, timeout: float = 8.0) -> Any:
         return http_json(url, headers, timeout=timeout) if headers else http_json(url, timeout=timeout)
 
-    def _fetch_metadata(self, show: dict[str, Any], epoch: int) -> ShowMetadata | None:
+    def _fetch_metadata(self, show: Mapping[str, Any], epoch: int) -> ShowMetadata | None:
         return self.shows.fetch(show, epoch)

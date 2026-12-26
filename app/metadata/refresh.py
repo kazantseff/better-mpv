@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from metadata.cache import MetadataCache
@@ -27,7 +27,7 @@ class ShowRefresh:
         self.fetch = fetch
         self.activate = activate
         self._worker: threading.Thread | None = None
-        self._queued: dict[str, dict[str, Any]] = {}
+        self._queued: dict[str, Mapping[str, Any]] = {}
         self._fetching: set[tuple[int, str]] = set()
         self._failed: dict[str, float] = {}
         cache.on_invalidate(self.cancel)
@@ -41,7 +41,7 @@ class ShowRefresh:
         with self.cache.lock:
             return bool(self._fetching or self._worker and self._worker.is_alive())
 
-    def prefetch(self, shows: list[dict[str, Any]], *, expected_epoch: int | None = None) -> bool:
+    def prefetch(self, shows: Sequence[Mapping[str, Any]], *, expected_epoch: int | None = None) -> bool:
         # Read the token once per pass even if many folders are queued.
         if not self.cache.downloads_enabled or not shows or not self._token():
             return False
@@ -92,7 +92,7 @@ class ShowRefresh:
                 self.cache.last_error = type(exc).__name__
 
     def ensure_show(
-        self, show: dict[str, Any], force: bool = False, *, epoch: int | None = None
+        self, show: Mapping[str, Any], force: bool = False, *, epoch: int | None = None
     ) -> dict[str, Any] | None:
         key = self.cache.cache_key(show)
         if not key:

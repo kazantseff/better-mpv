@@ -5,7 +5,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import Property, Signal, Slot
+from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from chatgpt import PRESETS, STORAGE_ERRORS, Failure, Plan, ProtectedFile
 from i18n import tr
@@ -15,7 +15,7 @@ from .cards import enrich, genre_names, parse_cards
 from .profile import INSTRUCTIONS, request_data, request_history
 
 
-class Recommendations(BacklogController):
+class Recommendations(QObject):
     changed = Signal()
     resultsChanged = Signal()
     welcome = Signal()
@@ -24,9 +24,64 @@ class Recommendations(BacklogController):
     pickUpdated = Signal(str)
     _detailsReady = Signal(object)
 
-    def __init__(self, bridge):
-        super().__init__(bridge)
-        directory = bridge.settings["control_dir"]
+    backlogChanged = Signal()
+
+    @Property("QVariantList", notify=backlogChanged)
+    def backlog(self):
+        return self.backlog_store.backlog
+
+    @Property(str, notify=backlogChanged)
+    def backlogSort(self):
+        return self.backlog_store.backlog_sort
+
+    @Slot(str)
+    def sortBacklog(self, order):
+        return self.backlog_store.sort_backlog(order)
+
+    @Slot(str, int)
+    def setPriority(self, key, level):
+        return self.backlog_store.set_priority(key, level)
+
+    @Property("QStringList", notify=backlogChanged)
+    def backlogKeys(self):
+        return self.backlog_store.backlog_keys
+
+    @Property("QVariantMap", notify=backlogChanged)
+    def libraryReasons(self):
+        return self.backlog_store.library_reasons
+
+    def _cards_for(self, request):
+        if request == -1:
+            return self.cards
+        picks = self.status["requestPicks"]
+        return picks[request] if 0 <= request < len(picks) else []
+
+    @Slot(str, bool)
+    @Slot(str, bool, int)
+    def setSaved(self, key, save, request=-1):
+        card = next((item for item in self._cards_for(request) if item["key"] == key), None)
+        self.backlog_store.set_saved(key, save, card)
+
+    @Slot(str, str, "QVariantMap", result=str)
+    def addManual(self, kind, title, hit):
+        return self.backlog_store.add_manual(kind, title, hit)
+
+    def __init__(self, *, parent, directory, preferences, catalog, lifetime, events, journal, logger, tmdb):
+        super().__init__(parent)
+        self.catalog = catalog
+        self.preferences = preferences
+        self.lifetime = lifetime
+        self.journal = journal
+        self.logger = logger
+        self.tmdb = tmdb
+        self.backlog_store = BacklogController(
+            catalog=catalog,
+            preferences=preferences,
+            events=events,
+            changed=self.backlogChanged,
+            directory=directory,
+            journal=journal,
+        )
         self.plan = Plan(directory)
         self.profile = ProtectedFile(directory, "taste")
         self.cancel = threading.Event()
@@ -64,17 +119,17 @@ class Recommendations(BacklogController):
     @Slot(str, int, result="QVariantMap")
     def pickDetails(self, key, request):
         """Load metadata for visible cards only, including older Backlog and request records."""
-        tmdb = self.bridge.tmdb
-        if self.bridge._closing or not key:
+        tmdb = self.tmdb
+        if self.lifetime.closing or not key:
             return {}
         if request == -2:
-            source = self._backlog.get(key)
+            source = self.backlog_store.lookup(key)
         else:
             source = next((c for c in self._cards_for(request) if c["key"] == key), None)
         if not source:
             return {}
         epoch = tmdb.cache_epoch
-        online = self.bridge.features["online"]
+        online = self.preferences.features["online"]
         identity = (
             key,
             source.get("tmdbRef", ""),
@@ -92,7 +147,7 @@ class Recommendations(BacklogController):
         def work():
             result = {}
             try:
-                if epoch != tmdb.cache_epoch or self.bridge._closing:
+                if epoch != tmdb.cache_epoch or self.lifetime.closing:
                     return
                 needs_genres = not card.get("genres") or card.get("genreLocale", tmdb.locale) != tmdb.locale
                 if needs_genres and card.get("tmdbRef"):
@@ -121,7 +176,7 @@ class Recommendations(BacklogController):
     def _show_details(self, payload):
         identity, result = payload
         self._pending.discard(identity)
-        if self.bridge._closing or identity[2] != self.bridge.tmdb.cache_epoch:
+        if self.lifetime.closing or identity[2] != self.tmdb.cache_epoch:
             return
         lifetime = 3600 if result.get("posterUrl") else 60
         if len(self._details) >= 256:
@@ -196,7 +251,8 @@ class Recommendations(BacklogController):
                 signed=bool(account.get("tokens")),
                 email=account.get("email", ""),
                 includeHistory=profile.get(
-                    "include_history", self.bridge.features["history"] and self.bridge.features["record"]
+                    "include_history",
+                    self.preferences.features["history"] and self.preferences.features["record"],
                 ),
                 accounts=[r["email"] + " · " + r["client_id"][-6:] for r in account.get("registrations", [])],
                 titleNotes=profile.get("title_notes", {}),
@@ -227,7 +283,7 @@ class Recommendations(BacklogController):
 
     @Slot(str, str, result=bool)
     def saveTitleNote(self, key, note):
-        if key not in self.bridge._by_id or len(note) > 800:
+        if key not in self.catalog.cards or len(note) > 800:
             return False
         try:
             notes = self.profile.read().get("title_notes", {})
@@ -346,9 +402,8 @@ class Recommendations(BacklogController):
         if action != "preview":
             self.status.update(error="", http=0)
         self.changed.emit()
-        bridge = self.bridge
-        views = bridge._by_id.copy() if history else None
-        language = bridge.languageId
+        views = self.catalog.cards.copy() if history else None
+        language = self.preferences.language_id
         turns = self._turns
         conversation_id = self._conversation_id
 
@@ -356,7 +411,7 @@ class Recommendations(BacklogController):
             result = {}
             try:
                 if action in ("ask", "preview"):
-                    data = request_data(self.profile.read(), prompt, language, turns, bridge.journal, views)
+                    data = request_data(self.profile.read(), prompt, language, turns, self.journal, views)
                 if action == "preview":
                     result = dict(preview=json.dumps(data, ensure_ascii=False, indent=2))
                 elif action == "ask":
@@ -371,7 +426,7 @@ class Recommendations(BacklogController):
                     if not cards:
                         raise Failure("repeated")
                     with ThreadPoolExecutor(max_workers=3) as pool:
-                        list(pool.map(lambda card: enrich(card, bridge.tmdb), cards))
+                        list(pool.map(lambda card: enrich(card, self.tmdb), cards))
                     result = dict(cards=cards, prompt=prompt, conversation_id=conversation_id)
                 elif action == "login":
                     result = self.plan.run(action, self.cancel, registration)
@@ -385,7 +440,7 @@ class Recommendations(BacklogController):
                 result = dict(error="network")
             except Exception:
                 # Jobs must always clear the busy state, including unexpected provider failures.
-                bridge.logger.exception("Recommendation job failed")
+                self.logger.exception("Recommendation job failed")
                 result = dict(error="service")
             try:
                 self.completed.emit(result)

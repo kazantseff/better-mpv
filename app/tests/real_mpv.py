@@ -102,7 +102,7 @@ def run(qt, exe, root, duration):
 
     def command(fn, condition):
         fn()
-        wait(lambda: not app._command_active and condition(app.player), str(fn))
+        wait(lambda: not app.components.commands.active and condition(app.player), str(fn))
 
     old_handler = qInstallMessageHandler(lambda level, context, message: errors.append(message))
     try:
@@ -122,7 +122,7 @@ def run(qt, exe, root, duration):
             wait(lambda: not app.playerBusy and app.player["path"] == path and app.player["position"] > 0, "play")
             panel = app.player
             assert panel["pid"] == process.pid and panel["current"]["inLibrary"]
-            assert abs(panel["position"] - (app.resume_start(12) if index == 0 else 0)) < 2, panel
+            assert abs(panel["position"] - (app.components.preferences.resume_start(12) if index == 0 else 0)) < 2, panel
             assert len(panel["audioTracks"]) == 2 and len(panel["subTracks"]) == 1
             assert app.player_manager._ipc.get_property("video-codec")
             if index:

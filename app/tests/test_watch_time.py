@@ -36,7 +36,7 @@ class WatchTimeTests(unittest.TestCase):
         self.addCleanup(app.shutdown)
         app.settings["library_roots"] = [str(self.root / "Media")]
         app.tmdb.prefetch = lambda shows: False
-        app._reload_library(True, True)
+        app.components.scans.reload(True, True)
         return app
 
     @staticmethod
@@ -60,7 +60,7 @@ class WatchTimeTests(unittest.TestCase):
             handle.write(text)
 
     def ingest(self):
-        return self.app.journal.ingest_ledger(self.app._resolve_watch_time)
+        return self.app.journal.ingest_ledger(self.app.components.history_actions.resolve)
 
     def session_seconds(self):
         with self.app.journal.db() as db:
@@ -129,7 +129,7 @@ class WatchTimeTests(unittest.TestCase):
         partial = self.event("partial", self.paths[1], days, started=now, at=now, position=100)
         self.append_ledger([first, replay, partial, first, replay])
         self.assertTrue(self.ingest())
-        app._reload_library()
+        app.components.scans.reload()
         key = app.libraryCard(0)["id"]
         app.openShow(key)
         self.assertEqual(app.selectedEpisode(0, 0)["playCount"], 2)
@@ -138,8 +138,8 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(app.selectedOverview["playCount"], 0)
         for i in (1, 2):
             self.append_ledger([dict(partial, id=f"finish-{i}", finished=True)])
-            self.assertTrue(app.journal.ingest_ledger(app._resolve_watch_time, progress=False))
-            app._reload_library()
+            self.assertTrue(app.journal.ingest_ledger(app.components.history_actions.resolve, progress=False))
+            app.components.scans.reload()
             self.assertEqual(app.selectedOverview["playCount"], i)
         app.markProgress(key, "", -1, False)
         self.assertEqual(self.open().libraryCard(0)["playCount"], 2)
@@ -151,7 +151,7 @@ class WatchTimeTests(unittest.TestCase):
                              started=now-60, at=now, finished=True) for i, path in enumerate(self.paths)]
         self.append_ledger(events)
         self.ingest()
-        app._reload_library()
+        app.components.scans.reload()
         self.assertEqual(app.libraryCard(0)["playCount"], 1)
         row = app.history["rows"][0]
         self.assertFalse(app.journal.remove_history(row["key"], "wrong", True))
@@ -181,7 +181,7 @@ class WatchTimeTests(unittest.TestCase):
         video.parent.mkdir()
         video.write_bytes(b"synthetic footage")
         self.assertEqual(app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")]), "")
-        hit = app._episode_index[normalize_key(video)]
+        hit = app.components.catalog.playable[normalize_key(video)]
         raw = dict(default_state(), path=str(video), connected=True, idle=False, duration=500, paused=False)
         for start in (100, 495, 495):
             for t in range(4):
@@ -189,7 +189,7 @@ class WatchTimeTests(unittest.TestCase):
                 app.journal.flush()
             app.journal.sample(default_state(), None, "", now=4)
         video.rename(video.with_name("Moved.mkv"))
-        app._reload_library(True)
+        app.components.scans.reload(True)
         self.assertEqual(app.libraryCard(0)["playCount"], 2)
 
     def test_late_ledger_and_saved_picks_survive_an_episode_move(self):
@@ -197,11 +197,11 @@ class WatchTimeTests(unittest.TestCase):
         app = self.app
         episode = Path(self.paths[0])
         episode.write_bytes(b"synthetic footage")
-        app._reload_library(True)
+        app.components.scans.reload(True)
         key = app.libraryCard(0)["id"]
         app.tmdb.cached = lambda show: dict(title="Test", year=2019)
-        app.tmdb.generation += 1
-        app._reload_library(True)
+        app.tmdb.cache.generation += 1
+        app.components.scans.reload(True)
         api = app.recommendations
         api.cards = parse_cards(json.dumps([dict(title="Test", year=2019, kind="series",
             format="tv", synopsis="Synopsis", why="Character growth")]))
@@ -216,9 +216,9 @@ class WatchTimeTests(unittest.TestCase):
         renamed = episode.with_name("Episode.S01E01.mkv")
         episode.rename(renamed)
         app = self.open()
-        app.journal.ingest_ledger(app._resolve_watch_time)
-        app._reload_library(True)
-        self.assertEqual(app._resume_target(str(renamed))[0], 90)
+        app.journal.ingest_ledger(app.components.history_actions.resolve)
+        app.components.scans.reload(True)
+        self.assertEqual(app.components.catalog.resume_target(str(renamed))[0], 90)
         self.assertEqual(app.annualReport(date.today().year)["top"][0]["key"], key)
         self.assertEqual(app.journal.options["collections"]["Selected"], [key])
         self.assertEqual(app.journal.options["tracks/" + key]["audio"]["id"], 2)
@@ -237,10 +237,10 @@ class WatchTimeTests(unittest.TestCase):
         self.append_ledger([event, dict(event, id="lua", finished=True, eof=False),
                             dict(event, id="legacy", finished=True)])
         self.ingest()
-        app._reload_library()
-        self.assertEqual(app._resume_target(path)[0], 98)
+        app.components.scans.reload()
+        self.assertEqual(app.components.catalog.resume_target(path)[0], 98)
         self.assertFalse(app.journal.play_counts())
-        hit = app._episode_index[normalize_key(path)]
+        hit = app.components.catalog.playable[normalize_key(path)]
         raw = dict(default_state(), path=path, connected=True, idle=False, duration=100)
         for tick in range(3):
             app.journal.sample(dict(raw, position=96+tick), hit, "Synthetic", now=tick)
@@ -249,8 +249,8 @@ class WatchTimeTests(unittest.TestCase):
         app.settings["end_threshold_seconds"] = 20
         self.append_ledger([dict(event, id="early", position=82, at=now+1)])
         self.ingest()
-        app._reload_library()
-        self.assertEqual(app._resume_target(path)[0], 0)
+        app.components.scans.reload()
+        self.assertEqual(app.components.catalog.resume_target(path)[0], 0)
         self.assertFalse(app.journal.play_counts())
         self.append_ledger([dict(event, id="end", eof=True, at=now+2)])
         self.ingest()
@@ -260,14 +260,14 @@ class WatchTimeTests(unittest.TestCase):
         path = Path(self.paths[0])
         hidden = path.with_suffix(".offline")
         path.rename(hidden)
-        self.app._reload_library(True)
-        self.assertNotIn(normalize_key(path), self.app._episode_index)
+        self.app.components.scans.reload(True)
+        self.assertNotIn(normalize_key(path), self.app.components.catalog.playable)
         now = time.time()
         day = date.today().isoformat()
         self.append_ledger([self.event("late", str(path), {day: 75}, started=now-75, at=now, finished=True)])
         self.assertTrue(self.ingest())
         hidden.rename(path)
-        self.app._reload_library(True)
+        self.app.components.scans.reload(True)
         self.assertEqual(self.session_seconds(), {day: 75})
         self.assertEqual(self.app.journal.play_counts()[normalize_key(path)], 1)
 
@@ -342,7 +342,7 @@ class WatchTimeTests(unittest.TestCase):
         app.settings["features"]["progress"] = True
         self.append_ledger([self.event("progress-only", self.paths[0], {today: 25.0},
                                        started=now - 60, at=now, position=77.0, finished=True)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {})
         progress = self.progress_row(self.paths[0])
         self.assertEqual((progress[1], progress[3]), (77.0, 1))
@@ -352,7 +352,7 @@ class WatchTimeTests(unittest.TestCase):
         app.settings["features"]["progress"] = False
         self.append_ledger([self.event("session-only", self.paths[1], {today: 30.0},
                                        started=now - 90, at=now, position=12.0)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {today: 30.0})
         self.assertIsNone(self.progress_row(self.paths[1]))
 
@@ -366,10 +366,10 @@ class WatchTimeTests(unittest.TestCase):
                            extra={"checkpoints": [[cutoff-1,day,2], [cutoff,day,3], [cutoff+2,day,5]]})
         self.append_ledger([event])
         app = self.open()
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {day: 2})
         self.append_ledger([event, dict(event, days={day: 10}, checkpoints=[], at=cutoff+7)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {day: 7})
 
     def test_excluded_time_stays_excluded_if_title_is_added_after_playback(self):
@@ -383,10 +383,10 @@ class WatchTimeTests(unittest.TestCase):
         app.setFeature("record", True)
         path.parent.mkdir()
         path.touch()
-        app._reload_library(True)
-        self.assertIn(normalize_key(path), app._episode_index)
+        app.components.scans.reload(True)
+        self.assertIn(normalize_key(path), app.components.catalog.playable)
         self.append_ledger([event, dict(event, days={day: 65}, at=now+5)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {day: 5})
 
     def test_switch_consumes_every_pending_batch_before_enabling_recording(self):
@@ -398,7 +398,7 @@ class WatchTimeTests(unittest.TestCase):
         self.append_ledger([{"padding": "x"*1_100_000}, {"padding": "x"*1_100_000}, event])
         app.setFeature("record", True)
         self.append_ledger([dict(event, days={day: 65}, at=now+5)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {day: 5})
 
     def test_recording_boundaries_survive_replay_restart_and_multiple_toggles(self):
@@ -415,15 +415,15 @@ class WatchTimeTests(unittest.TestCase):
         app.setFeature("record", True)
         app = self.open()
         self.append_ledger([sample(60, True), sample(65)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {day: 5})
         self.assertFalse(app.journal.play_counts())
         app.setFeature("record", False)
         self.append_ledger([sample(100)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         app.setFeature("record", True)
         self.append_ledger([sample(65), sample(103, True)])
-        app._ingest_watch_time()
+        app.components.history_actions.ingest()
         self.assertEqual(self.session_seconds(), {day: 8})
         self.assertEqual(app.journal.play_counts()[normalize_key(self.paths[0])], 1)
 
@@ -435,12 +435,12 @@ class WatchTimeTests(unittest.TestCase):
                                        started=now - 50, at=now, position=42.0)])
         raw = dict(default_state(), path=self.paths[0], connected=True, idle=False,
                    paused=False, duration=500.0, position=42.0, watch_time=True)
-        app._player_raw = raw
-        app._ledger_poll = 0.0
+        app.components.session.raw = raw
+        app.components.observer.ledger_poll = 0.0
 
         emitted = []
         app.activityChanged.connect(lambda: emitted.append(True))
-        app._observe_playback()
+        app.components.observer.observe()
         self.assertIsNone(app.journal.current)
         self.assertTrue(emitted)
         self.assertEqual(self.session_seconds(), {today: 42.0})
@@ -449,9 +449,9 @@ class WatchTimeTests(unittest.TestCase):
 
         # Legacy players without the script still use live sampling.
         raw_old = dict(raw, watch_time=False, position=43.0)
-        app._player_raw = raw_old
-        app._ledger_poll = time.monotonic()
-        app._observe_playback()
+        app.components.session.raw = raw_old
+        app.components.observer.ledger_poll = time.monotonic()
+        app.components.observer.observe()
         self.assertIsNotNone(app.journal.current)
         self.assertEqual(app.journal.current["path"], normalize_key(self.paths[0]))
 

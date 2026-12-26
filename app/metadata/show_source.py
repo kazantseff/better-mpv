@@ -1,7 +1,7 @@
 """Resolve an identity, acquire its details and build a typed cache record."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from config import parse_float, parse_int
@@ -37,7 +37,7 @@ class ShowSource:
             tmdb_id = self.lookup.search_show(show.get("folder") or "", token, category) or 0
         return tmdb_id, category, source
 
-    def fetch(self, show: dict[str, Any], epoch: int) -> ShowMetadata | None:
+    def fetch(self, show: Mapping[str, Any], epoch: int) -> ShowMetadata | None:
         token = self.token()
         if not token:
             self.cache.last_error = "no_token"

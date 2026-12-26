@@ -37,3 +37,56 @@ class MetadataCompositionTests(unittest.TestCase):
                 "seasons": {"1": {"episodes": {"1": {"title": "First"}}}}
             }
             self.assertEqual(EpisodeCache(cache).episode_title(show, 1, 1), "First")
+
+
+class DesktopCompositionTests(unittest.TestCase):
+    def test_navigation_cancels_pending_deletion_on_leave(self):
+        from desktop.pages import Navigator
+        from desktop.state import NavigationState
+
+        location = NavigationState("storage")
+        location.pending_deletion = ("synthetic", Mock())
+        events = Mock()
+        navigation = Navigator(location=location, events=events)
+        navigation.change_page("library")
+        self.assertIsNone(location.pending_deletion)
+        self.assertEqual(location.page, "library")
+        events.page_changed.emit.assert_called_once_with()
+        events.nav_section_changed.emit.assert_called_once_with()
+        navigation.change_page("library")
+        events.page_changed.emit.assert_called_once_with()
+
+    def test_command_queue_coalesces_absolute_changes_and_drops_stale_file_actions(self):
+        from desktop.state import Lifetime, PlaybackSession, ScanState
+        from playback.dispatch import CommandDispatcher
+        from playback.state import default_state
+
+        raw = default_state()
+        raw["path"] = "synthetic.mp4"
+        session = PlaybackSession(raw, {})
+        lifetime = Lifetime()
+        dispatch = CommandDispatcher(
+            player_manager=Mock(), events=Mock(), request_sync=Mock(), logger=Mock(),
+            lifetime=lifetime, session=session, scan_state=ScanState(lifetime),
+        )
+        dispatch.active = True
+        dispatch.enqueue_command("volume", {"value": 20})
+        dispatch.enqueue_command("volume", {"value": 40})
+        dispatch.enqueue_command("seek_by", {"value": 10})
+        dispatch.enqueue_command("seek_by", {"value": 10})
+        self.assertEqual(len(dispatch.pending), 3)
+        self.assertEqual(dispatch.pending[-1][-1], raw["path"])
+        dispatch.playback_changed(True, True)
+        self.assertEqual(list(dispatch.pending), [("volume", {"value": 40}, None)])
+        dispatch.playback_changed(False, True)
+        self.assertFalse(dispatch.pending)
+
+    def test_qt_interface_does_not_inherit_domain_logic(self):
+        from PySide6.QtCore import QObject
+        from bridge import ControlBridge
+        from recommendations import Recommendations
+        from tmdb import MetadataService
+
+        self.assertEqual(ControlBridge.__bases__, (QObject,))
+        self.assertEqual(Recommendations.__bases__, (QObject,))
+        self.assertEqual(MetadataService.__bases__, (object,))

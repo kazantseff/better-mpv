@@ -5,7 +5,7 @@ import os
 import shutil
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -88,7 +88,7 @@ class MetadataCache:
     def locale(self) -> str:
         return "en-US" if self.language == "en" else "ru-RU"
 
-    def cache_key(self, show: dict[str, Any]) -> str:
+    def cache_key(self, show: Mapping[str, Any]) -> str:
         if show.get("tmdb_ref"):
             return ("en:" if self.language == "en" else "") + "tmdb:" + show["tmdb_ref"]
         key = normalize_title(show.get("folder") or show.get("title") or "")
@@ -99,7 +99,7 @@ class MetadataCache:
 
     # Title mappings
 
-    def mapping_for(self, show: dict[str, Any]) -> dict[str, Any] | None:
+    def mapping_for(self, show: Mapping[str, Any]) -> dict[str, Any] | None:
         if not self.mappings_file:
             return None
         try:
@@ -143,7 +143,7 @@ class MetadataCache:
             return True
         return False
 
-    def needs_refresh(self, show: dict[str, Any], now: float | None = None) -> bool:
+    def needs_refresh(self, show: Mapping[str, Any], now: float | None = None) -> bool:
         now = time.time() if now is None else now
         key = self.cache_key(show)
         with self.lock:
@@ -169,7 +169,7 @@ class MetadataCache:
         entry = self.data["shows"].get(self.other_language_key(key))
         return entry if isinstance(entry, dict) else {}
 
-    def cached(self, show: dict[str, Any]) -> dict[str, Any] | None:
+    def cached(self, show: Mapping[str, Any]) -> dict[str, Any] | None:
         key = self.cache_key(show)
         with self.lock:
             entry = self.data["shows"].get(key) or self.other_language_entry(key)
@@ -191,7 +191,7 @@ class MetadataCache:
                 data[field] = None
         return data
 
-    def poster_file(self, show: dict[str, Any]) -> Path | None:
+    def poster_file(self, show: Mapping[str, Any]) -> Path | None:
         entry = self.cached(show)
         if not entry:
             return None
@@ -201,7 +201,7 @@ class MetadataCache:
         path = self.image_dir / filename
         return path if path.is_file() else None
 
-    def backdrop_file(self, show: dict[str, Any]) -> Path | None:
+    def backdrop_file(self, show: Mapping[str, Any]) -> Path | None:
         entry = self.cached(show)
         if not entry:
             return None

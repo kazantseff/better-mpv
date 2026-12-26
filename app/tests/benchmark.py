@@ -57,15 +57,15 @@ def disk_test(tmp):
             folder.mkdir(parents=True)
             for episode in range(1, 21):
                 (folder / f"Test S{season:02}E{episode:02}.mkv").touch()
-    app._reload_library(True, True)
+    app.components.scans.reload(True, True)
 
     def automatic():
         app.library._raw_time = 0
-        app._reload_library()
-        assert app._built["episode_count"] == 4500
+        app.components.scans.reload()
+        assert app.components.catalog.snapshot["episode_count"] == 4500
 
     sample("Expired scan, 4500 files", automatic, 5)
-    sample("Forced scan, 4500 files", lambda: app._reload_library(True), 5)
+    sample("Forced scan, 4500 files", lambda: app.components.scans.reload(True), 5)
     app.shutdown()
 
 
@@ -90,7 +90,7 @@ def ui_test(tmp):
     def progress():
         entries["0"]["position"] += 12
         history.write_text(json.dumps({"entries": entries}), encoding="utf-8")
-        app._reload_library()
+        app.components.scans.reload()
 
     def search():
         app.setSearch("001")
@@ -98,7 +98,7 @@ def ui_test(tmp):
         app.clearSearch()
 
     progress()
-    app._reload_library(True, True)
+    app.components.scans.reload(True, True)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("app", app)
     engine.load(QUrl.fromLocalFile(str(Path.cwd() / "qml" / "Main.qml")))
@@ -126,7 +126,7 @@ def ui_test(tmp):
     def playback():
         for _ in range(40):
             raw["position"] += 0.25
-            app._sync_player()
+            app.components.now_playing.sync()
             pump()
         assert app.player["position"] == raw["position"]
 

@@ -1,63 +1,23 @@
-"""Expose Qt properties and commands to QML. Background workers publish results through signals."""
+"""Qt interface for the desktop. Domain behavior lives in the injected controllers."""
 
 from __future__ import annotations
 
 import logging
-import os
-import re
-import secrets
-import sqlite3
-import threading
-import time
-from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from PySide6.QtCore import (
-    Property,
-    QObject,
-    QTimer,
-    QUrl,
-    Signal,
-    Slot,
-)
+from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
-import links
-import viewmodel as vm
-from config import APP_VERSION, load_settings, save_library_folders
-from diagnostics import setup_logger
-from headers import player_header, show_header
-from i18n import tr
-from library.index import CatalogIndex
-from library.rows import LibraryRows, card_at
-from library.storage import DeletionPlan, validate_missing
-from media import (
-    MediaLibrary,
-    clear_intro_skip_cache,
-    library_kind,
-    normalize_key,
-)
-from playback.controller import PlaybackController
-from player import PlayerError
-from recommendations import Recommendations
-from releases import ReleaseCalendar
-from tmdb import MetadataService, ProviderError, probe_providers
+from config import APP_VERSION
+from desktop.application import Desktop
+from desktop.events import WindowEvents
 
-LIST_PAGES = ("continue", "series", "anime", "movie", "library")
-NAV_PAGES = LIST_PAGES + (
-    "player",
-    "status",
-    "history",
-    "stats",
-    "storage",
-    "settings",
-    "backlog",
-    "calendar",
-)
-VALID_PAGES = NAV_PAGES + ("show",)
+# Qt accepts type names for container types. Its Python stubs only describe classes.
+QVARIANT_MAP = cast(type, "QVariantMap")
+QVARIANT_LIST = cast(type, "QVariantList")
+QSTRING_LIST = cast(type, "QStringList")
 
 
-class ControlBridge(PlaybackController):
-    # Property notifications
+class ControlBridge(QObject):
     pageChanged = Signal()
     navSectionChanged = Signal()
     searchChanged = Signal()
@@ -67,24 +27,32 @@ class ControlBridge(PlaybackController):
     storageChanged = Signal()
     countsChanged = Signal()
     selectedShowChanged = Signal()
-
     statusChanged = Signal()
     metaChanged = Signal()
     loadingChanged = Signal()
     libraryErrorChanged = Signal()
     busyChanged = Signal()
-
-    # QML events
     toast = Signal(str, str)
     checksFinished = Signal(object)
-
     _scanFinished = Signal(object, object, str)
     _statusFinished = Signal(object)
     _cacheFinished = Signal(str, str, object)
-
     rootsChanged = Signal()
     scanActiveChanged = Signal()
-    titleSuggestions = Signal(int, "QVariantList", str)
+    titleSuggestions = Signal(int, QVARIANT_LIST, str)
+    playerChanged = Signal()
+    playFinished = Signal(bool, str)
+    quitFinished = Signal()
+    _commandFinished = Signal(str, str)
+    playerPanelChanged = Signal()
+    slidersReset = Signal()
+    themeChanged = Signal()
+    languageChanged = Signal()
+    optionsChanged = Signal()
+    filtersChanged = Signal()
+    filterSelectionChanged = Signal()
+    activityChanged = Signal()
+    countdownChanged = Signal()
 
     def __init__(
         self,
@@ -97,1520 +65,522 @@ class ControlBridge(PlaybackController):
         external_pipe: str | None = None,
     ):
         super().__init__(parent)
-        from config import default_config_dir, default_state_dir
+        self.components = Desktop(
+            parent=self,
+            events=self._window_events(),
+            config_dir=config_dir,
+            state_dir=state_dir,
+            mpv_exe=mpv_exe,
+            extra_args=extra_args,
+            logger=logger,
+            external_pipe=external_pipe,
+        )
+        self.settings = self.components.settings
+        self.logger = self.components.logger
+        self.player_manager = self.components.player_manager
+        self.library = self.components.library
+        self.journal = self.components.journal
+        self.tmdb = self.components.tmdb
+        self._connect_signals()
 
-        config_path = os.path.abspath(config_dir) if config_dir else str(default_config_dir())
-        state_path = os.path.abspath(state_dir) if state_dir else str(default_state_dir())
-        self.settings = load_settings(config_path, state_path)
-        self.logger = logger or setup_logger(self.settings["control_dir"])
-        self.library = MediaLibrary(self.settings)
-        self._init_personal()
-        self._revealed = set()
-        self.tmdb = MetadataService(self.settings)
-        self._calendar = ReleaseCalendar(self)
-        self._suggestion_seq = 0
-        self._suggestion_slots = threading.BoundedSemaphore(2)
-        self._recommendations = Recommendations(self)
-        self.started_at = time.time()
-        self.checks: dict[str, Any] | None = None
+    def _window_events(self) -> WindowEvents:
+        return WindowEvents(
+            page_changed=self.pageChanged,
+            nav_section_changed=self.navSectionChanged,
+            search_changed=self.searchChanged,
+            header_changed=self.headerChanged,
+            continue_shows_changed=self.continueShowsChanged,
+            library_shows_changed=self.libraryShowsChanged,
+            storage_changed=self.storageChanged,
+            counts_changed=self.countsChanged,
+            selected_show_changed=self.selectedShowChanged,
+            status_changed=self.statusChanged,
+            meta_changed=self.metaChanged,
+            loading_changed=self.loadingChanged,
+            library_error_changed=self.libraryErrorChanged,
+            busy_changed=self.busyChanged,
+            toast=self.toast,
+            checks_finished=self.checksFinished,
+            scan_finished=self._scanFinished,
+            status_finished=self._statusFinished,
+            cache_finished=self._cacheFinished,
+            roots_changed=self.rootsChanged,
+            scan_active_changed=self.scanActiveChanged,
+            title_suggestions=self.titleSuggestions,
+            player_changed=self.playerChanged,
+            play_finished=self.playFinished,
+            quit_finished=self.quitFinished,
+            command_finished=self._commandFinished,
+            player_panel_changed=self.playerPanelChanged,
+            sliders_reset=self.slidersReset,
+            theme_changed=self.themeChanged,
+            language_changed=self.languageChanged,
+            options_changed=self.optionsChanged,
+            filters_changed=self.filtersChanged,
+            filter_selection_changed=self.filterSelectionChanged,
+            activity_changed=self.activityChanged,
+            countdown_changed=self.countdownChanged,
+        )
 
-        self._init_navigation()
-        self._init_catalog()
-        self._init_workers()
-        self._init_playback(mpv_exe, extra_args, external_pipe)
-
-    def _init_navigation(self):
-        self._page = "continue" if self.features["continuePage"] else "library"
-        self._nav_section = self._return_page = self._page
-        self._search = ""
-        self._selected_id = ""
-        self._header_title = tr("Продолжить просмотр") if self._page == "continue" else tr("Вся библиотека")
-        self._header_subtitle = tr("Загрузка библиотеки…")
-
-    def _init_catalog(self):
-        self._built: dict[str, Any] | None = None
-        self._library_snapshot = self._storage_snapshot = None
-        self._catalog_index = CatalogIndex()
-        self._all_views: list[dict[str, Any]] = []
-        self._by_id: dict[str, dict[str, Any]] = {}
-        self._continue_views: list[dict[str, Any]] = []
-        self._library_views: list[dict[str, Any]] = []
-        self._library_rows = LibraryRows(self)
-        self._selected_view: dict[str, Any] = {}
-        self._counts: dict[str, Any] = {
-            "continue": 0,
-            "series": 0,
-            "anime": 0,
-            "movie": 0,
-            "all": 0,
-            "missing": {},
-        }
-        self._status: dict[str, Any] = {}
-
-    def _init_workers(self):
-        self._loading = True
-        self._library_error = ""
-        self._refresh_busy = False
-        self._rescan_busy = False
-        self._checks_busy = False
-        self._cache_busy = ""
-        self._meta_fetching = False
-
-        # Internal helpers
-        self._last_meta_gen = -1
-        self._progress_mtime = ()
-        self._started = False
-        self._timer: QTimer | None = None
-        self._reload_timer: QTimer | None = None
+    def _connect_signals(self) -> None:
         self.checksFinished.connect(self._on_checks_finished)
-        self._async_scans = False
-        self._scan_active = False
-        self._scan_pending: set[str] = set()
-        self._scan_epoch = self.tmdb.cache_epoch
         self._scanFinished.connect(self._on_scan_finished)
-        self._view_sources: dict[str, dict[str, Any]] = {}
-        self._view_generation = -1
-        self._views_pending = False
-        self._published_revisions = self.tmdb.revisions()
         self._cacheFinished.connect(self._finish_cache_clear)
-        self._roots: list[dict[str, Any]] = []
-        self._status_active = False
-        self._status_pending = False
         self._statusFinished.connect(self._on_status_finished)
-        self._closing = False
-        self._deletion = None
+        self.playFinished.connect(self._on_play_finished)
+        self.quitFinished.connect(self._on_quit_finished)
+        self._commandFinished.connect(self._on_command_finished)
+        self.playerChanged.connect(self._notify_panel)
+        self.busyChanged.connect(self._discard_obsolete_commands)
 
-    # ------------------------------------------------------------------
-    # Initialization
-    # ------------------------------------------------------------------
+    page = Property(str, lambda self: self.components.location.page, notify=pageChanged)
+    navSection = Property(str, lambda self: self.components.location.nav_section, notify=navSectionChanged)
+    search = Property(str, lambda self: self.components.location.search, notify=searchChanged)
+    headerTitle = Property(str, lambda self: self.components.location.header_title, notify=headerChanged)
+    headerSubtitle = Property(
+        str, lambda self: self.components.location.header_subtitle, notify=headerChanged
+    )
+    continueShows = Property(
+        QVARIANT_LIST, lambda self: self.components.catalog.continue_cards, notify=continueShowsChanged
+    )
+    libraryShows = Property(
+        QVARIANT_LIST, lambda self: self.components.catalog.visible_cards, notify=libraryShowsChanged
+    )
+    counts = Property(QVARIANT_MAP, lambda self: self.components.catalog.counts, notify=countsChanged)
+    selectedShow = Property(
+        QVARIANT_MAP, lambda self: self.components.location.selected_view or {}, notify=selectedShowChanged
+    )
+    status = Property(QVARIANT_MAP, lambda self: self.components.status_page.report, notify=statusChanged)
+    metaFetching = Property(
+        bool, lambda self: self.components.scan_state.fetching_metadata, notify=metaChanged
+    )
+    loading = Property(bool, lambda self: self.components.scan_state.loading, notify=loadingChanged)
+    libraryError = Property(
+        str, lambda self: self.components.scan_state.library_error, notify=libraryErrorChanged
+    )
+    refreshBusy = Property(bool, lambda self: self.components.scan_state.refresh_busy, notify=busyChanged)
+    rescanBusy = Property(bool, lambda self: self.components.scan_state.rescan_busy, notify=busyChanged)
+    checksBusy = Property(bool, lambda self: self.components.status_page.checks_busy, notify=busyChanged)
+    cacheBusy = Property(str, lambda self: self.components.cleanup.cache_busy, notify=busyChanged)
+    playerBusy = Property(bool, lambda self: self.components.session.busy, notify=busyChanged)
+    busyText = Property(str, lambda self: self.components.session.busy_text, notify=busyChanged)
+    version = Property(str, lambda self: APP_VERSION, constant=True)
+    player = Property(QVARIANT_MAP, lambda self: self.components.session.view, notify=playerChanged)
+    recommendations = Property(QObject, lambda self: self.components.recommendations, constant=True)
+    libraryRows = Property(QObject, lambda self: self.components.cards.library_rows, constant=True)
+    librarySize = Property(int, lambda self: self.components.cards.library_size, notify=libraryShowsChanged)
+    latestCard = Property(
+        QVARIANT_MAP, lambda self: self.components.cards.latest_card, notify=continueShowsChanged
+    )
+    selectedOverview = Property(
+        QVARIANT_MAP, lambda self: self.components.cards.selected_overview, notify=selectedShowChanged
+    )
+    storage = Property(
+        QVARIANT_MAP, lambda self: self.components.storage_actions.storage, notify=storageChanged
+    )
+    libraryRoots = Property(
+        QVARIANT_LIST, lambda self: self.components.folders.library_roots, notify=rootsChanged
+    )
+    scanActive = Property(bool, lambda self: self.components.folders.scan_active, notify=scanActiveChanged)
+    statusOverview = Property(
+        QVARIANT_MAP, lambda self: self.components.status_page.status_overview, notify=statusChanged
+    )
+    releases = Property(QObject, lambda self: self.components.calendar, constant=True)
+    playbackSummary = Property(
+        QVARIANT_MAP, lambda self: self.components.now_playing.playback_summary, notify=playerChanged
+    )
+    playerTime = Property(
+        QVARIANT_MAP, lambda self: self.components.now_playing.player_time, notify=playerChanged
+    )
+    playerPanel = Property(
+        QVARIANT_MAP, lambda self: self.components.now_playing.player_panel, notify=playerPanelChanged
+    )
+    playerIndicator = Property(
+        QVARIANT_MAP, lambda self: self.components.now_playing.player_indicator, notify=playerPanelChanged
+    )
+    embeddedVideo = Property(
+        bool, lambda self: self.components.controls.embedded_video, notify=playerPanelChanged
+    )
+    following = Property(
+        QSTRING_LIST, lambda self: self.components.preferences.following, notify=optionsChanged
+    )
+    languageId = Property(str, lambda self: self.components.preferences.language_id, notify=languageChanged)
+    translations = Property(
+        QVARIANT_MAP, lambda self: self.components.preferences.translations, notify=languageChanged
+    )
+    themeId = Property(str, lambda self: self.components.preferences.theme_id, notify=themeChanged)
+    features = Property(
+        QVARIANT_MAP, lambda self: self.components.preferences.features, notify=optionsChanged
+    )
+    subtitleStyle = Property(
+        QVARIANT_MAP, lambda self: self.components.styles.subtitle_style, notify=optionsChanged
+    )
+    rewindSeconds = Property(
+        int, lambda self: self.components.preferences.rewind_seconds, notify=optionsChanged
+    )
+    autoplay = Property(bool, lambda self: self.components.autoplay_actions.autoplay, notify=optionsChanged)
+    countdown = Property(
+        QVARIANT_MAP, lambda self: self.components.autoplay_actions.countdown, notify=countdownChanged
+    )
+    history = Property(
+        QVARIANT_MAP, lambda self: self.components.history_actions.history, notify=activityChanged
+    )
+    statistics = Property(
+        QVARIANT_MAP, lambda self: self.components.history_actions.statistics, notify=activityChanged
+    )
+    recordedYears = Property(
+        QVARIANT_LIST, lambda self: self.components.history_actions.recorded_years, notify=activityChanged
+    )
+    collections = Property(QVARIANT_MAP, lambda self: self.components.grid.collections, notify=optionsChanged)
+    filters = Property(QVARIANT_MAP, lambda self: self.components.grid.filters, notify=filtersChanged)
+    facets = Property(QVARIANT_MAP, lambda self: self.components.grid.facets, notify=filtersChanged)
 
     def initialize(self) -> None:
-        if self._started:
-            return
-        self._started = True
+        return self.components.loop.initialize()
 
-        self._reload_timer = QTimer(self)
-        self._reload_timer.setSingleShot(True)
-        self._reload_timer.timeout.connect(self._scheduled_reload)
-
-        self._reload_library(force_scan=True, initial=True)
-
-        self._timer = QTimer(self)
-        self._timer.setInterval(150)
-        self._timer.timeout.connect(self._tick)
-        self._timer.start()
-
-        threading.Thread(target=self._reconnect_worker, name="native-reconnect", daemon=True).start()
-        self._sync_player()
-
-    def _get_page(self) -> str:
-        return self._page
-
-    page = Property(str, _get_page, notify=pageChanged)
-
-    def _get_nav_section(self) -> str:
-        return self._nav_section
-
-    navSection = Property(str, _get_nav_section, notify=navSectionChanged)
-
-    def _get_search(self) -> str:
-        return self._search
-
-    search = Property(str, _get_search, notify=searchChanged)
-
-    def _get_header_title(self) -> str:
-        return self._header_title
-
-    headerTitle = Property(str, _get_header_title, notify=headerChanged)
-
-    def _get_header_subtitle(self) -> str:
-        return self._header_subtitle
-
-    headerSubtitle = Property(str, _get_header_subtitle, notify=headerChanged)
-
-    def _get_continue_shows(self) -> list[dict[str, Any]]:
-        return self._continue_views
-
-    continueShows = Property("QVariantList", _get_continue_shows, notify=continueShowsChanged)
-
-    def _get_library_shows(self) -> list[dict[str, Any]]:
-        return self._library_views
-
-    libraryShows = Property("QVariantList", _get_library_shows, notify=libraryShowsChanged)
-
-    # Project visible rows on demand while keeping the full models available through the existing properties.
-    @Property(QObject, constant=True)
-    def recommendations(self):
-        return self._recommendations
-
-    @Property(QObject, constant=True)
-    def libraryRows(self) -> QObject:
-        return self._library_rows
-
-    @Property(int, notify=libraryShowsChanged)
-    def librarySize(self) -> int:
-        return len(self._library_views)
-
-    @Slot(int, result="QVariantMap")
+    @Slot(int, result=QVARIANT_MAP)
     def libraryCard(self, index: int) -> dict[str, Any]:
-        return card_at(self._library_views, index)
+        return self.components.cards.library_card(index)
 
-    @Property("QVariantMap", notify=continueShowsChanged)
-    def latestCard(self) -> dict[str, Any]:
-        return card_at(self._continue_views, 0)
-
-    @Slot(int, result="QVariantMap")
+    @Slot(int, result=QVARIANT_MAP)
     def continueCard(self, index: int) -> dict[str, Any]:
-        return card_at(self._continue_views, index)
+        return self.components.cards.continue_card(index)
 
-    @Property("QVariantMap", notify=selectedShowChanged)
-    def selectedOverview(self) -> dict[str, Any]:
-        show = self._selected_view.copy()
-        if show:
-            seasons = []
-            for item in show["seasons"]:
-                season = item.copy()
-                season["rowCount"] = len(season.pop("episodes"))
-                seasons.append(season)
-            show["seasons"] = seasons
-        return show
-
-    @Slot(int, int, result="QVariantMap")
+    @Slot(int, int, result=QVARIANT_MAP)
     def selectedEpisode(self, season_index: int, index: int) -> dict[str, Any]:
-        seasons = self._selected_view.get("seasons") or []
-        if not 0 <= season_index < len(seasons):
-            return {}
-        episodes = seasons[season_index]["episodes"]
-        return self._episode_display(episodes[index]) if 0 <= index < len(episodes) else {}
-
-    def _episode_display(self, episode):
-        if not self.features["spoilers"] or episode.get("finished"):
-            return episode
-        if normalize_key(episode["path"]) in self._revealed:
-            return dict(episode, revealed=True)
-        return dict(
-            episode,
-            concealed=True,
-            episodeTitle="",
-            filename="",
-            stillUrl="",
-            hasRating=False,
-            ratingText="",
-            ratingVotes=0,
-            rating=0,
-            ratingSource="",
-        )
+        return self.components.cards.selected_episode(season_index, index)
 
     @Slot(str)
     def revealEpisode(self, path):
-        key = normalize_key(path)
-        self._revealed.symmetric_difference_update({key})
-        self.selectedShowChanged.emit()
-        self._refresh_player_view()
+        return self.components.navigation.reveal_episode(path)
 
-    @Property("QVariantMap", notify=storageChanged)
-    def storage(self):
-        return vm.storage_report(self._built_by_id, self._by_id)
-
-    @Slot(result="QVariantList")
+    @Slot(result=QVARIANT_LIST)
     def missingTitles(self):
-        return [
-            dict(id=v["id"], title=v["displayTitle"])
-            for v in self._all_views
-            if v.get("missing") and self._page in ("library", v["kind"])
-        ]
+        return self.components.storage_actions.missing_titles()
 
-    @Slot("QStringList", bool)
+    @Slot(QSTRING_LIST, bool)
     def removeMissingTitles(self, ids, erase):
-        keys = set(ids)
-        if not keys:
-            return
-        try:
-            validate_missing(keys, self._built_by_id, self.settings["library_roots"])
-            self.journal.remove_titles(keys, erase)
-        except (ValueError, sqlite3.Error) as exc:
-            self.toast.emit(str(exc), "error")
-        else:
-            self.optionsChanged.emit()
-            self.activityChanged.emit()
-        self._reload_library(force_scan=True)
+        return self.components.storage_actions.remove_missing_titles(ids, erase)
 
-    def _deletion_snapshot(self, key):
-        show = self._built_by_id.get(key)
-        if (
-            self._page != "storage"
-            or not show
-            or show.get("missing")
-            or show.get("fileless")
-            or self._player_busy
-            or self._rescan_busy
-        ):
-            raise ValueError(tr("Обновите библиотеку и повторите попытку"))
-        if not self.features.get("storage"):
-            raise ValueError(tr("Хранилище отключено"))
-        roots = tuple(Path(root) for root in self.settings["library_roots"])
-        state = self.player_manager.state()
-        active = state.get("path") if state.get("running") and not state.get("idle") else None
-        return DeletionPlan.capture(show, roots, active)
-
-    @Slot(str, result="QVariantMap")
+    @Slot(str, result=QVARIANT_MAP)
     def prepareDeletion(self, key):
-        self._deletion = None
-        try:
-            plan = self._deletion_snapshot(key)
-        except (OSError, RuntimeError, ValueError) as exc:
-            self.toast.emit(str(exc), "error")
-            return {}
-        token = secrets.token_hex(16)
-        self._deletion = token, plan
-        return dict(
-            token=token,
-            title=self._by_id[key]["displayTitle"],
-            kind=self._by_id[key]["kind"],
-            files=[str(file.path) for file in plan.files],
-            amount=vm.fmt_bytes(sum(file.size for file in plan.files)),
-        )
+        return self.components.storage_actions.prepare_deletion(key)
 
     @Slot()
     def cancelDeletion(self):
-        self._deletion = None
+        return self.components.pages.cancel_deletion()
 
     @Slot(str)
     def confirmDeletion(self, token):
-        pending, self._deletion = self._deletion, None
-        if not pending or pending[0] != token:
-            return
-        _, plan = pending
-        message, kind = plan.execute(self._deletion_snapshot, self._built_by_id, self.journal)
-        if self._async_scans:
-            self._request_scan("deletion")
-        else:
-            self._reload_library(force_scan=True)
-        self.toast.emit(message, kind)
+        return self.components.storage_actions.confirm_deletion(token)
 
-    @Property("QVariantList", notify=rootsChanged)
-    def libraryRoots(self) -> list[dict[str, Any]]:
-        return self._roots
-
-    @Property(bool, notify=scanActiveChanged)
-    def scanActive(self) -> bool:
-        return self._scan_active
-
-    @Slot(result="QVariantList")
+    @Slot(result=QVARIANT_LIST)
     def configuredFolders(self) -> list[dict[str, Any]]:
         # Settings remain accessible before the first successful scan.
-        scanned = {row["path"]: row for row in self._roots}
-        return [
-            {
-                "path": path,
-                "kind": library_kind(path, self.settings["library_kinds"]),
-                "missing": scanned.get(path, {}).get("exists") is False,
-            }
-            for path in self.settings["library_roots"]
-        ]
+        return self.components.folders.configured_folders()
 
     @Slot(str, result=QUrl)
     def folderUrl(self, path: str) -> QUrl:
-        return QUrl.fromLocalFile(path)
+        return self.components.folders.folder_url(path)
 
-    @Slot(QUrl, result="QVariantMap")
+    @Slot(QUrl, result=QVARIANT_MAP)
     def selectedFolder(self, url: QUrl) -> dict[str, Any]:
-        if not url.isLocalFile() or not url.toLocalFile():
-            return {}
-        path = os.path.normpath(url.toLocalFile())
-        return {"path": path, "kind": library_kind(path, self.settings["library_kinds"]), "missing": False}
+        return self.components.folders.selected_folder(url)
 
-    @Slot("QVariantList", result=str)
+    @Slot(QVARIANT_LIST, result=str)
     def saveLibraryFolders(self, folders: list[dict[str, str]]) -> str:
-        if self._scan_active:
-            return tr("Дождитесь завершения сканирования.")
-        try:
-            save_library_folders(self.settings, folders)
-        except UnicodeError:
-            return tr("Не удалось прочитать или записать resume_last.conf в кодировке UTF-8.")
-        except ValueError as exc:
-            return str(exc)
-        except OSError as exc:
-            return tr("Не удалось сохранить resume_last.conf. {}").format(exc.strerror or exc)
-        self.rescan()
-        return ""
+        return self.components.folders.save_library_folders(folders)
 
-    @Property("QVariantMap", notify=statusChanged)
-    def statusOverview(self) -> dict[str, Any]:
-        result = self._status.copy()
-        if result.get("intro_skip"):
-            intro = result["intro_skip"].copy()
-            intro["entriesCount"] = len(intro.pop("entries"))
-            result["intro_skip"] = intro
-        return result
-
-    @Slot(int, result="QVariantMap")
+    @Slot(int, result=QVARIANT_MAP)
     def introEntry(self, index: int) -> dict[str, Any]:
-        entries = self._status.get("intro_skip", {}).get("entries", [])
-        return entries[index] if 0 <= index < len(entries) else {}
-
-    def _get_counts(self) -> dict[str, Any]:
-        return self._counts
-
-    counts = Property("QVariantMap", _get_counts, notify=countsChanged)
-
-    def _get_selected_show(self) -> dict[str, Any]:
-        return self._selected_view
-
-    selectedShow = Property("QVariantMap", _get_selected_show, notify=selectedShowChanged)
-
-    def _get_status(self) -> dict[str, Any]:
-        return self._status
-
-    status = Property("QVariantMap", _get_status, notify=statusChanged)
-
-    def _get_meta_fetching(self) -> bool:
-        return self._meta_fetching
-
-    metaFetching = Property(bool, _get_meta_fetching, notify=metaChanged)
-
-    def _get_loading(self) -> bool:
-        return self._loading
-
-    loading = Property(bool, _get_loading, notify=loadingChanged)
-
-    def _get_library_error(self) -> str:
-        return self._library_error
-
-    libraryError = Property(str, _get_library_error, notify=libraryErrorChanged)
-
-    def _get_refresh_busy(self) -> bool:
-        return self._refresh_busy
-
-    refreshBusy = Property(bool, _get_refresh_busy, notify=busyChanged)
-
-    def _get_rescan_busy(self) -> bool:
-        return self._rescan_busy
-
-    rescanBusy = Property(bool, _get_rescan_busy, notify=busyChanged)
-
-    def _get_checks_busy(self) -> bool:
-        return self._checks_busy
-
-    checksBusy = Property(bool, _get_checks_busy, notify=busyChanged)
-
-    def _get_cache_busy(self) -> str:
-        return self._cache_busy
-
-    cacheBusy = Property(str, _get_cache_busy, notify=busyChanged)
-
-    def _get_player_busy(self) -> bool:
-        return self._player_busy
-
-    playerBusy = Property(bool, _get_player_busy, notify=busyChanged)
-
-    def _get_busy_text(self) -> str:
-        return self._player_busy_text
-
-    busyText = Property(str, _get_busy_text, notify=busyChanged)
-
-    def _get_version(self) -> str:
-        return APP_VERSION
-
-    version = Property(str, _get_version, constant=True)
-
-    def _emit_busy(self) -> None:
-        self.busyChanged.emit()
-
-    def _emit_meta(self) -> None:
-        self.metaChanged.emit()
-
-    # ------------------------------------------------------------------
-    # Library refresh
-    # ------------------------------------------------------------------
-
-    def _file_mtime(self) -> tuple:
-        stamps = []
-        for key in ("resume_state_file", "resume_legacy_state_file"):
-            path = self.settings.get(key)
-            if path:
-                try:
-                    info = os.stat(path)
-                    stamps.append((info.st_mtime_ns, info.st_size))
-                except OSError:
-                    stamps.append(None)
-        return tuple(stamps)
-
-    @property
-    def _built_by_id(self):
-        return self._catalog_index.shows
-
-    @property
-    def _episode_index(self):
-        return self._catalog_index.playable
-
-    @property
-    def _retained_episodes(self):
-        return self._catalog_index.retained
-
-    def _updated_views(self, built: dict[str, Any], generation: int) -> list[dict[str, Any]]:
-        # Workers read one complete, published snapshot.
-        sources, views = self._view_sources, self._by_id
-        same_meta = self._view_generation == generation
-        epoch, revisions = self.tmdb.revisions()
-        old_epoch, old_revisions = self._published_revisions
-        check_keys = epoch == old_epoch and revisions != old_revisions
-        result = []
-        for show in built["shows"]:
-            key = show["id"]
-            reuse = same_meta
-            if not reuse and check_keys:
-                meta_key = self.tmdb.cache_key(show)
-                reuse = revisions.get(meta_key) == old_revisions.get(meta_key)
-            if reuse and sources.get(key) is show and key in views:
-                result.append(views[key])
-            else:
-                result.append(vm.build_show_view(show, self.tmdb))
-        return result
+        return self.components.status_page.intro_entry(index)
 
     def enable_async_scans(self) -> None:
-        """Scan off the GUI thread and publish snapshots on the Qt thread."""
-        self._async_scans = True
-
-    def _request_scan(self, reason: str) -> None:
-        if self._closing:
-            return
-        self._scan_pending.add(reason)
-        self._scan_epoch = self.tmdb.cache_epoch
-        self._start_pending_scan()
-
-    def _start_pending_scan(self) -> None:
-        if self._scan_active:
-            return
-        # Coalesce requests into a single scan. A full directory rescan
-        # takes precedence over a progress refresh.
-        reasons, self._scan_pending = self._scan_pending, set()
-        self._scan_active = True
-        self.scanActiveChanged.emit()
-        threading.Thread(
-            target=self._scan_worker,
-            args=(reasons, self._scan_epoch),
-            name="native-scan",
-            daemon=True,
-        ).start()
-
-    def _scan_worker(self, reasons: set[str], epoch: int) -> None:
-        result = None
-        error = ""
-        try:
-            mtime = self._file_mtime()
-            if "folders" in reasons:
-                self.library.expire_scan()
-            built = self.library.build(
-                force_scan=bool(reasons & {"initial", "rescan", "deletion", "language"})
-            )
-            if not self._closing and self.features["online"]:
-                shows = built.get("shows") or []
-                if reasons == {"folders"}:
-                    shows = [s for s in shows if s["id"] not in self._built_by_id]
-                if shows or reasons != {"folders"}:
-                    self.tmdb.prefetch(shows, expected_epoch=epoch)
-            generation = self.tmdb.generation
-            views = self._updated_views(built, generation)
-            result = built, views, mtime, generation, self._catalog_index.update(built)
-        except Exception as exc:
-            self.logger.exception("library scan failed")
-            error = str(exc) or tr("Ошибка загрузки библиотеки")
-        if not self._closing:
-            self._scanFinished.emit(reasons, result, error)
+        return self.components.scans.enable_async_scans()
 
     @Slot(object, object, str)
     def _on_scan_finished(self, reasons: set[str], result: Any, error: str) -> None:
-        if self._closing:
-            return
-        if error:
-            self._library_error = error
-            self.libraryErrorChanged.emit()
-            self.toast.emit(error, "error")
-        else:
-            built, views, mtime, generation, indices = result
-            self._install_library(built)
-            self._catalog_index = indices
-            self._request_current_episode_ratings(self._player_raw)
-            self._prefetch_metadata(built)
-            # Progress or artwork may have changed during the scan.
-            if mtime != self._progress_mtime:
-                self._scan_pending.add("progress")
-            if generation != self.tmdb.generation:
-                self._rebuild_views_only()
-            else:
-                self._publish_views(views)
-            self._refresh_player_view()
-            if "refresh" in reasons:
-                self._sync_player()
-            if self._page == "status" or "rescan" in reasons or ("refresh" in reasons and self._status):
-                self._refresh_status()
-
-        if "initial" in reasons:
-            self._loading = False
-            self.loadingChanged.emit()
-            self._update_header(force=True)
-        if "refresh" in reasons or "rescan" in reasons:
-            if "refresh" in reasons:
-                self._refresh_busy = False
-            if "rescan" in reasons:
-                self._rescan_busy = False
-            self._emit_busy()
-            if not error:
-                message = tr("Библиотека пересканирована") if "rescan" in reasons else tr("Данные обновлены")
-                self.toast.emit(message, "success")
-        self._scan_active = False
-        if self._scan_pending:
-            self._start_pending_scan()
-        else:
-            self.scanActiveChanged.emit()
-
-    def _reload_library(self, force_scan: bool = False, initial: bool = False) -> None:
-        if self._async_scans:
-            self._request_scan("initial" if initial else "rescan" if force_scan else "progress")
-            return
-        try:
-            built = self.library.build(force_scan=force_scan)
-        except Exception as exc:  # noqa: BLE001
-            self.logger.exception("library build failed")
-            self._library_error = str(exc) or tr("Ошибка загрузки библиотеки")
-            self._loading = False
-            self.loadingChanged.emit()
-            self.libraryErrorChanged.emit()
-            if not initial:
-                self.toast.emit(self._library_error, "error")
-            return
-        self._install_library(built)
-        self._finish_synchronous_scan(built, initial)
-
-    def _install_library(self, built: dict[str, Any]) -> None:
-        self._built = built
-        self._library_snapshot = built.get("catalog_revision")
-        self._views_pending = True
-        roots = built.get("roots") or []
-        if roots != self._roots:
-            self._roots = roots
-            self.rootsChanged.emit()
-        self._library_error = ""
-        self.libraryErrorChanged.emit()
-
-    def _finish_synchronous_scan(self, built: dict[str, Any], initial: bool) -> None:
-        self._catalog_index = self._catalog_index.update(built)
-        self._request_current_episode_ratings(self._player_raw)
-        self._prefetch_metadata(built)
-        self._finish_library_reload(initial)
-
-    def _prefetch_metadata(self, built: dict[str, Any]) -> None:
-        self._progress_mtime = self._file_mtime()
-
-        gen_before = self.tmdb.generation
-        if self._async_scans:
-            # The windowed app has already checked files in _scan_worker.
-            self._sync_metadata_state(gen_before)
-            return
-        if self.features["online"]:
-            self.tmdb.prefetch(built.get("shows") or [])
-        self._sync_metadata_state(gen_before)
-
-    def _sync_metadata_state(self, gen_before: int) -> None:
-        self._last_meta_gen = gen_before
-        fetching_now = self.tmdb.is_fetching()
-        if fetching_now != self._meta_fetching:
-            self._meta_fetching = fetching_now
-            self.metaChanged.emit()
-
-    def _language_changed(self) -> None:
-        if self._player_raw.get("connected"):
-            self._command("language")
-        self._view_sources = {}
-        self._update_header(force=True)
-        self._refresh_player_view()
-        self.activityChanged.emit()
-        self.storageChanged.emit()
-        if self._status or self._status_active:
-            self._refresh_status()
-        # A fresh scan also regenerates season names and cached movie labels.
-        if self._async_scans:
-            self._request_scan("language")
-        else:
-            self._reload_library(force_scan=True)
-
-    def _finish_library_reload(self, initial: bool) -> None:
-        self._rebuild_views_only()
-        self._refresh_player_view()
-        if initial:
-            self._loading = False
-            self.loadingChanged.emit()
-            self._update_header(force=True)
-
-        # A metadata update during view construction changes the generation,
-        # so the next tick will rebuild the lists.
-
-    def _rebuild_views_only(self) -> None:
-        if self._built is None:
-            return
-        if self._view_sources and (self._views_pending or self._async_scans):
-            self._publish_views(self._updated_views(self._built, self.tmdb.generation))
-            return
-        views = [vm.build_show_view(show, self.tmdb) for show in self._built.get("shows") or []]
-        self._publish_views(views)
-
-    def _publish_views(self, views: list[dict[str, Any]]) -> None:
-        self._views_pending = False
-        storage_dirty = (
-            self._view_generation != self._last_meta_gen or self._storage_snapshot != self._library_snapshot
-        )
-        self._storage_snapshot = self._library_snapshot
-        self._view_sources = self._built_by_id
-        self._view_generation = self._last_meta_gen
-        if self.tmdb.generation == self._view_generation:
-            self._published_revisions = self.tmdb.revisions()
-        if len(views) == len(self._all_views) and all(a is b for a, b in zip(views, self._all_views)):
-            self._update_header()
-            return
-        refresh_history = self._page == "history" and (
-            self._by_id.keys() != self._built_by_id.keys()
-            or any(
-                self._by_id[v["id"]]["posterUrl"] != v["posterUrl"]
-                or self._by_id[v["id"]]["displayTitle"] != v["displayTitle"]
-                for v in views
-            )
-        )
-        self._all_views = views
-        facets = dict(
-            genre=sorted({g for v in views for g in v["genres"]}),
-            year=sorted({v["yearText"] for v in views if v["yearText"]}, reverse=True),
-        )
-        if self._facets != facets:
-            self._facets = facets
-            self.filtersChanged.emit()
-        self._by_id = {view["id"]: view for view in views}
-        self._recommendations.sync_library()
-        if storage_dirty:
-            self.storageChanged.emit()
-        if refresh_history:
-            self.activityChanged.emit()
-        self._continue_views = [view for view in views if self._built_by_id[view["id"]]["can_continue"]]
-        self.continueShowsChanged.emit()
-
-        series_count = sum(1 for view in views if view.get("kind") == "series")
-        anime_count = sum(1 for view in views if view.get("kind") == "anime")
-        counts = {
-            "continue": len(self._continue_views),
-            "series": series_count,
-            "anime": anime_count,
-            "movie": sum(1 for view in views if view.get("kind") == "movie"),
-            "missing": {
-                kind: sum(1 for v in views if v.get("missing") and kind in ("library", v["kind"]))
-                for kind in ("library", "movie", "series", "anime")
-            },
-            "all": len(views),
-        }
-        if counts != self._counts:
-            self._counts = counts
-            self.countsChanged.emit()
-
-        if self._selected_id:
-            selected = self._by_id.get(self._selected_id, {})
-            self._selected_view = selected
-            if not selected and self._page == "show":
-                # Return to the list if the selected show disappeared.
-                target = (
-                    self._return_page
-                    if self._return_page in LIST_PAGES + ("player", "history", "stats", "storage")
-                    else "continue"
-                )
-                self._selected_id = ""
-                self._set_page_internal(target)
-            self.selectedShowChanged.emit()
-
-        self._recompute_library_views()
-        self._update_header()
-
-    def _recompute_library_views(self) -> None:
-        kind = self._page if self._page in ("series", "anime", "movie") else "all"
-        views = self._all_views
-        if kind != "all":
-            views = [v for v in views if v.get("kind") == kind]
-        query = self._search.strip().lower()
-        if query:
-            tokens = query.split()
-            filtered = []
-            for view in views:
-                hay = " ".join(
-                    [
-                        str(view.get("displayTitle") or ""),
-                        str(view.get("folder") or ""),
-                        str(view.get("originalTitle") or ""),
-                        view["kindLabel"],
-                    ]
-                ).lower()
-                if all(token in hay for token in tokens):
-                    filtered.append(view)
-            views = filtered
-        views = self._filter_library(views)
-        views = sorted(views, key=lambda v: str(v.get("displayTitle") or v.get("folder") or "").casefold())
-        self._library_views = views
-        self._library_rows.update_rows(views)
-        self.libraryShowsChanged.emit()
-
-    def _scheduled_reload(self) -> None:
-        if self._async_scans:
-            self._request_scan("progress")
-            return
-        self._reload_library(force_scan=False)
-        if self._page == "status":
-            self._refresh_status()
-
-    def _schedule_library_reload(self, delay_ms: int = 500) -> None:
-        if self._closing:
-            return
-        if self._reload_timer is not None:
-            self._reload_timer.start(max(0, int(delay_ms)))
-
-    def _show_seasons(self, raw: dict[str, Any]) -> list[int]:
-        seasons: list[int] = []
-        for episode in raw.get("episodes") or []:
-            if not isinstance(episode, dict):
-                continue
-            try:
-                season = int(episode.get("season") or 0)
-            except (TypeError, ValueError):
-                continue
-            if season not in seasons:
-                seasons.append(season)
-        if not seasons:
-            for info in raw.get("seasons") or []:
-                if not isinstance(info, dict):
-                    continue
-                try:
-                    season = int(info.get("season") or 0)
-                except (TypeError, ValueError):
-                    continue
-                if season not in seasons:
-                    seasons.append(season)
-        return seasons
-
-    def _preferred_season(self, raw: dict[str, Any]) -> int | None:
-        target = None
-        progress = raw.get("progress") or {}
-        if isinstance(progress, dict) and progress.get("active_season") is not None:
-            target = progress.get("active_season")
-        current = self._player_view.get("current") or {}
-        if current and current.get("showId") == raw.get("id") and current.get("season") is not None:
-            target = current.get("season")
-        if target is None:
-            return None
-        try:
-            return int(target)
-        except (TypeError, ValueError):
-            return None
-
-    def _request_show_ratings(self, show_id: str, preferred_season: int | None = None) -> None:
-        if not self.features.get("online", True):
-            return
-        raw = self._built_by_id.get(show_id)
-        if not raw:
-            return
-        seasons = self._show_seasons(raw)
-        if preferred_season is not None:
-            try:
-                season = int(preferred_season)
-            except (TypeError, ValueError):
-                season = None
-            if season is not None and season in seasons:
-                seasons.remove(season)
-                seasons.insert(0, season)
-        if not seasons:
-            return
-        try:
-            self.tmdb.request_episode_ratings(raw, seasons)
-        except (OSError, ValueError, TypeError, RuntimeError):
-            self.logger.exception("episode ratings request failed")
-
-    def _request_current_episode_ratings(self, raw: dict[str, Any]) -> None:
-        if not self.features.get("online", True):
-            return
-        if not raw.get("running") or raw.get("idle"):
-            self._rating_player_key = ""
-            return
-        path = str(raw.get("path") or "")
-        key = normalize_key(path) if path else ""
-        if not key or key == self._rating_player_key:
-            return
-        episode_match = self._episode_index.get(key)
-        if not episode_match:
-            return
-        self._rating_player_key = key
-        show = episode_match.get("show")
-        episode = episode_match.get("episode") or {}
-        if not isinstance(show, dict) or not show:
-            return
-        try:
-            season = int(episode.get("season") or 0)
-            self.tmdb.request_episode_ratings(show, [season], priority=True)
-        except (OSError, ValueError, TypeError, RuntimeError):
-            self.logger.exception("episode rating request failed")
-
-    # ------------------------------------------------------------------
-    # Periodic synchronization
-    # ------------------------------------------------------------------
-
-    def _tick(self) -> None:
-        if self._closing:
-            return
-        self._sync_player()
-        self._probe_external_mpv()
-        self._observe_playback()
-        if (
-            self._async_scans
-            and self.features["autoScan"]
-            and not self._scan_active
-            and self.settings["library_roots"]
-            and time.monotonic() - self._last_scan >= 30
-        ):
-            self._last_scan = time.monotonic()
-            self._request_scan("folders")
-        # Poll less often while stopped. Preserve the active interval
-        # during startup, playback and artwork downloads.
-        if self._timer is not None:
-            active = self._player_raw.get("running") or self._player_busy or self._meta_fetching
-            interval = 150 if active else 600
-            if interval != self._timer.interval():
-                self._timer.setInterval(interval)
-        # Background title and artwork updates
-        gen_now = self.tmdb.generation
-        fetching_now = self.tmdb.is_fetching()
-        changed = False
-        if gen_now != self._last_meta_gen:
-            self._last_meta_gen = gen_now
-            changed = True
-        if fetching_now != self._meta_fetching:
-            self._meta_fetching = fetching_now
-            self.metaChanged.emit()
-            changed = True
-        if changed and self._built is not None:
-            self._rebuild_views_only()
-            self._refresh_player_view()
-            if self._page == "status":
-                self._refresh_status()
-        # mpv writes watch_progress.json every two seconds.
-        mtime = self._file_mtime()
-        if mtime != self._progress_mtime:
-            self._progress_mtime = mtime
-            self._schedule_library_reload(120)
-
-    def _update_header(self, force: bool = False) -> None:
-        title = self._header_title
-        subtitle = self._header_subtitle
-        built = self._built
-        views = self._all_views
-        total = len(views)
-        episodes = int((built or {}).get("episode_count") or 0)
-        if self._page in ("series", "anime"):
-            episodes = sum(v["episodeCount"] for v in views if v["kind"] == self._page)
-
-        if self._page == "continue":
-            title = tr("Продолжить просмотр")
-            if built is None:
-                subtitle = tr("Загрузка библиотеки…")
-                if self._library_error and not self._loading:
-                    subtitle = tr("Ошибка загрузки библиотеки")
-            else:
-                n = len(self._continue_views)
-                subtitle = tr("Начато: {} · В библиотеке: {}").format(n, total)
-        elif self._page in ("series", "anime"):
-            title = tr("Сериалы") if self._page == "series" else tr("Аниме")
-            query = self._search.strip()
-            if query:
-                subtitle = tr("Поиск «{}» · найдено {}").format(query, len(self._library_views))
-            else:
-                subtitle = tr("{} {} · {} {} в библиотеке").format(
-                    self._counts[self._page],
-                    vm.plural(self._counts[self._page], tr("сериал"), tr("сериала"), tr("сериалов")),
-                    episodes,
-                    vm.plural(episodes, tr("серия"), tr("серии"), tr("серий")),
-                )
-        elif self._page == "movie":
-            title, subtitle = tr("Фильмы"), tr("В библиотеке: {}").format(self._counts["movie"])
-        elif self._page == "settings":
-            title, subtitle = tr("Настройки"), tr("Изменения сохраняются на этом устройстве")
-        elif self._page == "storage":
-            title, subtitle = tr("Хранилище"), tr("Размер видео в доступных папках библиотеки")
-        elif self._page == "library":
-            title = tr("Вся библиотека")
-            query = self._search.strip()
-            if query:
-                subtitle = tr("Поиск «{}» · найдено {}").format(query, len(self._library_views))
-            else:
-                subtitle = tr("В библиотеке: {}  ·  Видеофайлов: {}").format(total, episodes)
-        elif self._page == "calendar":
-            title, subtitle = tr("Календарь релизов"), tr("Даты выхода серий по данным TMDB")
-        elif self._page == "backlog":
-            title, subtitle = tr("На потом"), tr("Сохранённые фильмы, сериалы и аниме")
-        elif self._page == "history":
-            title, subtitle = tr("История просмотра"), tr("По дням · первый запуск и общее время просмотра")
-        elif self._page == "stats":
-            title, subtitle = tr("Статистика"), tr("Время просмотра без пауз и перемоток")
-        elif self._page == "show":
-            title, subtitle = show_header(self._selected_view)
-        elif self._page == "player":
-            title, subtitle = player_header(self._player_view)
-        elif self._page == "status":
-            title = tr("Статус и кэш")
-            subtitle = tr("Библиотека, доступность API, постеры и таймкоды Intro Skip")
-
-        if self._filters and self._page in ("series", "anime", "movie", "library"):
-            subtitle = tr("Найдено: {}").format(len(self._library_views))
-        if force or title != self._header_title or subtitle != self._header_subtitle:
-            self._header_title = title
-            self._header_subtitle = subtitle
-            self.headerChanged.emit()
-
-    # ------------------------------------------------------------------
-    # Navigation and search
-    # ------------------------------------------------------------------
-
-    def _set_page_internal(self, page: str) -> None:
-        if page not in VALID_PAGES:
-            page = "continue"
-        if page != "storage":
-            self.cancelDeletion()
-        old_page = self._page
-        old_nav = self._nav_section
-        self._page = page
-        if page in NAV_PAGES:
-            self._nav_section = page
-        elif page == "show":
-            self._nav_section = self._return_page if self._return_page in NAV_PAGES else ""
-        if page != old_page:
-            self.pageChanged.emit()
-        if self._nav_section != old_nav:
-            self.navSectionChanged.emit()
+        return self.components.scans.finish_scan(reasons, result, error)
 
     @Slot(str)
     def navigate(self, page: str) -> None:
-        if page not in NAV_PAGES:
-            return
-        if page == "backlog":
-            self._recommendations.refresh_backlog()
-        if page in ("history", "stats"):
-            if self.journal.flush():
-                self.activityChanged.emit()
-            self._ingest_watch_time()
-        if self._search:
-            self._search = ""
-            self.searchChanged.emit()
-        if page in LIST_PAGES:
-            self._return_page = page
-        if page == "player":
-            if self._selected_id or self._selected_view:
-                self._selected_id = ""
-                self._selected_view = {}
-                self.selectedShowChanged.emit()
-        elif self._page == "show":
-            self._leave_show()
-        self._set_page_internal(page)
-        if page in LIST_PAGES:
-            self._recompute_library_views()
-        if page == "player":
-            self._sync_player()
-        if page == "status":
-            self._refresh_status()
-        self._update_header()
-
-    def _leave_show(self) -> None:
-        self._selected_id = ""
-        self._selected_view = {}
-        self.selectedShowChanged.emit()
+        return self.components.navigation.navigate(page)
 
     @Slot(str)
     def removeEntry(self, key):
-        try:
-            if self.journal.remove_entry(key):
-                self.optionsChanged.emit()
-                self._reload_library()
-        except sqlite3.Error:
-            self.toast.emit(tr("Не удалось удалить запись"), "error")
+        return self.components.entries.remove_entry(key)
 
     @Slot(str, int)
     def rateTitle(self, key, score):
-        view = self._by_id.get(key)
-        if not view or not 0 <= score <= 10 or (view["fileless"] and not view["watched"]):
-            return
-        try:
-            self.journal.rate(key, score)
-            self._reload_library()
-        except sqlite3.Error:
-            self.toast.emit(tr("Не удалось сохранить оценку"), "error")
+        return self.components.entries.rate_title(key, score)
 
     @Slot()
     def cancelSuggestions(self):
-        self._suggestion_seq += 1
+        return self.components.lookups.cancel_suggestions()
 
     @Slot(str, str, result=int)
     def suggestTitles(self, kind, text):
-        self.cancelSuggestions()
-        seq = self._suggestion_seq
-        query = text.strip()
-        if (
-            kind not in ("movie", "series", "anime")
-            or not 2 <= len(query) <= 200
-            or not self.features["online"]
-            or os.path.isabs(query)
-            or "\\" in query
-        ):
-            return 0
-
-        def cancelled():
-            return self._closing or seq != self._suggestion_seq
-
-        def lookup():
-            with self._suggestion_slots:
-                if cancelled():
-                    return
-                results, error = [], ""
-                try:
-                    results = self.tmdb.suggest_titles(kind, query, cancelled)
-                except ProviderError as exc:
-                    error = "token" if str(exc) == "no_token" else "network"
-                except (OSError, KeyError, TypeError, ValueError, AttributeError):
-                    self.logger.exception("Invalid title search response")
-                    error = "network"
-                if not cancelled():
-                    self.titleSuggestions.emit(seq, results, error)
-
-        threading.Thread(target=lookup, name="title-search", daemon=True).start()
-        return seq
-
-    @Property(QObject, constant=True)
-    def releases(self):
-        return self._calendar
+        return self.components.lookups.suggest_titles(kind, text)
 
     @Slot(str, str, result=str)
     def fixMatch(self, key, ref):
-        show = self._built_by_id.get(key)
-        if not show or show.get("fileless"):
-            return tr("Обновите библиотеку и повторите попытку")
-        if ref and (
-            not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", ref)
-            or (show["kind"] != "anime" and ref.startswith("movie:") != (show["kind"] == "movie"))
-        ):
-            return tr("Выберите совпадение в TMDB")
-        matches = dict(self.journal.options.get("matches", {}))
-        if ref:
-            matches[key] = ref
-        else:
-            matches.pop(key, None)
-        if not self._save("matches", matches):
-            return tr("Не удалось сохранить запись")
-        self._reload_library()
-        corrected = dict(show, tmdb_ref=ref)
-        if self.features["online"] and show["kind"] != "movie" and not ref.startswith("movie:"):
-            self.tmdb.request_episode_ratings(corrected, self._show_seasons(corrected), priority=True)
-        return ""
+        return self.components.entries.fix_match(key, ref)
 
     @Slot(str, str, str, bool, int, str, result=str)
     @Slot(str, str, str, int, int, str, str, str, result=str)
     def saveEntry(self, key, kind, title, watch_count, score, tmdb_ref="", pick_key="", why=""):
-        """Return a localized error to the editor, or an empty string on success."""
-        title = title.strip()
-        if (
-            kind not in ("series", "movie", "anime")
-            or not 0 < len(title) <= 200
-            or not 0 <= watch_count <= 9999
-            or not 0 <= score <= 10
-            or (score and not watch_count)
-            or os.path.isabs(title)
-            or "\\" in title
-        ):
-            return tr("Проверьте название и оценку")
-        if tmdb_ref and (
-            not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref)
-            or (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))
-        ):
-            return tr("Проверьте название и оценку")
-        creating = not key
-        try:
-            key = self.journal.save_entry(key, kind, title, watch_count, score, tmdb_ref)
-        except ValueError as exc:
-            return str(exc)
-        except sqlite3.Error:
-            return tr("Не удалось сохранить запись")
-        if pick_key:
-            error = self._recommendations.move_to_library([(pick_key, key, why[:800])], notify=False)
-            if error:
-                # The protected backlog and SQLite cannot share a transaction.
-                # Undo only a freshly created entry so Save can be retried safely.
-                if creating:
-                    try:
-                        self.journal.remove_entry(key)
-                    except sqlite3.Error:
-                        self.logger.error("Could not undo a partial backlog transfer")
-                    else:
-                        return error
-                self._reload_library()
-                return tr("Запись сохранена, но список на потом не обновлён")
-        self._reload_library()
-        self.toast.emit(tr("Запись сохранена"), "success")
-        return ""
+        return self.components.entries.save_entry(
+            key, kind, title, watch_count, score, tmdb_ref, pick_key, why
+        )
 
     @Slot(str)
     def openShow(self, show_id: str) -> None:
-        view = self._by_id.get(show_id)
-        if not view:
-            return
-        if self._page in NAV_PAGES:
-            self._return_page = self._page
-        self._selected_id = show_id
-        self._selected_view = view
-        self.selectedShowChanged.emit()
-        self._set_page_internal("show")
-        self._update_header()
-        raw = self._built_by_id.get(show_id)
-        if raw:
-            self._request_show_ratings(show_id, self._preferred_season(raw))
+        return self.components.navigation.open_show(show_id)
 
     @Slot()
     def openCurrentShow(self) -> None:
-        current = self._player_view.get("current")
-        show_id = current.get("showId") if current else ""
-        if not show_id or show_id not in self._by_id:
-            return
-        self._return_page = "player"
-        self._selected_id = show_id
-        self._selected_view = self._by_id[show_id]
-        self.selectedShowChanged.emit()
-        self._set_page_internal("show")
-        self._update_header()
-        raw = self._built_by_id.get(show_id)
-        if raw:
-            self._request_show_ratings(show_id, self._preferred_season(raw))
+        return self.components.navigation.open_current_show()
 
     @Slot(int)
     def requestSeasonRatings(self, season: int) -> None:
-        """Prioritize ratings for the selected season."""
-        if not self.features.get("online", True):
-            return
-        raw = self._built_by_id.get(self._selected_id)
-        if not raw:
-            return
-        try:
-            season_number = int(season)
-        except (TypeError, ValueError):
-            return
-        try:
-            self.tmdb.request_episode_ratings(raw, [season_number], priority=True)
-        except (OSError, ValueError, TypeError, RuntimeError):
-            self.logger.exception("episode ratings request failed")
+        return self.components.lookups.request_season_ratings(season)
 
     @Slot()
     def goBack(self) -> None:
-        target = self._return_page
-        if target not in NAV_PAGES:
-            target = "continue"
-        self._selected_id = ""
-        self._selected_view = {}
-        self.selectedShowChanged.emit()
-        self._set_page_internal(target)
-        if target in LIST_PAGES:
-            self._recompute_library_views()
-        if target == "status":
-            self._refresh_status()
-        if target == "player":
-            self._sync_player()
-        self._update_header()
+        return self.components.navigation.go_back()
 
     @Slot(str)
     def setSearch(self, text: str) -> None:
-        text = str(text or "")
-        if text == self._search:
-            return
-        self._search = text
-        self.searchChanged.emit()
-        if text.strip() and self._page not in ("library", "movie"):
-            self._return_page = "library"
-            self._selected_id = ""
-            self._selected_view = {}
-            self.selectedShowChanged.emit()
-            self._set_page_internal("library")
-        if self._page in LIST_PAGES:
-            self._recompute_library_views()
-        self._update_header()
+        return self.components.navigation.set_search(text)
 
     @Slot()
     def clearSearch(self) -> None:
-        if not self._search:
-            return
-        self._search = ""
-        self.searchChanged.emit()
-        if self._page in LIST_PAGES:
-            self._recompute_library_views()
-        self._update_header()
-
-    # ------------------------------------------------------------------
-    # External search in the system browser
-    # ------------------------------------------------------------------
-
-    def _open_tracker_url(self, url: str) -> bool:
-        try:
-            opened = links.open_url(url)
-        except (OSError, RuntimeError, TypeError):
-            self.logger.exception("cannot open tracker search in browser")
-            opened = False
-        if not opened:
-            self.toast.emit(tr("Не удалось открыть браузер"), "error")
-        return bool(opened)
+        return self.components.navigation.clear_search()
 
     @Slot(str, result=bool)
     def openTrackerSearch(self, query: str) -> bool:
-        """Open a search for the query or the search form when empty."""
-        return self._open_tracker_url(links.tracker_search_url(query))
+        return self.components.navigation.open_tracker_search(query)
 
     @Slot(str, result=bool)
     def openTrackerForShow(self, show_id: str) -> bool:
-        """Search for the resolved movie, series or anime title."""
-        view = self._by_id.get(str(show_id or ""))
-        query = ""
-        if isinstance(view, dict):
-            query = str(view.get("displayTitle") or view.get("originalTitle") or view.get("folder") or "")
-        if not links.clean_query(query):
-            return self.openTrackerSearch("")
-        return self.openTrackerSearch(query)
+        return self.components.navigation.open_tracker_for_show(show_id)
 
     @Slot(result=bool)
     def openTrackerForCurrent(self) -> bool:
-        """Search for the current player item by title."""
-        current = self._player_view.get("current") or {}
-        show_id = current.get("showId") if isinstance(current, dict) else ""
-        if show_id and show_id in self._by_id:
-            return self.openTrackerForShow(show_id)
-        query = ""
-        if isinstance(current, dict) and current.get("inLibrary"):
-            query = str(current.get("showTitle") or current.get("episodeTitle") or "")
-        elif isinstance(current, dict) and "://" not in str(current.get("path") or ""):
-            query = str(current.get("episodeTitle") or current.get("showTitle") or "")
-        if "://" in query:
-            query = ""
-        return self.openTrackerSearch(query)
-
-    # ------------------------------------------------------------------
-    # Library actions
-    # ------------------------------------------------------------------
+        return self.components.navigation.open_tracker_for_current()
 
     @Slot()
     def manualRefresh(self) -> None:
-        if self._refresh_busy:
-            return
-        self._refresh_busy = True
-        self._emit_busy()
-        if self._async_scans:
-            self._request_scan("refresh")
-            return
-        self._reload_library(force_scan=False)
-        self._sync_player()
-        if self._status:
-            self._refresh_status()
-        self._refresh_busy = False
-        self._emit_busy()
-        if self._library_error:
-            return
-        self.toast.emit(tr("Данные обновлены"), "success")
+        return self.components.scans.manual_refresh()
 
     @Slot()
     def rescan(self) -> None:
-        if self._rescan_busy:
-            return
-        self._rescan_busy = True
-        self._emit_busy()
-        if self._async_scans:
-            self._request_scan("rescan")
-            return
-        self._reload_library(force_scan=True)
-        self._refresh_status()
-        self._rescan_busy = False
-        self._emit_busy()
-        if self._library_error:
-            return
-        self.toast.emit(tr("Библиотека пересканирована"), "success")
+        return self.components.scans.rescan()
 
     @Slot(str)
     def clearCache(self, target: str) -> None:
-        if self._cache_busy:
-            return
-        target = str(target or "").strip().lower()
-        if target not in ("intro_skip", "posters", "all"):
-            return
-        self._cache_busy = target
-        self._emit_busy()
-        if self._async_scans:
-            threading.Thread(
-                target=self._clear_worker, args=(target,), name="native-cache", daemon=True
-            ).start()
-        else:
-            self._clear_worker(target)
-
-    def _clear_worker(self, target: str) -> None:
-        error = ""
-        removed = []
-        try:
-            removed = self._remove_cache_files(target)
-        except (OSError, ValueError, sqlite3.Error):
-            self.logger.exception("cache cleanup failed")
-            error = tr("Не удалось очистить кэш. Проверьте права доступа и занятость файлов.")
-        if not self._closing:
-            self._cacheFinished.emit(target, error, removed)
-
-    def _remove_cache_files(self, target: str) -> list[str]:
-        cleared: list[str] = []
-        if target in ("intro_skip", "all"):
-            clear_intro_skip_cache(self.settings["intro_cache_file"])
-            cleared.append("intro_skip")
-        if target in ("posters", "all"):
-            self.tmdb.clear_cache()
-        return cleared
+        return self.components.cleanup.clear_cache(target)
 
     @Slot(str, str, object)
     def _finish_cache_clear(self, target: str, error: str, cleared: list[str]) -> None:
-        if self._closing:
-            return
-        if error:
-            # Reload actual state even after a partial cleanup.
-            self._refresh_after_cache_clear(target)
-            self.toast.emit(error, "error")
-            return
-        if target in ("posters", "all"):
-            cleared.append("posters")
-        self.logger.info("cache cleared: %s", ",".join(cleared))
-        self._refresh_after_cache_clear(target)
-        self._cache_success(target)
-
-    def _refresh_after_cache_clear(self, target: str) -> None:
-        if target in ("posters", "all"):
-            # Refresh cards without immediately downloading metadata again.
-            self._sync_metadata_state(self.tmdb.generation)
-            self._rebuild_views_only()
-            self._refresh_player_view()
-        self._refresh_status()
-        self._cache_busy = ""
-        self._emit_busy()
-
-    def _cache_success(self, target: str) -> None:
-        if target == "intro_skip":
-            self.toast.emit(tr("Кэш Intro Skip очищен"), "success")
-        elif target == "posters":
-            self.toast.emit(tr("Кэш постеров и метаданных очищен"), "success")
-        else:
-            self.toast.emit(tr("Кэши очищены"), "success")
+        return self.components.cleanup.finish_cache_clear(target, error, cleared)
 
     @Slot()
     def checkApis(self) -> None:
-        if self._checks_busy:
-            return
-        self._checks_busy = True
-        self._emit_busy()
-        threading.Thread(target=self._check_worker, name="native-api-check", daemon=True).start()
-
-    def _check_worker(self) -> None:
-        try:
-            result = probe_providers(self.tmdb)
-        except Exception as exc:  # noqa: BLE001
-            self.logger.exception("api check failed")
-            result = {"checked_at": int(time.time()), "providers": {}, "error": type(exc).__name__}
-        if self._closing:
-            return
-        self.checksFinished.emit(result)
+        return self.components.status_page.check_apis()
 
     def _on_checks_finished(self, result: dict[str, Any]) -> None:
-        self.checks = result
-        self._checks_busy = False
-        self._emit_busy()
-        self._refresh_status()
-        providers = (result or {}).get("providers") or {}
-        all_ok = bool(providers) and all(
-            bool(item.get("ok")) for item in providers.values() if isinstance(item, dict)
-        )
-        if all_ok:
-            self.toast.emit(tr("Все API доступны"), "success")
-        else:
-            self.toast.emit(tr("Проверка завершена — есть замечания"), "info")
-
-    # ------------------------------------------------------------------
-    # Status
-    # ------------------------------------------------------------------
-
-    def _refresh_status(self) -> None:
-        if self._built is None:
-            return
-        if self._async_scans:
-            if self._closing:
-                return
-            if self._status_active:
-                self._status_pending = True
-                return
-            self._status_active = True
-            threading.Thread(target=self._status_worker, name="native-status", daemon=True).start()
-            return
-        self._on_status_finished(self._build_status())
-
-    def _status_worker(self) -> None:
-        status = self._build_status()
-        if not self._closing:
-            self._statusFinished.emit(status)
-
-    def _build_status(self) -> dict[str, Any] | None:
-        try:
-            status = vm.build_status_view(
-                settings=self.settings,
-                built=self._built,
-                tmdb=self.tmdb,
-                player_state=self.player_manager.state(),
-                checks=self.checks,
-                started_at=self.started_at,
-            )
-        except Exception:  # noqa: BLE001
-            self.logger.exception("status build failed")
-            return None
-        return status
+        return self.components.status_page.on_checks_finished(result)
 
     @Slot(object)
     def _on_status_finished(self, status: dict[str, Any] | None) -> None:
-        self._status_active = False
-        if self._closing:
-            return
-        if self._status_pending:
-            self._status_pending = False
-            self._refresh_status()
-        if status is None:
-            self.toast.emit(tr("Не удалось прочитать статус и кэш"), "error")
-            return
-        self._status = status
-        self.statusChanged.emit()
-
-    # ------------------------------------------------------------------
-    # Shutdown
-    # ------------------------------------------------------------------
+        return self.components.status_page.on_status_finished(status)
 
     @Slot()
     def shutdown(self) -> None:
-        """Close embedded playback and detach from external mpv."""
-        if self._closing:
-            return
-        self._closing = True
-        self._recommendations.shutdown()
-        with self._media_title_lock:
-            self._media_title_seq += 1
-            self._media_title_pending = None
-        try:
-            self.journal.flush()
-        except (OSError, sqlite3.Error):
-            self.logger.exception("Cannot save session")
-        self._pending_commands.clear()
-        if self._reload_timer is not None:
-            self._reload_timer.stop()
-        try:
-            if self._timer is not None:
-                self._timer.stop()
-            self.player_manager.shutdown(terminate=False)
-        except (RuntimeError, OSError, PlayerError):
-            self.logger.debug("player operation failed", exc_info=True)
+        return self.components.loop.shutdown()
+
+    @Slot()
+    def clearMpvOsd(self) -> None:
+        return self.components.connection.clear_mpv_osd()
+
+    @Slot(result=QVARIANT_LIST)
+    def playbackEpisodes(self):
+        return self.components.now_playing.playback_episodes()
+
+    def _notify_panel(self) -> None:
+        # Position updates can reuse artwork, menus and tracks.
+        return self.components.now_playing.notify_panel()
+
+    @Slot(bool, str)
+    def _on_play_finished(self, ok: bool, message: str) -> None:
+        return self.components.playback.on_play_finished(ok, message)
+
+    @Slot(str)
+    def playShow(self, show_id: str) -> None:
+        return self.components.playback.play_show(show_id)
+
+    @Slot(str)
+    def playShowNext(self, show_id: str) -> None:
+        return self.components.playback.play_show_next(show_id)
+
+    @Slot(str, str, bool)
+    def playEpisode(self, path: str, show_id: str, restart: bool) -> None:
+        return self.components.playback.play_episode(path, show_id, restart)
+
+    @Slot()
+    def launchPlayer(self) -> None:
+        return self.components.playback.launch_player()
+
+    @Slot()
+    def quitMpv(self) -> None:
+        return self.components.playback.quit_mpv()
+
+    def _on_quit_finished(self) -> None:
+        return self.components.playback.on_quit_finished()
+
+    def enable_async_commands(self) -> None:
+        return self.components.commands.enable_async_commands()
+
+    def _discard_obsolete_commands(self) -> None:
+        return self.components.commands.discard_obsolete_commands()
+
+    @Slot(str, str)
+    def _on_command_finished(self, action: str, error: str) -> None:
+        return self.components.commands.on_command_finished(action, error)
+
+    @Slot(str)
+    def videoKey(self, key: str) -> None:
+        return self.components.controls.video_key(key)
+
+    @Slot(float)
+    def setSpeed(self, speed):
+        return self.components.controls.set_speed(speed)
+
+    @Slot(bool)
+    def fastForward(self, held):
+        return self.components.controls.fast_forward(held)
+
+    @Slot(QObject)
+    def bindPlaybackKeys(self, window):
+        return self.components.controls.bind_playback_keys(window)
+
+    @Slot()
+    def togglePause(self) -> None:
+        return self.components.controls.toggle_pause()
+
+    @Slot(float)
+    def seek(self, position: float) -> None:
+        return self.components.controls.seek(position)
+
+    @Slot(float)
+    def seekBy(self, delta: float) -> None:
+        return self.components.controls.seek_by(delta)
+
+    @Slot(float)
+    def setVolume(self, value: float) -> None:
+        return self.components.controls.set_volume(value)
+
+    @Slot(float)
+    def adjustVolume(self, delta: float) -> None:
+        return self.components.controls.adjust_volume(delta)
+
+    @Slot()
+    def toggleMute(self) -> None:
+        return self.components.controls.toggle_mute()
+
+    @Slot(int)
+    def selectAudio(self, track_id: int) -> None:
+        return self.components.controls.select_audio(track_id)
+
+    @Slot(str)
+    def selectSubtitle(self, raw_id: str) -> None:
+        return self.components.controls.select_subtitle(raw_id)
+
+    @Slot()
+    def toggleSubtitles(self) -> None:
+        return self.components.controls.toggle_subtitles()
+
+    @Slot(str)
+    def playerAction(self, command: str) -> None:
+        return self.components.controls.player_action(command)
+
+    @Slot()
+    def skipAccept(self) -> None:
+        return self.components.controls.skip_accept()
+
+    @Slot()
+    def skipCancel(self) -> None:
+        return self.components.controls.skip_cancel()
+
+    @Slot()
+    def nextEpisode(self) -> None:
+        return self.components.controls.next_episode()
+
+    @Slot(str, bool)
+    def followReleases(self, key, follow):
+        return self.components.preferences.follow_releases(key, follow)
+
+    @Slot(str)
+    def setLanguage(self, code):
+        return self.components.options.set_language(code)
+
+    @Slot(str)
+    def setTheme(self, theme_id):
+        return self.components.preferences.set_theme(theme_id)
+
+    @Slot(str, bool)
+    def setFeature(self, key, enabled):
+        return self.components.options.set_feature(key, enabled)
+
+    @Slot(bool)
+    def normalizeAudio(self, enabled):
+        return self.components.options.normalize_audio(enabled)
+
+    @Slot(float)
+    def subtitleDelay(self, delay):
+        return self.components.styles.subtitle_delay(delay)
+
+    @Slot(str, int, str, int, int)
+    def saveSubtitles(self, font, size, color, outline, position):
+        return self.components.options.save_subtitles(font, size, color, outline, position)
+
+    @Slot(int)
+    def setRewind(self, seconds):
+        return self.components.preferences.set_rewind(seconds)
+
+    @Slot(bool)
+    def setAutoplay(self, enabled):
+        return self.components.autoplay_actions.set_autoplay(enabled)
+
+    @Slot(bool)
+    def countdownAction(self, play):
+        return self.components.autoplay_actions.countdown_action(play)
+
+    @Slot(str)
+    def forgetTracks(self, key):
+        return self.components.tracks.forget_tracks(key)
+
+    @Slot()
+    def moreHistory(self):
+        return self.components.history_actions.more_history()
+
+    @Slot(str, str, bool)
+    def removeHistory(self, key, series, all_days):
+        return self.components.history_actions.remove_history(key, series, all_days)
+
+    @Slot(int, result=QVARIANT_MAP)
+    def annualReport(self, year):
+        return self.components.history_actions.annual_report(year)
+
+    @Slot(str, str, int, bool)
+    def markProgress(self, key, path, season, watched):
+        return self.components.history_actions.mark_progress(key, path, season, watched)
+
+    @Slot(str, str, str, result=bool)
+    def editCollection(self, operation, name, value):
+        return self.components.grid.edit_collection(operation, name, value)
+
+    @Slot(str, str)
+    def setFilter(self, field, value):
+        return self.components.grid.set_filter(field, value)

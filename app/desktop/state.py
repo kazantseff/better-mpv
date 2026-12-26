@@ -1,0 +1,113 @@
+"""Shared catalog, navigation and playback records for one desktop session."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from PySide6.QtCore import QTimer
+
+from i18n import tr
+from library.index import CatalogIndex, PlaybackLink
+from library.models import CatalogSnapshot, LibraryRoot, LibraryShow
+from library.progress import resume_position
+from library.rows import LibraryRows
+from library.storage import DeletionPlan
+from media import end_threshold, normalize_key
+from playback.state import PlayerState
+from views.models import ShowView
+
+
+@dataclass(slots=True)
+class Lifetime:
+    closing: bool = False
+
+
+@dataclass
+class ScanState:
+    lifetime: Lifetime
+    timer: QTimer | None = None
+    asynchronous: bool = False
+    active: bool = False
+    progress_mtime: tuple = ()
+    metadata_generation: int = -1
+    fetching_metadata: bool = False
+    rescan_busy: bool = False
+    refresh_busy: bool = False
+    library_error: str = ""
+    loading: bool = True
+    views_pending: bool = False
+
+    def schedule(self, delay_ms: int = 500) -> None:
+        if self.lifetime.closing:
+            return
+        if self.timer is not None:
+            self.timer.start(max(0, int(delay_ms)))
+
+
+@dataclass(slots=True)
+class CatalogState:
+    settings: dict[str, Any]
+    rows: LibraryRows
+    snapshot: CatalogSnapshot | None = None
+    index: CatalogIndex = field(default_factory=CatalogIndex)
+    all_cards: list[ShowView] = field(default_factory=list)
+    cards: dict[str, ShowView] = field(default_factory=dict)
+    continue_cards: list[ShowView] = field(default_factory=list)
+    visible_cards: list[ShowView] = field(default_factory=list)
+    revision: int | None = None
+    storage_revision: int | None = None
+    roots: list[LibraryRoot] = field(default_factory=list)
+    revealed: set[str] = field(default_factory=set)
+    available_filters: dict[str, list[str]] = field(default_factory=dict)
+    counts: dict[str, Any] = field(
+        default_factory=lambda: {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0, "missing": {}}
+    )
+
+    @property
+    def shows(self) -> dict[str, LibraryShow]:
+        return self.index.shows
+
+    @property
+    def playable(self) -> dict[str, PlaybackLink]:
+        return self.index.playable
+
+    @property
+    def retained(self) -> dict[str, tuple[str, str]]:
+        return self.index.retained
+
+    def resume_target(self, path: str) -> tuple[float, PlaybackLink | None]:
+        episode_match = self.playable.get(normalize_key(path))
+        if not episode_match:
+            return 0.0, None
+        return resume_position(episode_match["episode"], end_threshold(self.settings)), episode_match
+
+
+@dataclass(slots=True)
+class NavigationState:
+    page: str
+    nav_section: str = field(init=False)
+    return_page: str = field(init=False)
+    header_title: str = field(init=False)
+    header_subtitle: str = field(default_factory=lambda: tr("Загрузка библиотеки…"))
+    search: str = ""
+    selected_id: str = ""
+    selected_view: ShowView | None = None
+    selected_filters: dict[str, str] = field(default_factory=dict)
+    pending_deletion: tuple[str, DeletionPlan] | None = None
+
+    def __post_init__(self):
+        self.nav_section = self.return_page = self.page
+        self.header_title = tr("Продолжить просмотр") if self.page == "continue" else tr("Вся библиотека")
+
+
+@dataclass(slots=True)
+class PlaybackSession:
+    raw: PlayerState
+    view: dict[str, Any]
+    busy: bool = False
+    busy_text: str = ""
+    level_path: tuple | str = ""
+    style_path: str = ""
+    track_path: str = ""
+    rating_player_key: str = ""

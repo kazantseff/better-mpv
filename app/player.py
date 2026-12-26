@@ -66,7 +66,7 @@ class PlayerManager(PlayerCommands):
         self.logger = logger
         self._lock = threading.RLock()
         self._state_lock = threading.Lock()
-        self._state: dict[str, Any] = default_state()
+        self._state: PlayerState = default_state()
         self._state_revision = 0
         self._before_boost = None
         self._process: subprocess.Popen[bytes] | None = None
@@ -316,7 +316,7 @@ class PlayerManager(PlayerCommands):
 
     # Monitoring and state
 
-    def _store_state(self, state: dict[str, Any]) -> None:
+    def _store_state(self, state: PlayerState) -> None:
         with self._state_lock:
             self._state = state
             self._state_revision += 1
@@ -330,7 +330,7 @@ class PlayerManager(PlayerCommands):
             night_label=self.settings.get("comfort", {}).get("night_filter_label") or "night_mode",
         )
 
-    def _refresh_now(self, ipc: MpvIpc) -> dict[str, Any]:
+    def _refresh_now(self, ipc: MpvIpc) -> PlayerState:
         state = self._query_state(ipc)
         if self._ipc is ipc:
             self._store_state(state)
@@ -390,7 +390,7 @@ class PlayerManager(PlayerCommands):
             self._store_state(default_state())
             self._generation += 1
 
-    def state(self) -> dict[str, Any]:
+    def state(self) -> PlayerState:
         # Long IPC operations hold the lock. The GUI can display the
         # last complete snapshot while connect, loadfile or quit finishes.
         if not self._lock.acquire(blocking=False):

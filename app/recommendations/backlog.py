@@ -2,7 +2,7 @@
 
 import re
 
-from PySide6.QtCore import Property, QLockFile, QObject, Signal, Slot
+from PySide6.QtCore import QLockFile
 
 from chatgpt import STORAGE_ERRORS, ProtectedFile
 from i18n import tr
@@ -45,19 +45,22 @@ def library_matches(cards, views):
     return moves
 
 
-class BacklogController(QObject):
-    backlogChanged = Signal()
-
-    def __init__(self, bridge):
-        super().__init__(bridge)
-        self.bridge = bridge
-        self.saved = ProtectedFile(bridge.settings["control_dir"], "backlog")
+class BacklogController:
+    def __init__(self, *, catalog, preferences, events, changed, directory, journal):
+        self.catalog = catalog
+        self.preferences = preferences
+        self.events = events
+        self.changed = changed
+        self.saved = ProtectedFile(directory, "backlog")
         self._backlog = {}
         self._reasons = {}
-        self._sort = bridge.journal.options.get("backlogSort", "added")
+        self._sort = journal.options.get("backlogSort", "added")
         self.refresh_backlog()
 
-    @Property("QVariantList", notify=backlogChanged)
+    def lookup(self, key):
+        return self._backlog.get(key)
+
+    @property
     def backlog(self):
         cards = list(self._backlog.values())
         if self._sort == "rating":
@@ -71,18 +74,16 @@ class BacklogController(QObject):
             cards.sort(key=lambda c: c.get("priority", 1), reverse=True)
         return cards
 
-    @Property(str, notify=backlogChanged)
-    def backlogSort(self):
+    @property
+    def backlog_sort(self):
         return self._sort
 
-    @Slot(str)
-    def sortBacklog(self, order):
-        if order in ("added", "rating", "priority") and self.bridge._save("backlogSort", order):
+    def sort_backlog(self, order):
+        if order in ("added", "rating", "priority") and self.preferences.save("backlogSort", order):
             self._sort = order
-            self.backlogChanged.emit()
+            self.changed.emit()
 
-    @Slot(str, int)
-    def setPriority(self, key, level):
+    def set_priority(self, key, level):
         if key in self._backlog and 0 <= level <= 2:
 
             def change(saved):
@@ -91,33 +92,33 @@ class BacklogController(QObject):
 
             self._change_backlog(change)
 
-    @Property("QStringList", notify=backlogChanged)
-    def backlogKeys(self):
+    @property
+    def backlog_keys(self):
         return list(self._backlog)
 
     def refresh_backlog(self):
         try:
             saved = self.saved.read()
         except STORAGE_ERRORS:
-            self.bridge.toast.emit(tr("Не удалось открыть список на потом"), "error")
+            self.events.toast.emit(tr("Не удалось открыть список на потом"), "error")
             return
         self._install_backlog(saved)
         self.sync_library()
 
     def sync_library(self):
-        if self._backlog and getattr(self.bridge, "_by_id", None):
-            moves = library_matches(self._backlog.values(), self.bridge._by_id.values())
+        if self._backlog and self.catalog.cards:
+            moves = library_matches(self._backlog.values(), self.catalog.cards.values())
             if moves and not self.move_to_library(moves):
                 if len(moves) == 1:
                     message = tr("Уже в библиотеке: {}").format(
-                        self.bridge._by_id[moves[0][1]]["displayTitle"]
+                        self.catalog.cards[moves[0][1]]["displayTitle"]
                     )
                 else:
                     message = tr("Перенесено из списка на потом в библиотеку: {}").format(len(moves))
-                self.bridge.toast.emit(message, "success")
+                self.events.toast.emit(message, "success")
 
-    @Property("QVariantMap", notify=backlogChanged)
-    def libraryReasons(self):
+    @property
+    def library_reasons(self):
         return self._reasons
 
     def _install_backlog(self, saved):
@@ -125,7 +126,7 @@ class BacklogController(QObject):
         if self._backlog != saved or self._reasons != reasons:
             self._backlog = saved
             self._reasons = reasons
-            self.backlogChanged.emit()
+            self.changed.emit()
 
     def move_to_library(self, moves, *, notify=True):
         """Archive the first explanation and remove each pick in one protected write."""
@@ -142,25 +143,15 @@ class BacklogController(QObject):
 
         return self._change_backlog(move, notify=notify)
 
-    def _cards_for(self, request):
-        if request == -1:
-            return self.cards
-        picks = self.status["requestPicks"]
-        return picks[request] if 0 <= request < len(picks) else []
-
-    @Slot(str, bool)
-    @Slot(str, bool, int)
-    def setSaved(self, key, save, request=-1):
+    def set_saved(self, key, save, card):
         # Only persist cards produced by the recommendation parser. Never accept URLs from QML.
-        card = next((item for item in self._cards_for(request) if item["key"] == key), None)
         if save and not card:
             return
         self._change_backlog(lambda saved: saved.setdefault(key, card) if save else saved.pop(key, None))
         if save:
             self.sync_library()
 
-    @Slot(str, str, "QVariantMap", result=str)
-    def addManual(self, kind, title, hit):
+    def add_manual(self, kind, title, hit):
         title = title.strip()
         ref = hit.get("ref", "")
         if kind not in ("movie", "series", "anime") or not 0 < len(title) <= 200:
@@ -222,7 +213,7 @@ class BacklogController(QObject):
             self.saved.save(saved)
         except STORAGE_ERRORS:
             if notify:
-                self.bridge.toast.emit(tr("Не удалось обновить список на потом"), "error")
+                self.events.toast.emit(tr("Не удалось обновить список на потом"), "error")
             return tr("Не удалось обновить список на потом")
         finally:
             if lock.isLocked():

@@ -60,7 +60,8 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Area | Files |
 |---|---|
 | Screens and design | `qml/`, `qml/theme.js` |
-| Startup, Qt bindings and diagnostics | `main.py`, `bridge.py`, `personal.py`, `diagnostics.py` |
+| Startup, Qt interface and diagnostics | `main.py`, `bridge.py`, `diagnostics.py` |
+| Desktop composition, state and preferences | `desktop/application.py`, `desktop/state.py`, `desktop/events.py`, `personal.py` |
 | File discovery, resume matching, progress and retention | `library/scanner.py`, `library/resume.py`, `library/progress.py`, `library/catalog.py`, `relink.py` |
 | Published playback links, grid rows and deletion | `library/index.py`, `library/rows.py`, `library/storage.py`, `storage_delete.py` |
 | Metadata, episode ratings and provider requests | `tmdb.py`, `metadata/`, `network_io.py` |
@@ -69,6 +70,12 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Settings, sampling, SQLite, ledger and reports | `config.py`, `journal.py`, `history/` |
 | Recommendations, preview data and Backlog | `recommendations/`, `chatgpt.py` |
 | Focused checks | `tests/test_*.py`, `tests/startup_check.py`, `tests/pipe_lifecycle.py` |
+
+## Desktop responsibilities
+
+Keep QML properties, notifications and forwarding slots in `bridge.py`. Assemble services in `desktop/application.py`. Pass each controller its own dependencies. Controllers can share catalog, selection, playback and scan records without holding the window or the composition root. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
+
+The scanner publishes a catalog, its index and projected cards together. `library/presentation.py` reuses unchanged cards and `library/grid.py` applies filters. `playback/presentation.py` publishes player snapshots, `playback/dispatch.py` serializes commands and `playback/observer.py` observes track and history changes. Test controllers directly with synthetic records. Use window tests for signal wiring, controls and layout.
 
 ## Python and QML conventions
 

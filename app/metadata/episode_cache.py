@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,7 @@ class EpisodeCache:
         updated = parse_float(item.get("updated"), 0.0)
         return not (0 <= now - updated <= CACHE_TTL)
 
-    def tmdb_id_for(self, key: str, show: dict[str, Any] | None = None) -> int:
+    def tmdb_id_for(self, key: str, show: Mapping[str, Any] | None = None) -> int:
         if show and show.get("tmdb_ref"):
             category, number = show["tmdb_ref"].split(":")
             return int(number) if category == "tv" else 0
@@ -75,7 +76,7 @@ class EpisodeCache:
                 return tmdb_id
         return 0
 
-    def episode_rating(self, show: dict[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
+    def episode_rating(self, show: Mapping[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
         """Return a cached rating and vote count when available."""
         if not isinstance(show, dict):
             return None
@@ -103,7 +104,7 @@ class EpisodeCache:
             return None
         return {"rating": round(rating, 1), "votes": votes, "source": source}
 
-    def episode_title(self, show: dict[str, Any], season: Any, episode: Any) -> str:
+    def episode_title(self, show: Mapping[str, Any], season: Any, episode: Any) -> str:
         """Return the cached episode title without network access."""
         if not isinstance(show, dict):
             return ""
@@ -125,7 +126,7 @@ class EpisodeCache:
             title = raw.get("title") if isinstance(raw, dict) else ""
         return _clean_title(title)
 
-    def still_file(self, show: dict[str, Any], season: Any, episode: Any) -> Path | None:
+    def still_file(self, show: Mapping[str, Any], season: Any, episode: Any) -> Path | None:
         """Return the local episode still if already downloaded."""
         if not isinstance(show, dict):
             return None
@@ -150,7 +151,7 @@ class EpisodeCache:
         path = self.cache.image_dir / filename
         return path if path.is_file() else None
 
-    def show_title_for_ratings(self, key: str, show: dict[str, Any] | None = None) -> str:
+    def show_title_for_ratings(self, key: str, show: Mapping[str, Any] | None = None) -> str:
         with self.cache.lock:
             entry = self.cache.data["shows"].get(key)
             if isinstance(entry, dict):

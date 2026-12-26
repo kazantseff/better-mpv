@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Mapping
 from typing import Any
 
 from config import parse_int
@@ -63,7 +64,7 @@ class EpisodeQueue:
         return result
 
     @staticmethod
-    def _local_episode_map(show: dict[str, Any]) -> dict[int, list[int]]:
+    def _local_episode_map(show: Mapping[str, Any]) -> dict[int, list[int]]:
         result: dict[int, list[int]] = {}
         for ep in show.get("episodes") or []:
             if not isinstance(ep, dict):
@@ -82,7 +83,7 @@ class EpisodeQueue:
 
     def request_episode_ratings(
         self,
-        show: dict[str, Any],
+        show: Mapping[str, Any],
         seasons: Any,
         *,
         priority: bool = False,

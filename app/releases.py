@@ -14,22 +14,28 @@ class ReleaseCalendar(QObject):
     changed = Signal()
     _finished = Signal(object, object)
 
-    def __init__(self, app):
-        super().__init__(app)
-        self.app = app
+    def __init__(self, *, parent, location, catalog, tmdb, preferences, journal, events, logger, lifetime):
+        super().__init__(parent)
+        self.location = location
+        self.catalog = catalog
+        self.tmdb = tmdb
+        self.preferences = preferences
+        self.journal = journal
+        self.logger = logger
+        self.lifetime = lifetime
         self._busy = False
         self._failures = {}
         self._finished.connect(self._receive)
-        app.continueShowsChanged.connect(self._update)
-        app.pageChanged.connect(self._update)
-        app.optionsChanged.connect(self._update)
-        app.languageChanged.connect(self.changed)
+        events.continue_shows_changed.connect(self._update)
+        events.page_changed.connect(self._update)
+        events.options_changed.connect(self._update)
+        events.language_changed.connect(self.changed)
 
     def _shows(self):
-        for key in self.app.following:
-            raw = self.app._built_by_id.get(key)
+        for key in self.preferences.following:
+            raw = self.catalog.shows.get(key)
             if raw and raw["kind"] != "movie" and not raw.get("tmdb_ref", "").startswith("movie:"):
-                yield key, str(self.app.tmdb.series_id(raw))
+                yield key, str(self.tmdb.series_id(raw))
 
     @Property(bool, notify=changed)
     def busy(self):
@@ -38,13 +44,13 @@ class ReleaseCalendar(QObject):
     @Property("QVariantList", notify=changed)
     def rows(self):
         today = date.today().isoformat()
-        cache = self.app.journal.options.get("air_dates", {})
+        cache = self.journal.options.get("air_dates", {})
         result = []
         for key, series in self._shows():
-            view = self.app._by_id[key]
+            view = self.catalog.cards[key]
             entries = cache.get(series, {}).get("episodes", [])
             items = [ep for ep in entries if ep["day"] >= today]
-            if not self.app.features["online"]:
+            if not self.preferences.features["online"]:
                 note = tr("Загрузка TMDB отключена")
             elif series == "0":
                 note = tr("Проверьте совпадение в TMDB")
@@ -73,15 +79,15 @@ class ReleaseCalendar(QObject):
         return sorted(result, key=lambda row: (row["day"] or "z", row["title"]))
 
     def _update(self):
-        if self.app.page == "calendar" and not self.app._closing:
+        if self.location.page == "calendar" and not self.lifetime.closing:
             self.refresh(False)
 
     @Slot(bool)
     def refresh(self, force):
         self.changed.emit()
-        if self._busy or not self.app.features["online"] or self.app._closing:
+        if self._busy or not self.preferences.features["online"] or self.lifetime.closing:
             return
-        cache = self.app.journal.options.get("air_dates", {})
+        cache = self.journal.options.get("air_dates", {})
         ids = {series for _, series in self._shows() if series != "0"}
         due = [
             s
@@ -97,29 +103,29 @@ class ReleaseCalendar(QObject):
     def _load(self, ids):
         results, errors = {}, {}
         for series in ids:
-            if self.app._closing or not self.app.features["online"]:
+            if self.lifetime.closing or not self.preferences.features["online"]:
                 break
             try:
-                episodes = self.app.tmdb.upcoming(int(series), date.today())
+                episodes = self.tmdb.upcoming(int(series), date.today())
                 results[series] = dict(episodes=episodes, updated=time.time())
             except ProviderError as exc:
                 errors[series] = str(exc)
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
-                self.app.logger.exception("Invalid release schedule response")
+                self.logger.exception("Invalid release schedule response")
                 errors[series] = "network"
-        if not self.app._closing:
+        if not self.lifetime.closing:
             self._finished.emit(results, errors)
 
     @Slot(object, object)
     def _receive(self, results, errors):
-        if self.app._closing:
+        if self.lifetime.closing:
             return
         for series in results:
             self._failures.pop(series, None)
         self._failures.update(errors)
         if results:
-            cache = self.app.journal.options.get("air_dates", {}) | results
-            if not self.app._save("air_dates", cache):
+            cache = self.journal.options.get("air_dates", {}) | results
+            if not self.preferences.save("air_dates", cache):
                 self._failures.update(dict.fromkeys(results, "storage"))
         self._busy = False
         self.changed.emit()
