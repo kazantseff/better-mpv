@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 import uuid
 import webbrowser
+from network_io import read_json
 
 from PySide6.QtCore import QLockFile
 
@@ -171,9 +172,19 @@ def identity(token, client, nonce, subject):
     return dict(subject=claims["sub"], email=claims.get("email", ""), client_id=client)
 
 
+def _response_object(response):
+    try:
+        data = read_json(response)
+    except (ValueError, RecursionError):
+        raise Failure("service") from None
+    if not isinstance(data, dict):
+        raise Failure("service")
+    return data
+
+
 def exchange(form, previous=None):
     with request(AUTH + "/api/accounts/oauth/token", form=dict(form, resource=API)) as response:
-        tokens = json.load(response)
+        tokens = _response_object(response)
     previous = previous or {}
     scopes = tokens.get("scope", previous.get("scope", ""))
     if PLAN not in scopes.split() or not tokens.get("access_token"):
@@ -186,7 +197,9 @@ def exchange(form, previous=None):
 def stream_text(response):
     pieces = []
     size = 0
-    for line in response:
+    # HTTPResponse iteration can allocate an entire unbounded event line.
+    lines = iter(lambda: response.readline(4_000_001 - size), b"") if hasattr(response, "readline") else response
+    for line in lines:
         size += len(line)
         if size > 4_000_000:
             break
@@ -275,7 +288,7 @@ class Plan:
             self.store.save(dict(account, tokens=tokens))
 
         with request(API + "/models", access=tokens["access"]) as reply:
-            models = available_presets(json.load(reply)["models"])
+            models = available_presets(_response_object(reply)["models"])
         if action == "models":
             return {"models": list(models), "client": account["client_id"]}
         model = payload.get("model")

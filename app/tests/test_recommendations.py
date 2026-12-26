@@ -131,6 +131,29 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["form"]["token"], "replacement")
         self.assertNotIn("tokens", self.plan.store.read())
 
+    @patch("chatgpt.request")
+    def test_bounded_provider_reads(self, request):
+        from network_io import JSON_LIMIT
+        from tmdb import http_json, ProviderError
+
+        class Response(BytesIO):
+            def read(self, size=-1):
+                self.read_size = size
+                return super().read(size)
+
+        response = Response(b" " * (JSON_LIMIT + 2))
+        with patch("tmdb.urllib.request.urlopen", return_value=response):
+            with self.assertRaises(ProviderError):
+                http_json("https://example.invalid")
+        self.assertEqual(response.read_size, JSON_LIMIT + 1)
+        request.return_value = Response(b" " * (JSON_LIMIT + 2))
+        with self.assertRaisesRegex(cg.Failure, "service"):
+            cg.exchange({})
+        stream = BytesIO(b"x" * 4_100_000)
+        with self.assertRaisesRegex(cg.Failure, "incomplete"):
+            cg.stream_text(stream)
+        self.assertEqual(stream.tell(), 4_000_001)
+
     def test_incomplete_stream_and_limit(self):
         with self.assertRaisesRegex(cg.Failure, "incomplete"):
             cg.stream_text([b'data: {"type":"response.output_text.delta","delta":"partial"}'])

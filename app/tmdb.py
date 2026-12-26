@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import threading
+from network_io import read_json
 import tempfile
 import time
 import urllib.error
@@ -135,13 +136,12 @@ def http_json(url: str, headers: dict[str, str] | None = None, timeout: float = 
     request = urllib.request.Request(url, headers=req_headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read().decode("utf-8", "replace")
-            return json.loads(body)
+            return read_json(response)
     except urllib.error.HTTPError as exc:
         raise ProviderError(f"HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ProviderError(f"network error: {type(exc).__name__}") from exc
-    except (json.JSONDecodeError, ValueError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise ProviderError("invalid JSON") from exc
 
 
@@ -168,7 +168,7 @@ def _download_file(url: str, destination: Path, timeout: float = 12.0) -> bool:
             handle.write(data)
         os.replace(tmp, destination)
         return True
-    except Exception:  # noqa: BLE001
+    except (OSError, ValueError):
         try:
             tmp.unlink()
         except OSError:
