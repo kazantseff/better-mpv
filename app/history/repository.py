@@ -182,9 +182,9 @@ class HistoryRepository:
                 if erase:
                     paths = json.loads(row[1]) if row[1] else [row[0]]
                     if row[1]:
-                        db.execute("DELETE FROM sessions WHERE series=?", (key, ))
+                        self._delete_sessions(db, "series=?", (key, ))
                     else:
-                        db.execute("DELETE FROM sessions WHERE series=? OR path=?", (key, normalize_key(row[0])))
+                        self._delete_sessions(db, "series=? OR path=?", (key, normalize_key(row[0])))
                     # Zero marks override older resume data without editing mpv's files.
                     db.executemany("INSERT OR REPLACE INTO progress VALUES (?,?,0,0,0)",
                                    [(normalize_key(path), now) for path in paths])
@@ -331,10 +331,13 @@ class HistoryRepository:
                 where, args = "file_key(path)=? AND coalesce(series,'')=''", (path, )
             else:
                 where, args = "day=? AND file_key(path)=?", (day, path)
-            # The external ledger can be rotated or replayed. Keep only the IDs
-            # of erased daily segments so later watches of the same file still count.
-            db.execute(
-                f"""INSERT OR IGNORE INTO removed_sessions
-                           SELECT source_id FROM sessions WHERE {where} AND source_id LIKE 'lua:%'""", args)
-            removed = db.execute(f"DELETE FROM sessions WHERE {where} RETURNING id", args).fetchall()
+            return self._delete_sessions(db, where, args)
+
+    @staticmethod
+    def _delete_sessions(db, where, args):
+        # A restored file can acquire a different title ID. Block replay by daily segment.
+        db.execute(
+            f"""INSERT OR IGNORE INTO removed_sessions
+                       SELECT source_id FROM sessions WHERE {where} AND source_id LIKE 'lua:%'""", args)
+        removed = db.execute(f"DELETE FROM sessions WHERE {where} RETURNING id", args).fetchall()
         return {row[0] for row in removed}

@@ -38,8 +38,10 @@ class MetadataRequests:
                 or not self.preferences.features["online"] or os.path.isabs(query) or "\\" in query):
             return 0
 
+        epoch = self.tmdb.cache_epoch
+
         def cancelled():
-            return self.window.lifetime.closing or seq != self.suggestion_seq
+            return self.window.lifetime.closing or seq != self.suggestion_seq or epoch != self.tmdb.cache_epoch
 
         def lookup():
             with self.suggestion_slots:
@@ -206,12 +208,13 @@ class ReleaseCalendar(QObject):
         if due:
             self._busy = True
             self.changed.emit()
+            self._epoch = self.tmdb.cache_epoch
             threading.Thread(target=self._load, args=(due, ), name="release-calendar", daemon=True).start()
 
     def _load(self, ids):
         results, errors = {}, {}
         for series in ids:
-            if self.window.lifetime.closing or not self.preferences.features["online"]:
+            if self.window.lifetime.closing or self._epoch != self.tmdb.cache_epoch:
                 break
             try:
                 episodes = self.tmdb.upcoming(int(series), date.today())
@@ -228,6 +231,8 @@ class ReleaseCalendar(QObject):
     def _receive(self, results, errors):
         if self.window.lifetime.closing:
             return
+        if self._epoch != self.tmdb.cache_epoch:
+            results, errors = {}, {}
         for series in results:
             self._failures.pop(series, None)
         self._failures.update(errors)

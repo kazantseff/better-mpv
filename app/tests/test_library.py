@@ -327,6 +327,29 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.components.catalog.shows[key]["episode_count"], 2)
         self.assertTrue(app.components.catalog.shows[key]["episodes"][1]["progress"]["finished"])
 
+    def test_live_episode_owns_reused_path_after_partial_series_move(self):
+        app = self.app
+        first = self.add()
+        first.write_bytes(b"first")
+        second = self.add(name="S01E02.mkv")
+        second.write_bytes(b"second")
+        app.rescan()
+        original = app.libraryCard(0)["id"]
+        second.unlink()
+        first.parent.rename(self.series / "Renamed")
+        app.rescan()
+        catalog = app.components.catalog
+        path = media.normalize_key(second)
+        self.assertIn(path, catalog.retained)
+        self.add(name=second.name).write_bytes(b"replacement")
+        app.rescan()
+        replacement = catalog.playable[path]["show"]["id"]
+        self.assertNotEqual(original, replacement)
+        self.assertNotIn(path, catalog.retained)
+        app.markProgress(replacement, str(second), -1, True)
+        self.assertTrue(catalog.cards[replacement]["watched"])
+        self.assertFalse(catalog.cards[original]["hasProgress"])
+
     def test_relink_movie_across_roots_and_restart(self):
         app = self.app
         video = self.add()
@@ -553,6 +576,29 @@ class LibraryTests(unittest.TestCase):
             app.journal.apply_ledger_events(db, [event], app.components.history_actions.resolve, True, True)
         self.assertEqual(app.history["rows"], [])
         self.assertFalse(app.components.catalog.cards[key]["hasProgress"])
+
+    def test_erased_session_stays_deleted_when_relinked_movie_returns_with_new_id(self):
+        app = self.app
+        video = self.add("Films", "Clip.mkv").resolve()
+        video.write_bytes(b"synthetic film")
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")]), "")
+        moved = video.rename(video.with_name("Moved.mkv"))
+        app.rescan()
+        key = app.libraryCard(0)["id"]
+        event = dict(id="first", path=str(moved), at=1714923000, started=1714923000, days={"2024-05-05": 100})
+        resolve = app.components.history_actions.resolve
+        with app.journal.db() as db:
+            app.journal.apply_ledger_events(db, [event], resolve, True, True)
+        self.assertEqual(len(app.history["rows"]), 1)
+        moved.unlink()
+        app.rescan()
+        app.removeMissingTitles([key], True)
+        moved.write_bytes(b"synthetic film")
+        app.rescan()
+        self.assertNotEqual(app.libraryCard(0)["id"], key)
+        with app.journal.db() as db:
+            app.journal.apply_ledger_events(db, [event, dict(event, id="second")], resolve, True, True)
+        self.assertEqual(len(app.history["rows"][0]["sessions"]), 1)
 
     def test_series_and_anime_restore_and_cleanup(self):
         app = self.app
@@ -807,6 +853,15 @@ class LibraryTests(unittest.TestCase):
         self.app.components.scans.reload(True, True)
         self.assertEqual(self.app.latestCard["progress"]["caption"], "2:00")
         self.assertEqual(self.app.latestCard["progress"]["resumePosition"], 120)
+
+    def test_shutdown_flushes_unwritten_metadata(self):
+        cache = self.app.tmdb.cache
+        with cache.disk_lock, cache.lock:
+            cache.data["shows"]["sample"] = {"title": "Sample"}
+            cache.publish_locked("sample")
+        self.assertFalse(cache.meta_path.exists())
+        self.app.shutdown()
+        self.assertEqual(cache._load_meta()["shows"]["sample"]["title"], "Sample")
 
     def test_update_metadata_for_one_show(self):
         self.add()

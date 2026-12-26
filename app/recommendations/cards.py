@@ -85,15 +85,19 @@ def parse_cards(raw: str) -> list[Pick]:
         raise Failure("invalid")
     return cards
 
-def _pick_match(card, tmdb, token):
+def _pick_match(card, tmdb, token, epoch):
     """Search the international title, with an original-language or English retry."""
     titles = list(dict.fromkeys(filter(None, (card["title"], card.get("originalTitle")))))
     queries = [(titles[0], tmdb.locale), (titles[-1], "en-US")]
     candidates: dict[int, tuple[tuple[bool, bool, float], dict]] = {}
     for term, language in dict.fromkeys(queries):
+        if not tmdb._downloads or epoch != tmdb.cache_epoch:
+            return None, False
         query = urlencode(dict(query=term, language=language, include_adult="false"))
         data = http_json(f"{TMDB_BASE}/search/{card['format']}?{query}", {"Authorization": "Bearer " + token},
                          timeout=4)
+        if epoch != tmdb.cache_epoch:
+            return None, False
         for candidate in data.get("results", []):
             date = candidate.get("release_date") or candidate.get("first_air_date") or ""
             if not date[:4].isdigit() or not candidate.get("id"):
@@ -122,8 +126,9 @@ def _pick_match(card, tmdb, token):
 def enrich(card, tmdb):
     """Only trust poster paths and IDs from TMDB. A failed lookup must not discard a pick."""
     try:
-        if not tmdb.settings.get("features", {}).get("online", True):
+        if not tmdb._downloads or not tmdb.settings.get("features", {}).get("online", True):
             return
+        epoch = tmdb.cache_epoch
         token = tmdb._token()
         if not token:
             return "token"
@@ -133,7 +138,7 @@ def enrich(card, tmdb):
             number = int(ref.split(":")[1])
             candidate = tmdb._fetch_details(number, token, category)
         elif card.get("year"):
-            candidate, exact = _pick_match(card, tmdb, token)
+            candidate, exact = _pick_match(card, tmdb, token, epoch)
             if not candidate:
                 return
             number = int(candidate["id"])
@@ -141,7 +146,7 @@ def enrich(card, tmdb):
                 card["tmdbRef"] = f"{category}:{number}"
         else:
             return
-        if not candidate:
+        if not candidate or epoch != tmdb.cache_epoch:
             return
         card["url"] = f"https://www.themoviedb.org/{category}/{number}"
         if candidate.get("vote_average"):
@@ -150,6 +155,8 @@ def enrich(card, tmdb):
         genres = genre_names(candidate.get("genres"))
         if not ref and (not path or not genres):
             details = tmdb._fetch_details(number, token, category)
+            if epoch != tmdb.cache_epoch:
+                return
             if isinstance(details, dict):
                 path = path or details.get("poster_path") or ""
                 genres = genres or genre_names(details.get("genres"))

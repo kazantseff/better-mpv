@@ -173,7 +173,12 @@ class MediaLibrary:
             return raw["shows"]
         shows = {scanned_show["id"]: scanned_show for scanned_show in raw["shows"]}
         configured = {normalize_key(norm_path(library_root)) for library_root in self.settings["library_roots"]}
-        for key, path, root, added, kind, saved in self.repository.sync_titles(raw["shows"]):
+        missing = self.repository.sync_titles(raw["shows"])
+        if not missing:
+            return raw["shows"]
+        # A moved series may still list a missing episode in a now-reused folder.
+        live = {normalize_key(ep["path"]) for show in raw["shows"] for ep in show["episodes"]}
+        for key, path, root, added, kind, saved in missing:
             current = shows.get(key)
             if roots.get(normalize_key(root)) != kind or (current and current["kind"] != kind):
                 continue
@@ -181,7 +186,7 @@ class MediaLibrary:
             # exclusions so a missing card cannot claim a live file's progress.
             if kind == "movie":
                 parent = normalize_key(os.path.dirname(path))
-                if parent != normalize_key(root) and parent in configured:
+                if normalize_key(path) in live or (parent != normalize_key(root) and parent in configured):
                     continue
                 episodes = [_episode(path, (None, None), movie=True)]
                 episodes[0].update({"added": added, "missing": True})
@@ -190,8 +195,8 @@ class MediaLibrary:
                     continue
                 paths = {
                     episode_path: stamp
-                    for episode_path, stamp in saved.items()
-                    if normalize_key(os.path.dirname(episode_path)) not in configured
+                    for episode_path, stamp in saved.items() if normalize_key(episode_path) not in live
+                    and normalize_key(os.path.dirname(episode_path)) not in configured
                 }
                 if not paths:
                     continue

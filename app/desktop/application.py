@@ -99,6 +99,8 @@ class Desktop:
             return
         self.window.lifetime.closing = True
         self.recommendations.shutdown()
+        self.tmdb.allow_downloads(False)
+        self.tmdb.cache.flush()
         self.titles.cancel()
         try:
             self.journal.flush()

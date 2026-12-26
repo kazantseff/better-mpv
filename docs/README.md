@@ -56,6 +56,8 @@ Use the × beside the stars to clear a rating. Personal scores are saved in the 
 
 If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
 
+Erasing history during missing-title cleanup also blocks replay of those recorded sessions from the mpv log, even if a renamed file returns under a new library ID.
+
 Right-click a missing title and choose **Remove from library**, or choose **Select** and click more missing titles. Choose **Remove selected** to review them together. Use Library to select across categories. Changing the page, search or filters clears the selection.
 
 For bulk removal, use **Clear all missing titles** in Library or a category (**Clear all missing movies** in Movies). Library covers every category. A category limits cleanup to that category. The confirmation lists affected titles, including those hidden by filters. History and progress for all episodes are kept unless you check **Also erase watch history and progress**. These controls only change BetterMPV’s local records and leave files on disk untouched.
@@ -104,7 +106,11 @@ TMDB_BEARER_TOKEN=replace_with_your_own_token
 
 In **Настройки → Данные**, enable **Загружать данные TMDB**, then refresh the library. **Статус и кэш → Проверить API** checks connectivity. Online matching sends title queries to TMDB. Leave the token unset to use a local library without automatic posters.
 
-**Episodes.** Open a show to load episode titles, stills and ratings. TMDB supplies the pictures and localized titles. An optional `OMDB_API_KEY` in the same file or environment enables IMDb ratings through OMDb. Missing ratings fall back to TMDB when available. Offline viewing uses cached data.
+Turning off TMDB downloads cancels queued metadata work. Requests already sent may finish, but their results are discarded. Previously cached data stays available.
+
+**Episodes.** Open a show to load episode titles, stills and ratings. TMDB supplies the pictures and localized titles. An optional `OMDB_API_KEY` in the same file or environment enables IMDb ratings through OMDb. Missing ratings fall back to TMDB when available. Offline viewing uses cached data. Movies and anime matched to a film skip TV season lookups.
+
+After adding episodes, reopen the show to fetch stills and ratings for newly available episodes without waiting for the season cache to expire.
 
 **The Pirate Bay.** Click the external link in the toolbar or on a title to open a search in your browser. The query or selected title goes to the site only on click. The app does not download torrents.
 
@@ -128,6 +134,8 @@ Scan once before moving videos. On the next scan, BetterMPV checks file size and
 fingerprint of up to three 64 KiB samples. A unique match in the same library category
 keeps the original card, metadata, history and preferences. Copies, ambiguous matches
 and empty files are skipped. A re-encode may need a new match. No video is modified.
+
+When a different series reuses a missing episode's old path, new progress belongs to the playable episode.
 
 ### Find similar
 

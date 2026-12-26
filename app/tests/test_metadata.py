@@ -1,3 +1,4 @@
+import json
 import tempfile
 import threading
 import time
@@ -153,6 +154,21 @@ class MetadataTests(unittest.TestCase):
         self.assertIsNone(self.meta.cached(self.show))
         self.assertFalse(self.meta.meta_path.exists())
 
+    def test_disable_downloads_stops_search_retries_and_pending_artwork(self):
+        self.meta._token.return_value = "synthetic"
+        self.meta.cache_dir.mkdir()
+        epoch = self.meta.cache_epoch
+
+        def disable(*args, **kwargs):
+            self.meta.allow_downloads(False)
+            return {"results": []}
+
+        with patch("tmdb.http_json", side_effect=disable) as search, patch("tmdb._download_file") as image:
+            self.assertIsNone(self.meta.ensure_show(self.show))
+            self.assertEqual(search.call_count, 1)
+            self.assertFalse(self.meta._download_image("offline", "cover.jpg", epoch))
+            image.assert_not_called()
+
     def test_clear_during_image_write(self):
         self.meta.cache_dir.mkdir()
         epoch, _ = self.meta.revisions()
@@ -210,6 +226,37 @@ class MetadataTests(unittest.TestCase):
         self.meta.cache_dir.mkdir()
         self.meta.meta_path.write_text("[" * 10000 + "]" * 10000)
         self.assertEqual(self.meta.cache._load_meta()["shows"], {})
+
+    def test_prefetch_batches_writes_even_when_last_lookup_fails(self):
+        self.meta._token.return_value = "synthetic"
+        self.meta._fetch_metadata = lambda show, epoch: None if show["folder"] == "Last" else dict(title=show["folder"])
+        shows = [dict(folder=f"Sample {i}") for i in range(100)]
+        with patch("metadata.cache.json.dump", wraps=json.dump) as write:
+            with self.meta.cache.lock:
+                self.assertTrue(self.meta.prefetch([*shows, dict(folder="Last")]))
+                worker = self.meta.refresh._worker
+            worker.join(3)
+            self.assertFalse(self.meta.is_fetching())
+            self.assertEqual(self.meta.generation, 100)
+            self.assertEqual(write.call_count, 1)
+        self.assertEqual(len(self.meta.cache._load_meta()["shows"]), 100)
+
+    def test_deferred_write_checkpoints_and_respects_clear(self):
+        cache = self.meta.cache
+        with patch("metadata.cache.time.monotonic", return_value=10) as clock:
+            with cache.disk_lock, cache.lock:
+                cache.data["shows"]["sample"] = {"title": "Sample"}
+                cache.publish_locked("sample")
+            cache.flush(pending=True)
+            self.assertFalse(cache.meta_path.exists())
+            clock.return_value += 6
+            cache.flush(pending=True)
+            self.assertTrue(cache.meta_path.exists())
+        with cache.disk_lock, cache.lock:
+            cache.publish_locked("sample")
+        cache.clear_cache()
+        cache.flush()
+        self.assertFalse(cache.meta_path.exists())
 
     def test_add_while_prefetch_active(self):
         started, release = threading.Event(), threading.Event()

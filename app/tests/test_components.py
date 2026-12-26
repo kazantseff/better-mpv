@@ -23,9 +23,9 @@ class MetadataCompositionTests(unittest.TestCase):
             cache.allow_downloads(False)
             self.assertFalse(show_queue._queued)
             self.assertFalse(rating_queue.busy())
-            self.assertEqual(cache.cache_epoch, 0)
-            cache.clear_cache()
             self.assertEqual(cache.cache_epoch, 1)
+            cache.clear_cache()
+            self.assertEqual(cache.cache_epoch, 2)
             source.fetch.assert_not_called()
 
     def test_cached_reads_need_no_credentials_or_workers(self):

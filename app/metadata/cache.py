@@ -17,7 +17,7 @@ from metadata.providers import CACHE_TTL
 class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
-        self._invalidate: list[Callable[[bool], None]] = []
+        self._invalidate: list[Callable[[], None]] = []
         self.settings = settings
         self.timeout = timeout
         self.language = "en" if settings.get("language") == "en" else "ru"
@@ -30,6 +30,7 @@ class MetadataCache:
         self.token_file = settings.get("intro_token_file") or ""
         self.lock = threading.RLock()
         self.disk_lock = threading.Lock()
+        self._save_at: float | None = None
         self.epoch = 0
         self.revisions_by_key: dict[str, int] = {}
         self.data: dict[str, Any] = self._load_meta()
@@ -54,23 +55,25 @@ class MetadataCache:
         ratings = raw.get("episode_ratings")
         return {"version": 1, "shows": raw["shows"], "episode_ratings": ratings if isinstance(ratings, dict) else {}}
 
-    def publish_locked(self, key: str) -> dict[str, Any]:
-        """Advance the title revision and capture both collections under the write lock."""
+    def publish_locked(self, key: str) -> None:
+        """Publish immediately in memory. Workers checkpoint long queues and flush on drain."""
         self.generation += 1
         self.revisions_by_key[key] = self.generation
-        return {
-            "version": 1, "shows": self.data["shows"].copy(), "episode_ratings": self.data["episode_ratings"].copy()
-        }
+        if self._save_at is None:
+            self._save_at = time.monotonic() + 5
 
-    def save_meta(self, snapshot: dict[str, Any]) -> None:
-        try:
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.meta_path.with_suffix(".json.tmp")
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump(snapshot, handle, ensure_ascii=False, separators=(",", ":"))
-            os.replace(tmp, self.meta_path)
-        except OSError:
-            pass
+    def flush(self, *, pending: bool = False) -> None:
+        # All mutations of either collection hold disk_lock. Readers can continue during JSON encoding.
+        with self.disk_lock:
+            if self._save_at is None or (pending and time.monotonic() < self._save_at):
+                return
+            with suppress(OSError):
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                tmp = self.meta_path.with_suffix(".json.tmp")
+                with open(tmp, "w", encoding="utf-8") as handle:
+                    json.dump(self.data, handle, ensure_ascii=False, separators=(",", ":"))
+                os.replace(tmp, self.meta_path)
+                self._save_at = None
 
     def set_language(self, code: str) -> None:
         with self.lock:
@@ -192,7 +195,7 @@ class MetadataCache:
     def backdrop_file(self, show: Mapping[str, Any]) -> Path | None:
         return self.image_file((self.cached(show) or {}).get("backdrop_file"))
 
-    def on_invalidate(self, callback: Callable[[bool], None]) -> None:
+    def on_invalidate(self, callback: Callable[[], None]) -> None:
         """Register a queue owner. Notifications run while holding the cache lock."""
         self._invalidate.append(callback)
 
@@ -200,8 +203,7 @@ class MetadataCache:
         with self.lock:
             self.downloads_enabled = enabled
             if not enabled:
-                for cancel in self._invalidate:
-                    cancel(False)
+                self._invalidate_requests()
 
     # Cache cleanup and statistics
 
@@ -210,7 +212,7 @@ class MetadataCache:
         self.generation += 1
         self.revisions_by_key.clear()
         for cancel in self._invalidate:
-            cancel(True)
+            cancel()
 
     def clear_cache(self) -> None:
         with self.disk_lock:
@@ -218,6 +220,7 @@ class MetadataCache:
             self.meta_path.unlink(missing_ok=True)
             with self.lock:
                 self._invalidate_requests()
+                self._save_at = None
                 self.data = {"version": 1, "shows": {}, "episode_ratings": {}}
             with suppress(FileNotFoundError):
                 shutil.rmtree(self.image_dir)
@@ -249,12 +252,16 @@ class EpisodeCache:
         item = seasons.get(str(int(season))) if isinstance(seasons, dict) else None
         return item if isinstance(item, dict) else None
 
-    def rating_needs_refresh_locked(self, key: str, season: int, now: float) -> bool:
+    def rating_needs_refresh_locked(self, key: str, season: int, now: float, local: tuple[int, ...]) -> bool:
         item = self.rating_season_locked(key, season)
         if item is None:
             return True
         # Legacy entries need a refresh to populate missing titles and stills.
         if not item.get("titles_checked"):
+            return True
+        # A cached title alone does not mean we requested a still or fallback rating.
+        checked = item.get("local_episodes")
+        if local and (not isinstance(checked, list) or not set(local).issubset(n for n in checked if type(n) is int)):
             return True
         if item.get("source") == "tmdb":
             return now >= parse_float(item.get("retry_at"))
