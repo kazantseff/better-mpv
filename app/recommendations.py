@@ -18,8 +18,17 @@ def viewing(journal, views):
     """Send only title-level signals, never IDs, episode filenames, paths or dates."""
     with journal.db() as db:
         recent = db.execute("""
-            SELECT series, title, SUM(seconds), MAX(finished)
-            FROM sessions GROUP BY series, title ORDER BY MAX(started) DESC LIMIT 100
+            WITH ranked AS (
+                SELECT series, title, seconds, finished, started,
+                       row_number() OVER (
+                           PARTITION BY series, CASE WHEN coalesce(series, '') = '' THEN path END
+                           ORDER BY started DESC, id DESC
+                       ) AS recency, path
+                FROM sessions
+            )
+            SELECT series, MAX(CASE WHEN recency=1 THEN title END), SUM(seconds), MAX(finished)
+            FROM ranked GROUP BY series, CASE WHEN coalesce(series, '') = '' THEN path END
+            ORDER BY MAX(started) DESC LIMIT 100
         """).fetchall()
     rows = {}
     for key, title, seconds, finished in recent:
@@ -27,7 +36,7 @@ def viewing(journal, views):
         name = view.get("displayTitle") or title
         if not name or "/" in name or "\\" in name:
             continue
-        rows.setdefault(key, dict(title=name[:140], minutes=round((seconds or 0) / 60),
+        rows.setdefault(key or ("outside", len(rows)), dict(title=name[:140], minutes=round((seconds or 0) / 60),
                                   finished_at_least_one=bool(finished)))
     genres = Counter()
     for view in sorted(views.values(), key=lambda v: v["updated"], reverse=True):

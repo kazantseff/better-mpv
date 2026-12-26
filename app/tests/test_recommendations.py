@@ -147,6 +147,16 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["recent"][0]["minutes"], 5)
         self.assertNotIn("private", json.dumps(result))
 
+    def test_viewing_groups_renamed_titles_before_limiting_results(self):
+        journal = Journal(self.plan.store.path.parent)
+        with journal.db() as db:
+            db.executemany("INSERT INTO sessions(series,title,path,seconds,started,finished) VALUES(?,?,?,?,?,?)",
+                           [("stable", "First", "one", 3600, 1, 1), ("stable", "Second", "two", 120, 2, 0),
+                            ("", "Separate", "three", 60, 3, 0), ("", "Another", "four", 60, 4, 0)])
+        recent = viewing(journal, {})["recent"]
+        self.assertEqual(len(recent), 3)
+        self.assertEqual(recent[-1], dict(title="Second", minutes=62, finished_at_least_one=True))
+
     def test_progress_and_genres_without_sessions(self):
         journal = Journal(self.plan.store.path.parent)
         view = dict(id="test", displayTitle="Sample", updated=1, genre="Drama", genres=["Drama"],
