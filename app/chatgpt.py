@@ -16,6 +16,13 @@ from network_io import read_json
 
 from PySide6.QtCore import QLockFile
 
+try:
+    from pywintypes import error as ProtectionError
+except ImportError:
+    ProtectionError = OSError
+
+STORAGE_ERRORS = (OSError, ProtectionError, ImportError, ValueError, TypeError, KeyError, AttributeError, RecursionError)
+
 AUTH = "https://auth.openai.com"
 API = "https://api.openai.com/v1"
 PLAN = "chatgpt.tokens.use.direct"

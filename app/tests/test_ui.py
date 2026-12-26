@@ -268,7 +268,7 @@ class WindowTests(unittest.TestCase):
             image.fill(0xff126e80)
             return image.save(str(destination))
         app.tmdb._fetch_details = lambda *args: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
-        with patch("recommendations.http_json", return_value={"results": [hit]}), \
+        with patch("recommendations.cards.http_json", return_value={"results": [hit]}), \
                 patch("tmdb._download_file", side_effect=download) as fetch:
             app.navigate("backlog")
             QTest.qWait(70)
