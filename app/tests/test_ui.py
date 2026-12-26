@@ -96,6 +96,8 @@ class WindowTests(unittest.TestCase):
         deadline = time.monotonic() + 4
         while not condition():
             self.assertLess(time.monotonic(), deadline)
+            # Release the GIL between Qt event batches so Python scan workers can finish on CI.
+            time.sleep(0.005)
             QTest.qWait(10)
 
     def test_title_completion_debounce_selection_and_retyping(self):
