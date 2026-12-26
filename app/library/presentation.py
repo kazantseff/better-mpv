@@ -28,20 +28,8 @@ class CardPresenter:
     location: NavigationState
     preferences: Preferences
 
-    @property
-    def library_rows(self) -> QObject:
-        return self.catalog.rows
-
-    @property
-    def library_size(self) -> int:
-        return len(self.catalog.visible_cards)
-
     def library_card(self, index: int) -> dict[str, Any]:
         return card_at(self.catalog.visible_cards, index)
-
-    @property
-    def latest_card(self) -> dict[str, Any]:
-        return card_at(self.catalog.continue_cards, 0)
 
     def continue_card(self, index: int) -> dict[str, Any]:
         return card_at(self.catalog.continue_cards, index)
@@ -130,29 +118,23 @@ class LibraryGrid:
     preferences: Preferences
 
     def refresh(self) -> None:
-        kind = self.location.page if self.location.page in ("series", "anime", "movie") else "all"
+        page = self.location.page
         views = self.catalog.all_cards
-        if kind != "all":
-            views = [card for card in views if card.get("kind") == kind]
-        query = self.location.search.strip().lower()
-        if query:
-            tokens = query.split()
-            filtered = []
-            for view in views:
-                hay = " ".join(
-                    [
-                        str(view.get("displayTitle") or ""),
-                        str(view.get("folder") or ""),
-                        str(view.get("originalTitle") or ""),
-                        view["kindLabel"],
-                    ]
-                ).lower()
-                if all(token in hay for token in tokens):
-                    filtered.append(view)
-            views = filtered
-        views = self.filter_library(views)
+        if page in ("series", "anime", "movie"):
+            views = [card for card in views if card["kind"] == page]
+        if tokens := self.location.search.lower().split():
+
+            def matches(card):
+                text = " ".join(
+                    str(card.get(k) or "") for k in ("displayTitle", "folder", "originalTitle", "kindLabel")
+                )
+                text = text.lower()
+                return all(token in text for token in tokens)
+
+            views = [card for card in views if matches(card)]
         views = sorted(
-            views, key=lambda card: str(card.get("displayTitle") or card.get("folder") or "").casefold()
+            self.filter_library(views),
+            key=lambda card: str(card.get("displayTitle") or card.get("folder") or "").casefold(),
         )
         self.catalog.visible_cards = views
         self.catalog.rows.update_rows(views)
@@ -198,15 +180,8 @@ class LibraryGrid:
         groups = dict(self.collections)
         value = value.strip()
         if operation in ("create", "rename"):
-            if (
-                not value
-                or len(value) > 60
-                or any(
-                    collection_name.casefold() == value.casefold()
-                    for collection_name in groups
-                    if collection_name != name
-                )
-            ):
+            taken = {key.casefold() for key in groups if key != name}
+            if not value or len(value) > 60 or value.casefold() in taken:
                 self.events.toast.emit(tr("Введите уникальное название коллекции"), "error")
                 return False
             if operation == "rename" and name not in groups:
@@ -236,14 +211,6 @@ class LibraryGrid:
     @property
     def collections(self):
         return self.preferences.options.get("collections", {})
-
-    @property
-    def filters(self):
-        return self.location.selected_filters
-
-    @property
-    def facets(self):
-        return self.catalog.available_filters
 
 
 @dataclass(eq=False)

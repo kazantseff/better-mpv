@@ -94,7 +94,12 @@ class ControlBridge(QObject):
         self.library = self.components.library
         self.journal = self.components.journal
         self.tmdb = self.components.tmdb
+        self.enable_async_scans = self.components.scans.enable_async_scans
+        self.enable_async_commands = self.components.commands.enable_async_commands
         self._connect_signals()
+
+    def initialize(self) -> None:
+        self.components.loop.initialize()
 
     def _connect_signals(self) -> None:
         self.checksFinished.connect(self._on_checks_finished)
@@ -129,9 +134,9 @@ class ControlBridge(QObject):
     version = Property(str, lambda self: APP_VERSION, constant=True)
     player = view(QVARIANT_MAP, lambda app: app.session.view, playerChanged)
     recommendations = Property(QObject, lambda self: self.components.recommendations, constant=True)
-    libraryRows = Property(QObject, lambda self: self.components.views.cards.library_rows, constant=True)
-    librarySize = view(int, lambda app: app.views.cards.library_size, libraryShowsChanged)
-    latestCard = view(QVARIANT_MAP, lambda app: app.views.cards.latest_card, continueShowsChanged)
+    libraryRows = Property(QObject, lambda self: self.components.catalog.rows, constant=True)
+    librarySize = view(int, lambda app: len(app.catalog.visible_cards), libraryShowsChanged)
+    latestCard = view(QVARIANT_MAP, lambda app: app.views.cards.continue_card(0), continueShowsChanged)
     selectedOverview = view(QVARIANT_MAP, lambda app: app.views.cards.selected_overview, selectedShowChanged)
     storage = view(QVARIANT_MAP, lambda app: app.storage_actions.storage, storageChanged)
     libraryRoots = view(QVARIANT_LIST, lambda app: app.folders.library_roots, rootsChanged)
@@ -156,11 +161,8 @@ class ControlBridge(QObject):
     statistics = view(QVARIANT_MAP, lambda app: app.history_actions.statistics, activityChanged)
     recordedYears = view(QVARIANT_LIST, lambda app: app.history_actions.recorded_years, activityChanged)
     collections = view(QVARIANT_MAP, lambda app: app.views.grid.collections, optionsChanged)
-    filters = view(QVARIANT_MAP, lambda app: app.views.grid.filters, filtersChanged)
-    facets = view(QVARIANT_MAP, lambda app: app.views.grid.facets, filtersChanged)
-
-    def initialize(self) -> None:
-        return self.components.loop.initialize()
+    filters = view(QVARIANT_MAP, lambda app: app.location.selected_filters, filtersChanged)
+    facets = view(QVARIANT_MAP, lambda app: app.catalog.available_filters, filtersChanged)
 
     libraryCard = action("libraryCard", lambda app: app.views.cards.library_card, int, result=QVARIANT_MAP)
     continueCard = action("continueCard", lambda app: app.views.cards.continue_card, int, result=QVARIANT_MAP)
@@ -190,9 +192,6 @@ class ControlBridge(QObject):
         "saveLibraryFolders", lambda app: app.folders.save_library_folders, QVARIANT_LIST, result=str
     )
     introEntry = action("introEntry", lambda app: app.status_page.intro_entry, int, result=QVARIANT_MAP)
-
-    def enable_async_scans(self) -> None:
-        return self.components.scans.enable_async_scans()
 
     @Slot(object, object, str)
     def _on_scan_finished(self, reasons: set[str], result: Any, error: str) -> None:
@@ -270,9 +269,6 @@ class ControlBridge(QObject):
 
     def _on_quit_finished(self) -> None:
         return self.components.playback.on_quit_finished()
-
-    def enable_async_commands(self) -> None:
-        return self.components.commands.enable_async_commands()
 
     def _discard_obsolete_commands(self) -> None:
         return self.components.commands.discard_obsolete_commands()
