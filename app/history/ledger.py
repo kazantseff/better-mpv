@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from history import parse_day
+from history import SAVE_PROGRESS, parse_day
 from library.progress import completed_watch, end_threshold
 from media import normalize_key
 
@@ -179,10 +179,8 @@ def _store_segments(db, event, days):
 
 def _store_progress(db, event):
     cursor = db.execute(
-        """INSERT INTO progress VALUES (?,?,?,?,?)
-           ON CONFLICT(path) DO UPDATE SET updated=excluded.updated, position=excluded.position,
-           duration=excluded.duration, finished=excluded.finished
-           WHERE progress.updated < excluded.updated OR (
+        SAVE_PROGRESS
+        + """ OR (
                progress.updated = excluded.updated AND (
                    progress.position != excluded.position OR
                    progress.duration != excluded.duration OR
