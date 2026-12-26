@@ -23,8 +23,8 @@ from playback.commands import SUB_DEFAULTS as SUB_DEFAULTS
 from playback.ipc import IS_WINDOWS, IpcError, MpvIpc, PipeBusyError, PlayerError
 from playback.state import PlayerState, default_state, number, read_snapshot
 
-# Общий канал вручную запущенного mpv: его открывает open_gui.lua при F9,
-# чтобы центр мог подключиться к уже идущему просмотру.
+# F9 in a manually started mpv opens this shared pipe through
+# open_gui.lua so the app can attach to ongoing playback.
 EXTERNAL_IPC_PIPE = r"\\.\pipe\better-mpv-gui"
 
 
@@ -78,7 +78,7 @@ class PlayerManager(PlayerCommands):
         self._closed = threading.Event()
         self._expected_exit = False
 
-    # ---------- логирование ----------
+    # Logging
 
     def _log(self, message: str) -> None:
         if self.logger is not None:
@@ -87,7 +87,7 @@ class PlayerManager(PlayerCommands):
             except (OSError, RuntimeError):
                 pass
 
-    # ---------- сохранённый экземпляр ----------
+    # Saved player instance
 
     def _read_player_json(self) -> dict[str, Any] | None:
         try:
@@ -147,12 +147,7 @@ class PlayerManager(PlayerCommands):
         return True
 
     def try_reconnect(self, *, launching: bool = False) -> bool:
-        """Подключиться к уже запущенному mpv.
-
-        Сначала проверяется адрес из player.json (экземпляр, запущенный
-        центром), затем — общий канал, который open_gui.lua открывает
-        вручную запущенному mpv при нажатии F9.
-        """
+        """Try the saved player.json address first, then the shared pipe opened by F9."""
         with self._lock:
             if self._closed.is_set():
                 return False
@@ -185,15 +180,15 @@ class PlayerManager(PlayerCommands):
                 try:
                     return self._attach_ipc_locked(ipc, pipe, meta, remember=is_external)
                 except PlayerError as exc:
-                    # Канал открылся, но плеер мог задержать ответ при загрузке.
-                    # Оставляем его адрес для следующей попытки.
+                    # The pipe may respond slowly while loading a file.
+                    # Keep the address for another attempt.
                     ipc.close()
                     if launching and not is_external:
                         raise PlayerError(tr("mpv не ответил. Повторите попытку подключения.")) from exc
                     continue
             return False
 
-    # ---------- запуск ----------
+    # Startup
 
     def _new_pipe_name(self) -> str:
         token = secrets.token_hex(5)
@@ -202,13 +197,7 @@ class PlayerManager(PlayerCommands):
         return os.path.join(str(self.control_dir), f"mpv-{os.getpid()}-{token}.sock")
 
     def _build_args(self, exe: str, pipe: str) -> list[str]:
-        """Собирает аргументы mpv в один --script-opts.
-
-        mpv хранит script-opts как key-value список: несколько одноимённых
-        --script-opts в командной строке могут перезаписать друг друга.
-        Поэтому все наши и дополнительные script-opts объединяются в одну
-        строку, а autoload=no идёт первым (доп. аргументы могут его переопределить).
-        """
+        """Combine script options in one argument to prevent overwrites. Extra options can override autoload=no."""
         script_opts = ["resume_last-autoload=no"]
         cleaned: list[str] = []
         extra = list(self.extra_args)
@@ -265,8 +254,8 @@ class PlayerManager(PlayerCommands):
                 # A library selection replaces playback in the connected F9
                 # session. Never send the new title to a standalone window.
                 self.quit()
-            # Возможно, mpv уже работает: свой из player.json или вручную
-            # запущенный с общим каналом (F9/open_gui.lua).
+            # Check for an existing saved instance or an external
+            # player with a shared F9 pipe before launching.
             if self.video_handle is None and self.try_reconnect(launching=True):
                 return self.state()
 
@@ -290,14 +279,14 @@ class PlayerManager(PlayerCommands):
             except OSError as exc:
                 raise PlayerError(tr("Не удалось запустить mpv: {}").format(exc)) from exc
 
-            # Сохранить канал до длительного ожидания IPC, в том числе если
-            # центр закрывают прямо во время запуска плеера.
+            # Save the address before waiting for IPC so a later launch
+            # can reconnect even if the app closes during startup.
             self._write_player_json(pipe, process.pid)
             ipc = MpvIpc(pipe, name="mpv")
             try:
                 ipc.connect(timeout=12.0)
                 self._send_language(ipc)
-                # Убеждаемся, что IPC отвечает до возврата состояния.
+                # Wait for a responsive IPC channel before returning state.
                 initial = self._query_state(ipc)
             except PlayerError as exc:
                 ipc.close()
@@ -325,7 +314,7 @@ class PlayerManager(PlayerCommands):
             monitor.start()
             return self.state()
 
-    # ---------- мониторинг и состояние ----------
+    # Monitoring and state
 
     def _store_state(self, state: dict[str, Any]) -> None:
         with self._state_lock:
@@ -372,7 +361,7 @@ class PlayerManager(PlayerCommands):
                 if self._generation != generation:
                     return
                 with self._state_lock:
-                    # За время опроса команда могла уже опубликовать более свежий снимок.
+                    # A command may have published a newer snapshot during polling.
                     if self._state_revision == revision and self._generation == generation:
                         self._state = state
                         self._state_revision += 1
@@ -402,8 +391,8 @@ class PlayerManager(PlayerCommands):
             self._generation += 1
 
     def state(self) -> dict[str, Any]:
-        # Долгие connect/loadfile/quit держат _lock. UI может показывать
-        # последний целый снимок до завершения операции, не ожидая IPC.
+        # Long IPC operations hold the lock. The GUI can display the
+        # last complete snapshot while connect, loadfile or quit finishes.
         if not self._lock.acquire(blocking=False):
             with self._state_lock:
                 return copy.deepcopy(self._state)
@@ -412,7 +401,7 @@ class PlayerManager(PlayerCommands):
                 snapshot = copy.deepcopy(self._state)
             process = self._process
             if process is not None and process.poll() is not None and self._ipc is not None:
-                # Процесс завершился, но монитор ещё не успел прибраться.
+                # The process exited before the monitor cleaned up.
                 ipc = self._ipc
                 self._disconnect_locked(ipc)
                 return default_state()
@@ -423,7 +412,7 @@ class PlayerManager(PlayerCommands):
         finally:
             self._lock.release()
 
-    # ---------- управление воспроизведением ----------
+    # Playback controls
 
     def _require_ipc(self) -> MpvIpc:
         ipc = self._ipc
@@ -496,11 +485,7 @@ class PlayerManager(PlayerCommands):
                 raise PlayerError(tr("Команда «{}» не выполнена: {}").format(action, exc)) from exc
 
     def set_media_title(self, expected_path: str, title: str) -> bool:
-        """Показать реальное название файла в mpv (окно, uosc, media-title).
-
-        Используется file-local-options: при загрузке следующего файла mpv сам
-        сбрасывает переопределение, поэтому чужие/внешние файлы не затронуты.
-        """
+        """Override the window and media title for this file only. mpv resets file-local options on the next load."""
         text = str(title or "").strip()
         if not text or not expected_path:
             return False
@@ -521,7 +506,7 @@ class PlayerManager(PlayerCommands):
                 return False
 
     def clear_osd(self) -> bool:
-        """Убрать OSD-сообщение в подключённом mpv (например, зависшее от старого скрипта)."""
+        """Clear any lingering on-screen message in the attached player."""
         with self._lock:
             ipc = self._ipc
             if ipc is None or ipc.closed.is_set():
@@ -548,7 +533,7 @@ class PlayerManager(PlayerCommands):
                     if not ipc.closed.wait(2.5):
                         raise PlayerError(tr("Не удалось закрыть mpv"))
                 else:
-                    # Канал может закрыться до сохранения состояния и выхода mpv.
+                    # The pipe can close before mpv saves state and exits.
                     try:
                         process.wait(timeout=2.5)
                     except subprocess.TimeoutExpired:
@@ -567,7 +552,7 @@ class PlayerManager(PlayerCommands):
             self.quit()
             return
         if not self._lock.acquire(blocking=False):
-            # Дождаться текущей команды вне потока интерфейса.
+            # Wait for the running command off the UI thread.
             # A launch in progress may still assign _process. Keep the cleanup
             # thread alive until it can stop the child under the same lock.
             threading.Thread(target=self._detach, name="mpv-detach", daemon=self.video_handle is None).start()
@@ -584,8 +569,8 @@ class PlayerManager(PlayerCommands):
                 return
             ipc = self._ipc
             if ipc is not None:
-                # Не закрываем mpv: только отключаем IPC. player.json остаётся
-                # для переподключения следующим запуском центра.
+                # Disconnect IPC and leave mpv running. Keep player.json
+                # so the next launch can reconnect.
                 ipc.close()
             self._ipc = None
             self._before_boost = None

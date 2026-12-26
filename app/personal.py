@@ -328,8 +328,8 @@ class PersonalBridge(QObject):
         title = self._by_id.get(key, {}).get("displayTitle", "")
         try:
             if raw.get("watch_time"):
-                # Время ведёт сам mpv (watch_time.lua); живой опрос лишь
-                # закрывает старую сессию, оставшуюся от mpv без скрипта.
+                # When watch_time.lua tracks playback, live polling only
+                # closes an earlier session from a player without the script.
                 if self.journal.current:
                     if self.journal.flush():
                         self.activityChanged.emit()

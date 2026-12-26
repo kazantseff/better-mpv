@@ -12,7 +12,7 @@ def normalize_title(value: Any) -> str:
 
 
 def _clean_title(value: Any) -> str:
-    """Нормализовать название эпизода; пустые и N/A не считаются названием."""
+    """Treat empty episode titles and N/A as missing."""
     if not isinstance(value, str):
         return ""
     text = " ".join(value.replace("\x00", " ").split())

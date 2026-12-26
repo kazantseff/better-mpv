@@ -1,8 +1,4 @@
-"""Qt-мост нативного центра управления: свойства, слоты и сигналы для QML.
-
-Работает в UI-потоке Qt. Долгие операции (запуск/загрузка mpv, проверка API)
-выполняются в фоновых потоках, результат возвращается через сигналы.
-"""
+"""Expose Qt properties and commands to QML. Background workers publish results through signals."""
 
 from __future__ import annotations
 
@@ -61,7 +57,7 @@ VALID_PAGES = NAV_PAGES + ("show",)
 
 
 class ControlBridge(PlaybackController):
-    # --- сигналы свойств ---
+    # Property notifications
     pageChanged = Signal()
     navSectionChanged = Signal()
     searchChanged = Signal()
@@ -78,7 +74,7 @@ class ControlBridge(PlaybackController):
     libraryErrorChanged = Signal()
     busyChanged = Signal()
 
-    # --- события для QML ---
+    # QML events
     toast = Signal(str, str)
     checksFinished = Signal(object)
 
@@ -160,7 +156,7 @@ class ControlBridge(PlaybackController):
         self._cache_busy = ""
         self._meta_fetching = False
 
-        # Служебное
+        # Internal helpers
         self._last_meta_gen = -1
         self._progress_mtime = ()
         self._started = False
@@ -185,7 +181,7 @@ class ControlBridge(PlaybackController):
         self._deletion = None
 
     # ------------------------------------------------------------------
-    # Инициализация
+    # Initialization
     # ------------------------------------------------------------------
 
     def initialize(self) -> None:
@@ -242,7 +238,7 @@ class ControlBridge(PlaybackController):
 
     libraryShows = Property("QVariantList", _get_library_shows, notify=libraryShowsChanged)
 
-    # Проекции для видимых строк. Полные модели доступны через прежние свойства.
+    # Project visible rows on demand while keeping the full models available through the existing properties.
     @Property(QObject, constant=True)
     def recommendations(self):
         return self._recommendations
@@ -402,7 +398,7 @@ class ControlBridge(PlaybackController):
 
     @Slot(result="QVariantList")
     def configuredFolders(self) -> list[dict[str, Any]]:
-        # Настройки доступны даже до первого успешного сканирования.
+        # Settings remain accessible before the first successful scan.
         scanned = {row["path"]: row for row in self._roots}
         return [
             {
@@ -525,7 +521,7 @@ class ControlBridge(PlaybackController):
         self.metaChanged.emit()
 
     # ------------------------------------------------------------------
-    # Загрузка и пересборка библиотеки
+    # Library refresh
     # ------------------------------------------------------------------
 
     def _file_mtime(self) -> tuple:
@@ -553,7 +549,7 @@ class ControlBridge(PlaybackController):
         return self._catalog_index.retained
 
     def _updated_views(self, built: dict[str, Any], generation: int) -> list[dict[str, Any]]:
-        # Фоновый проход читает предыдущий опубликованный снимок целиком.
+        # Workers read one complete, published snapshot.
         sources, views = self._view_sources, self._by_id
         same_meta = self._view_generation == generation
         epoch, revisions = self.tmdb.revisions()
@@ -573,7 +569,7 @@ class ControlBridge(PlaybackController):
         return result
 
     def enable_async_scans(self) -> None:
-        """Сканировать вне потока GUI, публиковать снимки только в потоке Qt."""
+        """Scan off the GUI thread and publish snapshots on the Qt thread."""
         self._async_scans = True
 
     def _request_scan(self, reason: str) -> None:
@@ -586,8 +582,8 @@ class ControlBridge(PlaybackController):
     def _start_pending_scan(self) -> None:
         if self._scan_active:
             return
-        # Один проход за раз. Повторные запросы объединяются, принудительный
-        # пересмотр папок имеет приоритет над обновлением прогресса.
+        # Coalesce requests into a single scan. A full directory rescan
+        # takes precedence over a progress refresh.
         reasons, self._scan_pending = self._scan_pending, set()
         self._scan_active = True
         self.scanActiveChanged.emit()
@@ -637,7 +633,7 @@ class ControlBridge(PlaybackController):
             self._catalog_index = indices
             self._request_current_episode_ratings(self._player_raw)
             self._prefetch_metadata(built)
-            # Во время сканирования могли записать новый прогресс или постер.
+            # Progress or artwork may have changed during the scan.
             if mtime != self._progress_mtime:
                 self._scan_pending.add("progress")
             if generation != self.tmdb.generation:
@@ -709,7 +705,7 @@ class ControlBridge(PlaybackController):
 
         gen_before = self.tmdb.generation
         if self._async_scans:
-            # В оконном режиме проверка файлов уже выполнена в _scan_worker.
+            # The windowed app has already checked files in _scan_worker.
             self._sync_metadata_state(gen_before)
             return
         if self.features["online"]:
@@ -747,8 +743,8 @@ class ControlBridge(PlaybackController):
             self.loadingChanged.emit()
             self._update_header(force=True)
 
-        # Если метаданные успели обновиться, пока мы строили представления,
-        # ближайший tick сам пересоберёт списки (по generation).
+        # A metadata update during view construction changes the generation,
+        # so the next tick will rebuild the lists.
 
     def _rebuild_views_only(self) -> None:
         if self._built is None:
@@ -818,7 +814,7 @@ class ControlBridge(PlaybackController):
             selected = self._by_id.get(self._selected_id, {})
             self._selected_view = selected
             if not selected and self._page == "show":
-                # Сериал исчез из библиотеки — возвращаемся на список.
+                # Return to the list if the selected show disappeared.
                 target = (
                     self._return_page
                     if self._return_page in LIST_PAGES + ("player", "history", "stats", "storage")
@@ -957,7 +953,7 @@ class ControlBridge(PlaybackController):
             self.logger.exception("episode rating request failed")
 
     # ------------------------------------------------------------------
-    # Периодическая синхронизация
+    # Periodic synchronization
     # ------------------------------------------------------------------
 
     def _tick(self) -> None:
@@ -975,14 +971,14 @@ class ControlBridge(PlaybackController):
         ):
             self._last_scan = time.monotonic()
             self._request_scan("folders")
-        # Остановленный плеер не требует частых проверок. Во время запуска,
-        # воспроизведения и получения постеров сохраняем прежний интервал.
+        # Poll less often while stopped. Preserve the active interval
+        # during startup, playback and artwork downloads.
         if self._timer is not None:
             active = self._player_raw.get("running") or self._player_busy or self._meta_fetching
             interval = 150 if active else 600
             if interval != self._timer.interval():
                 self._timer.setInterval(interval)
-        # Метаданные TMDB (фоновая загрузка постеров/описаний)
+        # Background title and artwork updates
         gen_now = self.tmdb.generation
         fetching_now = self.tmdb.is_fetching()
         changed = False
@@ -998,7 +994,7 @@ class ControlBridge(PlaybackController):
             self._refresh_player_view()
             if self._page == "status":
                 self._refresh_status()
-        # Изменение watch_progress.json (mpv сохраняет каждые 2 с)
+        # mpv writes watch_progress.json every two seconds.
         mtime = self._file_mtime()
         if mtime != self._progress_mtime:
             self._progress_mtime = mtime
@@ -1072,7 +1068,7 @@ class ControlBridge(PlaybackController):
             self.headerChanged.emit()
 
     # ------------------------------------------------------------------
-    # Навигация и поиск
+    # Navigation and search
     # ------------------------------------------------------------------
 
     def _set_page_internal(self, page: str) -> None:
@@ -1292,7 +1288,7 @@ class ControlBridge(PlaybackController):
 
     @Slot(int)
     def requestSeasonRatings(self, season: int) -> None:
-        """Приоритетно запросить оценки выбранного сезона на странице сериала."""
+        """Prioritize ratings for the selected season."""
         if not self.features.get("online", True):
             return
         raw = self._built_by_id.get(self._selected_id)
@@ -1352,7 +1348,7 @@ class ControlBridge(PlaybackController):
         self._update_header()
 
     # ------------------------------------------------------------------
-    # Внешний поиск The Pirate Bay (открывается в системном браузере)
+    # External search in the system browser
     # ------------------------------------------------------------------
 
     def _open_tracker_url(self, url: str) -> bool:
@@ -1367,12 +1363,12 @@ class ControlBridge(PlaybackController):
 
     @Slot(str, result=bool)
     def openTrackerSearch(self, query: str) -> bool:
-        """Открыть поиск The Pirate Bay по произвольному запросу (пустой — форма поиска)."""
+        """Open a search for the query or the search form when empty."""
         return self._open_tracker_url(links.tracker_search_url(query))
 
     @Slot(str, result=bool)
     def openTrackerForShow(self, show_id: str) -> bool:
-        """Открыть поиск The Pirate Bay по реальному названию фильма/сериала/аниме."""
+        """Search for the resolved movie, series or anime title."""
         view = self._by_id.get(str(show_id or ""))
         query = ""
         if isinstance(view, dict):
@@ -1383,7 +1379,7 @@ class ControlBridge(PlaybackController):
 
     @Slot(result=bool)
     def openTrackerForCurrent(self) -> bool:
-        """Открыть поиск The Pirate Bay по текущему Playing-элементу (или его названию)."""
+        """Search for the current player item by title."""
         current = self._player_view.get("current") or {}
         show_id = current.get("showId") if isinstance(current, dict) else ""
         if show_id and show_id in self._by_id:
@@ -1398,7 +1394,7 @@ class ControlBridge(PlaybackController):
         return self.openTrackerSearch(query)
 
     # ------------------------------------------------------------------
-    # Действия с библиотекой
+    # Library actions
     # ------------------------------------------------------------------
 
     @Slot()
@@ -1478,7 +1474,7 @@ class ControlBridge(PlaybackController):
         if self._closing:
             return
         if error:
-            # При частичной очистке всё равно перечитываем фактическое состояние.
+            # Reload actual state even after a partial cleanup.
             self._refresh_after_cache_clear(target)
             self.toast.emit(error, "error")
             return
@@ -1490,7 +1486,7 @@ class ControlBridge(PlaybackController):
 
     def _refresh_after_cache_clear(self, target: str) -> None:
         if target in ("posters", "all"):
-            # Перерисовать карточки без немедленной повторной загрузки с TMDB.
+            # Refresh cards without immediately downloading metadata again.
             self._sync_metadata_state(self.tmdb.generation)
             self._rebuild_views_only()
             self._refresh_player_view()
@@ -1539,7 +1535,7 @@ class ControlBridge(PlaybackController):
             self.toast.emit(tr("Проверка завершена — есть замечания"), "info")
 
     # ------------------------------------------------------------------
-    # Статус
+    # Status
     # ------------------------------------------------------------------
 
     def _refresh_status(self) -> None:
@@ -1596,7 +1592,7 @@ class ControlBridge(PlaybackController):
 
     @Slot()
     def shutdown(self) -> None:
-        """Закрываем встроенный плеер. От внешнего mpv только отключаемся."""
+        """Close embedded playback and detach from external mpv."""
         if self._closing:
             return
         self._closing = True

@@ -14,7 +14,7 @@ def card_at(views: list[dict[str, Any]], index: int) -> dict[str, Any]:
 
 
 class LibraryRows(QAbstractListModel):
-    """Стабильная модель позиций сетки. Qt запрашивает карточки по мере показа."""
+    """Expose stable grid positions and let Qt request cards on demand."""
 
     CardRole = int(Qt.ItemDataRole.UserRole) + 1
 

@@ -49,9 +49,9 @@ class MetadataCache:
         self._rating_failed: dict[tuple[str, int], float] = {}
         self._rating_pending: dict[str, dict[str, Any]] = {}
         self.last_error: str | None = None
-        self.generation = 0  # растёт после каждого успешного обновления метаданных
+        self.generation = 0  # Increment after every successful metadata refresh.
 
-    # ---------- кэш на диске ----------
+    # Disk cache
 
     def _load_meta(self) -> dict[str, Any]:
         try:
@@ -100,7 +100,7 @@ class MetadataCache:
         # Unprefixed keys preserve the original Russian cache.
         return "en:" + key if key and self.language == "en" else key
 
-    # ---------- привязки ----------
+    # Title mappings
 
     def _mapping_for(self, show: dict[str, Any]) -> dict[str, Any] | None:
         if not self.mappings_file:
@@ -126,7 +126,7 @@ class MetadataCache:
                 return value
         return None
 
-    # ---------- проверка свежести ----------
+    # Freshness checks
 
     def _image_exists(self, filename: Any) -> bool:
         if not isinstance(filename, str) or not filename or "\x00" in filename:
@@ -177,7 +177,7 @@ class MetadataCache:
                 or self._rating_queue
             )
 
-    # ---------- публичное чтение ----------
+    # Read-only access
 
     @staticmethod
     def _other_language_key(key: str) -> str:
@@ -237,7 +237,7 @@ class MetadataCache:
                 self._rating_queue.clear()
                 self._rating_pending.clear()
 
-    # ---------- очистка и статистика ----------
+    # Cache cleanup and statistics
 
     def _invalidate_requests(self) -> None:
         self._epoch += 1
@@ -252,7 +252,7 @@ class MetadataCache:
 
     def clear_cache(self) -> None:
         with self._disk_lock:
-            # Публикуем пустой снимок и его поколение одновременно.
+            # Publish the empty snapshot and its generation together.
             self.meta_path.unlink(missing_ok=True)
             with self._lock:
                 self._invalidate_requests()

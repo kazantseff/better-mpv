@@ -279,7 +279,7 @@ class WatchTimeTests(unittest.TestCase):
         self.assertTrue(self.ingest())
         self.assertEqual(self.session_seconds(), {today: 12.0})
 
-        # Неполная строка (без перевода строки) ждёт следующей записи.
+        # Wait for the final newline before consuming a partial event.
         second = self.event("sess-p", self.paths[0], {today: 30.0}, started=base,
                             at=base + 30, position=30.0)
         self.append_ledger([second], newline=False)
@@ -289,18 +289,18 @@ class WatchTimeTests(unittest.TestCase):
         with open(self.app.journal.ledger_path, "a", encoding="utf-8") as handle:
             handle.write("\n")
         self.assertTrue(self.ingest())
-        self.assertEqual(self.session_seconds(), {today: 30.0})  # кумулятивно, без 12+30
+        self.assertEqual(self.session_seconds(), {today: 30.0})  # The counter is cumulative.
         with self.app.journal.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 1)
         self.assertEqual(self.progress_row(self.paths[0])[1], 30.0)
 
-        # Повторное чтение того же журнала не удваивает время.
+        # Replaying the ledger must not double-count time.
         with self.app.journal.db() as db:
             db.execute("DELETE FROM ledger_state")
         self.assertFalse(self.ingest())
         self.assertEqual(self.session_seconds(), {today: 30.0})
 
-        # Усечённый/пересозданный файл: смещение сбрасывается, новые события читаются.
+        # A truncated or replaced ledger resets the cursor.
         padded = self.event("sess-big", self.paths[1], {today: 10.0}, started=base,
                             at=base + 10, position=10.0, extra={"pad": "x" * 2048})
         self.append_ledger([padded])
@@ -312,8 +312,8 @@ class WatchTimeTests(unittest.TestCase):
         self.assertTrue(self.ingest())
         self.assertEqual(self.session_seconds(), {today: 45.0})
 
-        # Перезапись файла на месте (тот же inode) длинным содержимым: хвост не
-        # совпадает, смещение сбрасывается и новое событие не теряется.
+        # An in-place rewrite keeps the inode. Detect it from the changed
+        # tail so that a longer replacement cannot hide new events.
         rewrite = self.event("sess-rewrite", self.paths[1], {today: 7.0}, started=base + 50,
                              at=base + 57, position=20.0, extra={"pad": "y" * 600})
         self.app.journal.ledger_path.write_text(json.dumps(rewrite) + "\n", encoding="utf-8")
@@ -335,9 +335,9 @@ class WatchTimeTests(unittest.TestCase):
         )
         self.assertFalse(self.ingest())
         self.assertEqual(self.session_seconds(), {})
-        self.assertFalse(self.ingest())  # смещение уже сдвинуто
+        self.assertFalse(self.ingest())  # The cursor already advanced.
 
-        # Запись запрещена, прогресс разрешён: сессий нет, позиция обновляется.
+        # Progress can advance while history recording is disabled.
         app.settings["features"]["record"] = False
         app.settings["features"]["progress"] = True
         self.append_ledger([self.event("progress-only", self.paths[0], {today: 25.0},
@@ -347,7 +347,7 @@ class WatchTimeTests(unittest.TestCase):
         progress = self.progress_row(self.paths[0])
         self.assertEqual((progress[1], progress[3]), (77.0, 1))
 
-        # Запись разрешена, прогресс запрещён: сессия есть, прогресс не меняется.
+        # Recording a session can leave progress unchanged.
         app.settings["features"]["record"] = True
         app.settings["features"]["progress"] = False
         self.append_ledger([self.event("session-only", self.paths[1], {today: 30.0},
@@ -414,7 +414,7 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(app.statistics["total"], "42 с")
         self.assertTrue(app.history["rows"])
 
-        # Без скрипта (старый mpv) продолжает работать прежний живой учёт.
+        # Legacy players without the script still use live sampling.
         raw_old = dict(raw, watch_time=False, position=43.0)
         app._player_raw = raw_old
         app._ledger_poll = time.monotonic()

@@ -55,7 +55,7 @@ def _track_view(track: dict[str, Any], index: int) -> dict[str, Any]:
 
 
 def with_position(view: dict[str, Any], value: Any) -> dict[str, Any]:
-    """Сохранить текущие дорожки и метаданные при изменении только позиции."""
+    """Reuse tracks and metadata when only the position changes."""
     position = float(value or 0)
     remaining = max(0.0, view["duration"] - position)
     return dict(

@@ -26,7 +26,7 @@ class ProviderError(Exception):
 
 
 def read_env_value(path: str, name: str) -> str:
-    """Читает значение KEY=VALUE из .env, не логируя содержимое файла."""
+    """Read a named .env value without logging file contents."""
     if path and os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8-sig") as handle:
@@ -43,12 +43,12 @@ def read_env_value(path: str, name: str) -> str:
 
 
 def read_token_file(path: str) -> str:
-    """Читает TMDB_BEARER_TOKEN из .env, не логируя и не возвращая его наружу."""
+    """Read the TMDB access token for provider requests only."""
     return read_env_value(path, "TMDB_BEARER_TOKEN") or (os.environ.get("TMDB_BEARER_TOKEN") or "").strip()
 
 
 def read_omdb_key(path: str) -> str:
-    """Читает OMDB_API_KEY из .env или переменной окружения (только для Python)."""
+    """Read the OMDb key from the environment or the configured file."""
     return read_env_value(path, "OMDB_API_KEY") or (os.environ.get("OMDB_API_KEY") or "").strip()
 
 
@@ -156,7 +156,7 @@ def _probe_http(url: str, headers: dict[str, str] | None = None, accept_json: bo
 
 
 def probe_providers(service: TokenSource | None) -> dict[str, Any]:
-    """Проверяет TMDB, TheIntroDB и AniSkip. Возвращает только статусы, без секретов."""
+    """Probe provider availability and expose only status information."""
 
     def probe_tmdb() -> dict[str, Any]:
         token = service._token() if service is not None else read_token_file("")
@@ -172,7 +172,7 @@ def probe_providers(service: TokenSource | None) -> dict[str, Any]:
         params = urllib.parse.urlencode({"language": "ru-RU"})
         result = _probe_http(f"{TMDB_BASE}/configuration?{params}", {"Authorization": "Bearer " + token})
         if result["status"] == "http_404":
-            # Другой безопасный эндпоинт, если /configuration недоступен.
+            # Try an alternate endpoint if configuration is unavailable.
             result = _probe_http(f"{TMDB_BASE}/tv/1399?{params}", {"Authorization": "Bearer " + token})
         return result
 

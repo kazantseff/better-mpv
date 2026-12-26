@@ -89,7 +89,7 @@ class PlaybackController(PersonalBridge):
 
     @Slot()
     def clearMpvOsd(self) -> None:
-        """Убрать в mpv возможное зависшее OSD-сообщение (в фоне)."""
+        """Clear a stale mpv on-screen message in the background."""
         if self._closing:
             return
         threading.Thread(target=self._clear_osd_worker, name="native-clear-osd", daemon=True).start()
@@ -101,8 +101,8 @@ class PlaybackController(PersonalBridge):
             self.logger.debug("player operation failed", exc_info=True)
 
     def _probe_external_mpv(self) -> None:
-        # Если центр открыт без mpv, а mpv появился позже (например, F9 в уже
-        # запущенном вручную mpv открыл общий IPC-канал), подключаемся к нему.
+        # Attach when a manually launched mpv opens the shared pipe
+        # after the control center has already started.
         if self._closing or self._reconnect_running:
             return
         if self._player_raw.get("running"):
@@ -192,7 +192,7 @@ class PlaybackController(PersonalBridge):
         return self.playbackSummary
 
     def _notify_panel(self) -> None:
-        # Изменение времени не перестраивает обложку, меню и дорожки.
+        # Position updates can reuse artwork, menus and tracks.
         if self._panel_source is not self._player_view:
             self._panel_source = self._player_view
             self.playerPanelChanged.emit()
@@ -211,7 +211,7 @@ class PlaybackController(PersonalBridge):
             self._sync_media_title()
 
     def _desired_media_title(self) -> tuple[str, str]:
-        """Реальное название для mpv: «Сериал · S02E08 · Название серии»."""
+        """Build the mpv title from the series, episode code and episode title."""
         path = self._playing_path()
         if not path:
             return "", ""
@@ -285,7 +285,7 @@ class PlaybackController(PersonalBridge):
                         pass
 
     # ------------------------------------------------------------------
-    # Оценки эпизодов TMDB (фоновая загрузка по запросу)
+    # On-demand episode ratings
     # ------------------------------------------------------------------
 
     def _update_time_only(self, raw: dict[str, Any]) -> bool:
@@ -506,21 +506,21 @@ class PlaybackController(PersonalBridge):
             return
         self.toast.emit(tr("mpv закрыт"), "success")
         if self._page == "player":
-            # QML перерисует страницу по playerState; заголовок обновляем сразу.
+            # QML refreshes on playerState changes. Update the title immediately.
             self._update_header()
         self._schedule_library_reload(300)
 
     def enable_async_commands(self) -> None:
-        """Для GUI с циклом событий. Прямые вызовы без GUI остаются синхронными."""
+        """Use workers with an event loop and synchronous calls for direct clients."""
         self._async_commands = True
 
     def _discard_obsolete_commands(self) -> None:
         if self._player_busy:
-            # При смене файла или закрытии не переносим команды на новый файл.
+            # Drop pending commands on file changes and shutdown.
             self._pending_commands.clear()
 
     def _enqueue_command(self, action: str, params: dict[str, Any]) -> None:
-        # Только абсолютные позиции и громкость можно заменить более свежим значением.
+        # Only absolute seeks and volume settings can supersede earlier values.
         if (
             action in ("seek", "volume", "sub_delay")
             and self._pending_commands

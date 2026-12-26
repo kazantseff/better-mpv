@@ -1,7 +1,4 @@
-"""Конфигурация центра управления better-mpv.
-
-Читает script-opts/*.conf и сохраняет папки библиотеки в resume_last.conf.
-"""
+"""Read mpv script options and persist library folders in resume_last.conf."""
 from __future__ import annotations
 
 from i18n import tr
@@ -129,7 +126,7 @@ _KINDS_COMMENT = "# better-mpv:library_kinds="
 
 
 def read_script_conf(config_dir: Path, script_name: str) -> dict[str, str]:
-    """Простой парсер script-opts/<script>.conf (key=value, комментарии #/;)."""
+    """Parse key=value options with hash and semicolon comments."""
     path = Path(config_dir) / "script-opts" / f"{script_name}.conf"
     try:
         raw = path.read_text(encoding="utf-8-sig", errors="replace")
@@ -202,7 +199,7 @@ def parse_roots(value: str, config_dir: Path, state_dir: Path) -> list[str]:
 def _folder_options(settings: dict[str, Any], folders: list[dict[str, str]]) -> tuple[str, dict[str, str]]:
     config_dir = Path(settings["config_dir"])
     state_dir = Path(settings["state_dir"])
-    # Сохраняем исходную запись путей с ~~ и переменными окружения.
+    # Preserve the original ~~ notation and environment variables.
     existing = {}
     for item in re.split(r"[,;]", settings["resume"]["library_roots"]):
         for root in parse_roots(item, config_dir, state_dir):
@@ -233,7 +230,7 @@ def _folder_options(settings: dict[str, Any], folders: list[dict[str, str]]) -> 
 
 
 def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]) -> None:
-    """Записать пути и категории вместе. mpv игнорирует комментарий с категориями."""
+    """Save paths and categories together. mpv ignores the category comment."""
     value, kinds = _folder_options(settings, folders)
     path = Path(settings["config_dir"]) / "script-opts" / "resume_last.conf"
     try:

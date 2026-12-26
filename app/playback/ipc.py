@@ -45,11 +45,11 @@ class IpcError(PlayerError):
 
 
 class PipeBusyError(IpcError):
-    """Канал существует, но все экземпляры заняты."""
+    """The named pipe exists but all instances are busy."""
 
 
 class MpvIpc:
-    """Минимальный асинхронный клиент JSON IPC mpv."""
+    """Asynchronous mpv JSON IPC client."""
 
     def __init__(self, pipe_path: str, name: str = "mpv"):
         self.pipe_path = pipe_path
@@ -67,7 +67,7 @@ class MpvIpc:
     def connect(self, timeout: float = 10.0) -> None:
         deadline = time.monotonic() + max(0.1, timeout)
         while True:
-            # Явное значение в миллисекундах. Ноль означает таймаут сервера.
+            # Specify milliseconds explicitly. Zero selects the server timeout.
             if IS_WINDOWS:
                 if not _wait_named_pipe(self.pipe_path, 1):
                     err = ctypes.get_last_error()
@@ -110,10 +110,10 @@ class MpvIpc:
         return buffer
 
     def _read_loop(self) -> None:
-        # На Windows синхронный named pipe не допускает одновременные ReadFile и
-        # WriteFile на одном handle (запись встаёт в очередь за чтением).
-        # Поэтому читаем только тогда, когда PeekNamedPipe сообщает о данных:
-        # в этот момент никакого незавершённого чтения нет, и send() не блокируется.
+        # On synchronous Windows pipes a write queues behind any pending
+        # read on the same handle. PeekNamedPipe lets us read only when
+        # data is available, so the reader cannot block a concurrent
+        # command waiting to write.
         if IS_WINDOWS:
             self._read_loop_windows()
             return
@@ -149,8 +149,8 @@ class MpvIpc:
                     self.last_error = f"PeekNamedPipe error {err}"
                     break
                 if available.value == 0:
-                    # Пока нет запросов, проверяем только обрыв канала и события.
-                    # Запись будит поток сразу, без ожидания системного таймера.
+                    # When idle, check only for disconnects and events.
+                    # Writes wake the worker immediately.
                     with self._pending_lock:
                         waiting = bool(self._pending)
                     self._wake_reader.wait(0.002 if waiting else 0.1)
@@ -178,7 +178,7 @@ class MpvIpc:
             slot["event"].set()
 
     def _exchange(self, commands: list[list[Any]], timeout: float) -> list[dict[str, Any]]:
-        # Отдельный JSON и request_id для каждой команды, общая запись и срок ожидания.
+        # Use distinct JSON requests and IDs with one write and a shared deadline.
         with self._pending_lock:
             if self.closed.is_set() or self._file is None:
                 raise IpcError(tr("Канал mpv закрыт"))

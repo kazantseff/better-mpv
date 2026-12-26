@@ -23,7 +23,7 @@ from .scanner import (
 
 
 class MediaLibrary:
-    """Кэширует скан файловой системы, но прогресс перечитывает при каждом запросе."""
+    """Cache filesystem scans and refresh progress on every request."""
 
     SCAN_TTL = 8.0
 
@@ -168,8 +168,8 @@ class MediaLibrary:
         return current.values()
 
     def _build_snapshot(self, force_scan: bool) -> dict[str, Any]:
-        # Снимки доступны только для чтения. После нового обхода каталогов
-        # ссылки на старые серии и их индексы не используются.
+        # Treat snapshots as read-only. A new scan invalidates
+        # references to old episodes and their indexes.
         raw = self._raw_scan(force=force_scan)
         if self._indexed_shows is not raw["shows"] or force_scan:
             self._catalog = self._catalog_with_retained_titles(raw)

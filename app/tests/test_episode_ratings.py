@@ -1,4 +1,4 @@
-"""Оценки эпизодов: OMDb (IMDb) с резервным TMDB, кэш, ошибки и поля для QML."""
+"""Test OMDb ratings, TMDB fallback, caching, errors and QML projections."""
 import json
 import pathlib
 import tempfile
@@ -109,7 +109,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         self.assertEqual(self.meta.episode_rating(self.show, 2, 3), {"rating": 8.2, "votes": 22, "source": "TMDB"})
         self.assertEqual(self.meta.episode_rating(self.show, 2, 4), {"rating": 9.3, "votes": 0, "source": "IMDb"})
         self.assertIsNone(self.meta.episode_rating(self.show, 2, 5))
-        # Названия: русская локализация TMDB важнее английского Title из OMDb.
+        # Prefer localized TMDB titles over English OMDb titles.
         self.assertEqual(self.meta.episode_title(self.show, 2, 1), "Green Beacon")
         self.assertEqual(self.meta.episode_title(self.show, 2, 2), "Второй сигнал")
         self.assertEqual(self.meta.episode_title(self.show, 2, 3), "Возвращение на базу")
@@ -367,7 +367,7 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
     def test_english_title_fallback_and_old_cache_gets_titles(self):
         show = {"folder": "SIGNAL", "episodes": [{"season": 1, "episode": 1}, {"season": 1, "episode": 2}]}
         now = int(time.time())
-        # Старый кэш: оценки и кадры есть, названий и флага titles_checked нет.
+        # Legacy cache has ratings and stills but no titles or titles_checked flag.
         self.meta._meta["episode_ratings"]["signal"] = {
             "tmdb_id": 990091, "imdb_id": "tt0000919",
             "seasons": {"1": {"updated": now, "source": "omdb", "stills_checked": True, "episodes": {

@@ -56,7 +56,7 @@ class MetadataService(EpisodeMetadata):
         return http_json(url, headers, timeout=timeout) if headers else http_json(url, timeout=timeout)
 
     def prefetch(self, shows: list[dict[str, Any]], *, expected_epoch: int | None = None) -> bool:
-        # Один проход без токена вместо чтения файла для каждой папки.
+        # Read the token once per pass even if many folders are queued.
         if not self._downloads or not shows or not self._token():
             return False
         now = time.time()
@@ -275,8 +275,8 @@ class MetadataService(EpisodeMetadata):
         return None
 
     def _download_image(self, url: str, filename: str, epoch: int) -> bool:
-        # Загрузка в отдельную папку. Очистка кэша не ждёт сеть и отменяет
-        # публикацию старого результата, в том числе самого файла картинки.
+        # Stage downloads separately so clearing the cache can invalidate
+        # in-flight images immediately without waiting for the network.
         with tempfile.TemporaryDirectory(dir=self.cache_dir) as tmp:
             image = Path(tmp) / filename
             if not _download_file(url, image):

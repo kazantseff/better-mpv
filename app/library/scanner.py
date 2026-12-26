@@ -36,7 +36,7 @@ _CYRILLIC_SEASON_RE = re.compile(r"сезон", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------------------
-# Пути и имена
+# Paths and names
 # ---------------------------------------------------------------------------
 
 
@@ -49,7 +49,7 @@ def split_dir(path: Any) -> str:
     text = str(path or "")
     if not text:
         return ""
-    # Как string.match("^(.*)[/\\][^/\\]+$") в Lua.
+    # Match the directory portion using the same rules as the Lua script.
     index = max(text.rfind("/"), text.rfind("\\"))
     if index < 0:
         return ""
@@ -95,8 +95,8 @@ def is_season_dir_name(name: Any) -> bool:
 
 
 def _ordinal(digits: str) -> int | None:
-    # Число должно помещаться в свойство int QML. Длинные коды из имён
-    # файлов не должны прерывать загрузку всего сезона.
+    # QML requires a signed integer. Long numeric filename codes
+    # must not prevent the rest of the season from loading.
     value = parse_int(digits, -1)
     return value if 0 <= value <= 2**31 - 1 else None
 
@@ -197,7 +197,7 @@ def root_is_anime(root: Any) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Сканирование
+# Scanning
 # ---------------------------------------------------------------------------
 
 
@@ -306,8 +306,8 @@ def scan_show(
         except OSError:
             continue
     paths.extend(direct)
-    # Обход каталогов остаётся полным. Имена, регистр и расположение
-    # сравниваем буквально, чтобы не пропустить переименование файла.
+    # Walk all directories and compare literal names and locations
+    # to catch even case-only renames.
     if (
         previous
         and len(previous) == len(paths)

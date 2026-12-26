@@ -12,7 +12,7 @@ from views.formatting import (
 
 
 def _episode_title(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
-    """Название эпизода из кэша метаданных (TMDB/OMDb), если оно уже загружено."""
+    """Get the episode title from the local metadata cache."""
     if tmdb is None or not isinstance(show, dict) or not show:
         return ""
     try:
@@ -22,7 +22,7 @@ def _episode_title(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
 
 
 def _episode_still_url(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
-    """Ссылка на скачанную миниатюру эпизода (кадр TMDB), если она есть."""
+    """Return the URL of a downloaded episode still when available."""
     if tmdb is None or not isinstance(show, dict) or not show:
         return ""
     try:
@@ -33,7 +33,7 @@ def _episode_still_url(tmdb: Any, show: Any, season: Any, episode: Any) -> str:
 
 
 def _episode_rating_fields(tmdb: Any, show: Any, season: Any, episode: Any) -> dict[str, Any]:
-    """Оценка эпизода из кэша TMDB (без сетевых запросов)."""
+    """Project the cached rating without network access."""
     info = None
     if tmdb is not None and isinstance(show, dict) and show:
         try:

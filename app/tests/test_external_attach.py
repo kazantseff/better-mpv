@@ -1,4 +1,4 @@
-"""Подключение центра к уже запущенному вручную mpv (общий IPC-канал)."""
+"""Attach to an existing external mpv through the shared pipe."""
 import tempfile
 import threading
 import unittest

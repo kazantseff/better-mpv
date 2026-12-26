@@ -1,8 +1,4 @@
-"""Внешние ссылки центра управления: поиск The Pirate Bay в системном браузере.
-
-Никакой загрузки или встроенного браузера: формируется обычная https-ссылка
-на страницу поиска thepiratebay.org и открывается средствами ОС.
-"""
+"""Build HTTPS search URLs and open them in the system browser."""
 from __future__ import annotations
 
 from urllib.parse import urlencode
@@ -15,7 +11,7 @@ MAX_QUERY_LENGTH = 200
 
 
 def clean_query(value: object) -> str:
-    """Убрать переводы строк/лишние пробелы и ограничить длину запроса."""
+    """Normalize whitespace and bound the query length."""
     text = str(value or "").replace("\x00", " ")
     if "://" in text or "\\" in text or text.startswith("/"):
         return ""
@@ -23,7 +19,7 @@ def clean_query(value: object) -> str:
 
 
 def tracker_search_url(query: object = "") -> str:
-    """URL поиска The Pirate Bay; пустой запрос открывает форму поиска трекера."""
+    """Build a search URL or open the search form for an empty query."""
     text = clean_query(query)
     if not text:
         return TRACKER_SEARCH_URL
@@ -31,7 +27,7 @@ def tracker_search_url(query: object = "") -> str:
 
 
 def open_url(url: str) -> bool:
-    """Открыть ссылку в браузере по умолчанию."""
+    """Open the link in the default browser."""
     try:
         return bool(QDesktopServices.openUrl(QUrl(url)))
     except (RuntimeError, TypeError):

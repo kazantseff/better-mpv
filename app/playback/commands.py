@@ -51,8 +51,8 @@ class PlayerCommands:
 
     @staticmethod
     def _check_path(ipc: MpvIpc, path: str | None) -> None:
-        # Монитор опрашивает mpv с интервалом. Перед действием сверяем
-        # файл на момент нажатия с самим плеером.
+        # Polling may lag. Check the current file directly with mpv
+        # before applying a command for the item shown at click time.
         current = ipc.get_property("path")
         if not path or not isinstance(current, str) or not current:
             raise PlayerError(tr("Файл в плеере уже сменился"))

@@ -28,7 +28,7 @@ def _finite(value, default=0.0):
 
 def _epoch(value, default):
     number = _finite(value, 0.0)
-    if number < 946684800 or number > 4102444800:  # разумные даты 2000–2100
+    if number < 946684800 or number > 4102444800:  # Accept dates from 2000 through 2100.
         return default
     return number
 

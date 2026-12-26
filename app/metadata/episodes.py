@@ -58,18 +58,18 @@ class EpisodeMetadata(MetadataCache, ABC):
             return True
         source = str(item.get("source") or "")
         if source == "tmdb":
-            # Резервные оценки TMDB: старый кэш без названий обновим один раз,
-            # затем пробуем OMDb снова после бэкоффа.
+            # Refresh legacy TMDB fallback entries without titles once.
+            # Retry OMDb only after the backoff interval.
             if not item.get("titles_checked"):
                 return True
             return now >= parse_float(item.get("retry_at"), 0.0)
         if source != "omdb":
             return True
         if not item.get("stills_checked"):
-            # Старый кэш без миниатюр — обновим один раз.
+            # Fetch stills once for older cache formats.
             return True
         if not item.get("titles_checked"):
-            # Старый кэш без названий серий — обновим один раз.
+            # Fetch episode titles once for older cache formats.
             return True
         updated = parse_float(item.get("updated"), 0.0)
         return not (0 <= now - updated <= CACHE_TTL)
@@ -113,7 +113,7 @@ class EpisodeMetadata(MetadataCache, ABC):
         return 0
 
     def episode_rating(self, show: dict[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
-        """Оценка эпизода из кэша TMDB: {"rating": 8.4, "votes": 1200} или None."""
+        """Return a cached rating and vote count when available."""
         if not isinstance(show, dict):
             return None
         key = self.cache_key(show)
@@ -141,7 +141,7 @@ class EpisodeMetadata(MetadataCache, ABC):
         return {"rating": round(rating, 1), "votes": votes, "source": source}
 
     def episode_title(self, show: dict[str, Any], season: Any, episode: Any) -> str:
-        """Название эпизода из кэша TMDB/OMDb (без сетевых запросов)."""
+        """Return the cached episode title without network access."""
         if not isinstance(show, dict):
             return ""
         key = self.cache_key(show)
@@ -163,7 +163,7 @@ class EpisodeMetadata(MetadataCache, ABC):
         return _clean_title(title)
 
     def still_file(self, show: dict[str, Any], season: Any, episode: Any) -> Path | None:
-        """Файл миниатюры (кадра) эпизода из кэша TMDB, если он уже скачан."""
+        """Return the local episode still if already downloaded."""
         if not isinstance(show, dict):
             return None
         key = self.cache_key(show)
@@ -231,7 +231,7 @@ class EpisodeMetadata(MetadataCache, ABC):
         priority: bool = False,
         force: bool = False,
     ) -> bool:
-        """Поставить сезоны в фоновую очередь оценок (OMDb/IMDb, резервно TMDB)."""
+        """Queue season ratings with TMDB as the fallback for IMDb data from OMDb."""
         if not isinstance(show, dict) or show.get("tmdb_ref", "").startswith("movie:"):
             return False
         if not self._downloads:
@@ -438,7 +438,7 @@ class EpisodeMetadata(MetadataCache, ABC):
         return {"episodes": episodes, "unrated": unrated}
 
     def _fetch_episode_ratings(self, tmdb_id: int, season: int, epoch: int) -> dict[str, Any] | None:
-        """Данные сезона TMDB: названия серий, резервные оценки и still_path."""
+        """Fetch season titles, fallback ratings and still paths from TMDB."""
         token = self._token()
         if not token:
             self.last_error = "no_token"
@@ -449,7 +449,7 @@ class EpisodeMetadata(MetadataCache, ABC):
             data = self._request_json(url, {"Authorization": "Bearer " + token}, timeout=self.timeout)
         except ProviderError as exc:
             if str(exc) == "HTTP 404":
-                # Сезона нет в TMDB (например, другая нумерация) — не долбим API.
+                # Avoid repeated requests for seasons absent from TMDB.
                 return {"updated": int(time.time()), "episodes": {}}
             self.last_error = str(exc)
             return None
@@ -479,7 +479,7 @@ class EpisodeMetadata(MetadataCache, ABC):
             if number > 0 and "name" in item and not _clean_title(item.get("name")) and not titles.get(number)
         }
         if missing and self.language == "ru":
-            # В русской локализации имя может быть пустым — берём английское.
+            # Fill missing localized titles from the English response.
             en_params = urllib.parse.urlencode({"language": "en-US"})
             try:
                 en_data = self._request_json(
@@ -524,7 +524,7 @@ class EpisodeMetadata(MetadataCache, ABC):
         epoch: int,
         only: list[int] | None = None,
     ) -> dict[str, str]:
-        """Скачать недостающие кадры эпизодов (w300) в кэш изображений."""
+        """Cache missing episode stills at w300 resolution."""
         if tmdb_id <= 0 or not episodes:
             return {}
         wanted = {int(x) for x in (only or []) if int(x) > 0}
@@ -601,8 +601,8 @@ class EpisodeMetadata(MetadataCache, ABC):
             for raw_number, raw_item in (omdb_result.get("episodes") or {}).items():
                 if isinstance(raw_item, dict):
                     episodes[str(raw_number)] = dict(raw_item)
-            # Какие серии остались без оценки IMDb: локальные номера сезона,
-            # а если их нет — серии, для которых OMDb вернул N/A.
+            # Find local episodes missing IMDb ratings. Without local episode
+            # numbers, use the entries marked N/A by OMDb.
             needed = set(local_episodes) if local_episodes else set(omdb_result.get("unrated") or [])
             for raw_number, item in tmdb_eps.items():
                 if not isinstance(item, dict):

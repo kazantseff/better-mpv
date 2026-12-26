@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Нативный центр управления better-mpv: PySide6 + Qt Quick (QML).
-
-Запускается по F9 из mpv (через pythonw из .venv проекта) или вручную:
-    .venv\\Scripts\\pythonw.exe mpv\\gui\\main.py
-"""
+"""Start the Qt Quick control center from F9 or the desktop launcher."""
 from __future__ import annotations
 
 import argparse
@@ -17,12 +13,12 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-# До создания QGuiApplication: единый лёгкий стиль Controls (всё оформление — наше).
+# Select a lightweight style before creating QGuiApplication.
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-# QML-плагины Qt Quick ищут зависимые DLL (Qt6Quick.dll и др.) через PATH.
-# PySide6 добавляет свои каталоги в DLL search path, но для плагинов этого мало,
-# поэтому явно добавляем каталог PySide6 в PATH и add_dll_directory.
+# Qt Quick plugins resolve dependent DLLs through PATH.
+# Register PySide6 in both search locations before loading Qt,
+# including the plugin path used by Windows.
 import PySide6 as _PySide6  # noqa: E402
 
 _PYSIDE_DIR = Path(_PySide6.__file__).resolve().parent
@@ -55,7 +51,7 @@ APP_USER_MODEL_ID = "BetterMPV.Center"
 
 
 def _set_windows_app_user_model_id() -> None:
-    """Отдельная группа на панели задач и собственное имя/иконка для окна."""
+    """Give the app its own taskbar group, title and icon."""
     if os.name != "nt":
         return
     try:
@@ -68,7 +64,7 @@ def _set_windows_app_user_model_id() -> None:
 
 
 def load_window_icon() -> QIcon:
-    """Иконка приложения из assets (многоразмерный .ico, резервно PNG)."""
+    """Prefer the multi-resolution ICO asset with PNG as a fallback."""
     if ICON_PATH.is_file():
         icon = QIcon(str(ICON_PATH))
         if not icon.isNull():
@@ -101,8 +97,7 @@ def activate_existing() -> bool:
 
 
 def activate_existing_for(timeout_s: float = 3.0) -> bool:
-    """Несколько попыток активации: главный экземпляр мог ещё не успеть
-    поднять QLocalServer, пока сам запускается."""
+    """Retry while the first instance is starting its local server."""
     deadline = time.monotonic() + max(0.0, timeout_s)
     while True:
         if activate_existing():
@@ -113,13 +108,7 @@ def activate_existing_for(timeout_s: float = 3.0) -> bool:
 
 
 class InstanceGuard:
-    """Право открыть окно центра есть только у одного процесса.
-
-    На Windows используется именованный мьютекс ядра: он живёт всё время
-    работы окна и автоматически освобождается при завершении процесса (даже
-    аварийном), поэтому зависших lock-файлов не возникает. На остальных ОС —
-    QLockFile, удерживаемый до конца работы приложения.
-    """
+    """Keep a single window owner using a Windows mutex released on process exit or QLockFile elsewhere."""
 
     ERROR_ALREADY_EXISTS = 183
 
@@ -231,11 +220,11 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
 
     bridge.initialize()
 
-    # Локальный сервер для повторного F9: поднимает уже открытое окно.
+    # Repeated F9 requests activate the existing window.
     def on_new_connection() -> None:
         while local_server.hasPendingConnections():
             conn = local_server.nextPendingConnection()
-            # Для активации достаточно самого соединения.
+            # Connecting is sufficient to signal activation.
             conn.disconnectFromServer()
             conn.deleteLater()
         try:
@@ -251,7 +240,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
     local_server.newConnection.connect(on_new_connection)
     if local_server.hasPendingConnections():
         QTimer.singleShot(0, on_new_connection)
-    # Первый запуск тоже мог быть из mpv со старым open_gui.lua (долгое OSD).
+    # Older launch scripts may leave a long-lived message on screen.
     QTimer.singleShot(1700, bridge.clearMpvOsd)
 
     started = time.time()
@@ -278,8 +267,8 @@ def main(argv: list[str] | None = None) -> int:
         with local_mpv.open(encoding="utf-8-sig") as file:
             args.mpv_exe = file.readline().strip() or None
     _set_windows_app_user_model_id()
-    # Все элементы управления стилизуются вручную, поэтому нужен стиль Basic,
-    # а не нативный Windows-стиль (он запрещает кастомизацию background/handle).
+    # The Basic style supports the custom backgrounds and handles
+    # used by the QML controls on Windows.
     QQuickStyle.setStyle("Basic")
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     try:
@@ -299,9 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     if not icon.isNull():
         app.setWindowIcon(icon)
 
-    # Право открыть окно есть только у одного процесса. Вторичные запуски
-    # (сколько бы раз ни нажали F9) никогда не создают окно: они только
-    # активируют уже работающий центр.
+    # Only the owner creates a window. Subsequent launches
+    # forward activation to that process, including repeated
+    # F9 presses during startup.
     guard = InstanceGuard(SERVER_NAME)
     if not guard.acquire():
         guard.release()
@@ -310,8 +299,8 @@ def main(argv: list[str] | None = None) -> int:
 
     local_server = QLocalServer(app)
     try:
-        # Мы единственный главный процесс и можем безопасно убрать старый
-        # named pipe, оставшийся от аварийно завершённого центра.
+        # Once ownership is established, remove any stale pipe
+        # left by an earlier crash.
         QLocalServer.removeServer(SERVER_NAME)
         if not local_server.listen(SERVER_NAME):
             sys.stderr.write(

@@ -29,7 +29,7 @@ def _read_json_file(path: str | None, *, previous: Any = None) -> Any:
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError):
-        # При чтении в середине записи оставляем последний целый снимок.
+        # Keep the last complete snapshot when a write is in progress.
         return previous
 
 
@@ -50,7 +50,7 @@ def _make_entry(
 def load_progress_entries(
     settings: dict[str, Any], *, snapshots: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Читает watch_progress.json, при отсутствии — старый last_watched.json."""
+    """Read watch_progress.json with last_watched.json as a legacy fallback."""
     state_file = settings.get("resume_state_file")
     legacy_file = settings.get("resume_legacy_state_file")
 
@@ -60,7 +60,7 @@ def load_progress_entries(
         previous = snapshots.get(path) if snapshots is not None else None
         data = _read_json_file(path, previous=previous)
         if isinstance(data, dict) and data.get("entries") == []:
-            # Lua может сериализовать пустую таблицу как массив.
+            # Lua can serialize an empty table as an array.
             data = dict(data, entries={})
         if snapshots is None:
             return data
@@ -184,7 +184,7 @@ def _resolve_missing_path(
     if len(matches) == 1:
         return matches[0]["path"]
 
-    # Несколько файлов с одинаковым именем: выбираем совпадение по папке сезона/шоу.
+    # Break filename ties with the season and show directories.
     matching_show = [
         item for item in matches if parse_episode_info(item["path"])["title"].lower() == show_comp.lower()
     ]
@@ -199,7 +199,7 @@ def _resolve_missing_path(
         return None
     if len(matching_show) == 1:
         return matching_show[0]["path"]
-    # При неоднозначном совпадении не назначаем чужой прогресс по порядку папок.
+    # Directory order cannot identify the correct file for an ambiguous match.
     return None
 
 
@@ -258,7 +258,7 @@ def resolve_all_progress(
             "relocated": normalize_key(source_path) != normalize_key(target["path"]),
         }
         existing = resolved_map.get(normalize_key(target["path"]))
-        # При равном времени прямой путь надёжнее перенесённого.
+        # Prefer an exact path over a relocated match at the same timestamp.
         if existing is None or (item["updated"], not item["relocated"]) > (
             existing["updated"],
             not existing["relocated"],
