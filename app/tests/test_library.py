@@ -554,6 +554,29 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.history["rows"], [])
         self.assertFalse(app.components.catalog.cards[key]["hasProgress"])
 
+    def test_erased_session_stays_deleted_when_relinked_movie_returns_with_new_id(self):
+        app = self.app
+        video = self.add("Films", "Clip.mkv").resolve()
+        video.write_bytes(b"synthetic film")
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")]), "")
+        moved = video.rename(video.with_name("Moved.mkv"))
+        app.rescan()
+        key = app.libraryCard(0)["id"]
+        event = dict(id="first", path=str(moved), at=1714923000, started=1714923000, days={"2024-05-05": 100})
+        resolve = app.components.history_actions.resolve
+        with app.journal.db() as db:
+            app.journal.apply_ledger_events(db, [event], resolve, True, True)
+        self.assertEqual(len(app.history["rows"]), 1)
+        moved.unlink()
+        app.rescan()
+        app.removeMissingTitles([key], True)
+        moved.write_bytes(b"synthetic film")
+        app.rescan()
+        self.assertNotEqual(app.libraryCard(0)["id"], key)
+        with app.journal.db() as db:
+            app.journal.apply_ledger_events(db, [event, dict(event, id="second")], resolve, True, True)
+        self.assertEqual(len(app.history["rows"][0]["sessions"]), 1)
+
     def test_series_and_anime_restore_and_cleanup(self):
         app = self.app
         folders, titles = [], {}

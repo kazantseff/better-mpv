@@ -56,6 +56,8 @@ Use the × beside the stars to clear a rating. Personal scores are saved in the 
 
 If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
 
+Erasing history during missing-title cleanup also blocks replay of those recorded sessions from the mpv log, even if a renamed file returns under a new library ID.
+
 Right-click a missing title and choose **Remove from library**, or choose **Select** and click more missing titles. Choose **Remove selected** to review them together. Use Library to select across categories. Changing the page, search or filters clears the selection.
 
 For bulk removal, use **Clear all missing titles** in Library or a category (**Clear all missing movies** in Movies). Library covers every category. A category limits cleanup to that category. The confirmation lists affected titles, including those hidden by filters. History and progress for all episodes are kept unless you check **Also erase watch history and progress**. These controls only change BetterMPV’s local records and leave files on disk untouched.
