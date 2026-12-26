@@ -56,6 +56,22 @@ class PersonalBridge(QObject):
         self.optionsChanged.emit()
         return True
 
+    @Property("QStringList", notify=optionsChanged)
+    def following(self):
+        return list(self.journal.options.get("following", {}))
+
+    @Slot(str, bool)
+    def followReleases(self, key, follow):
+        show = self._built_by_id.get(key)
+        if not show or show["kind"] == "movie" or show.get("tmdb_ref", "").startswith("movie:"):
+            return
+        keys = dict.fromkeys(self.following, True)
+        if follow:
+            keys[key] = True
+        else:
+            keys.pop(key, None)
+        self._save("following", keys)
+
     @Property(str, notify=languageChanged)
     def languageId(self):
         return self.settings["language"]

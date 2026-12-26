@@ -6,6 +6,7 @@ RowLayout {
     id: actions
     required property var show
     readonly property int score: show.personalRating || 0
+    readonly property bool following: app.following.includes(show.id)
     property int preview: 0
     spacing: 8
 
@@ -74,6 +75,24 @@ RowLayout {
     }
 
     Item { Layout.fillWidth: true }
+    UiButton {
+        id: follow
+        objectName: 'follow-releases'
+        visible: actions.show.kind !== 'movie' && !(actions.show.tmdbRef || '').startsWith('movie:')
+        Accessible.checked: actions.following
+        glyph: actions.following ? 'notifications_active' : 'notifications_none'
+        text: actions.following ? T.t('Отслеживается') : T.t('Следить за выходом')
+        implicitHeight: 38
+        ink: actions.following ? T.accent : T.ink
+        ToolTip.visible: hovered && actions.following
+        ToolTip.text: T.t('Перестать следить')
+        background: Rectangle {
+            radius: T.radius
+            color: follow.hovered ? T.hover : actions.following ? T.tint : T.transparent
+            border.color: follow.visualFocus ? T.accent : T.transparent
+        }
+        onClicked: app.followReleases(actions.show.id, !actions.following)
+    }
     UiButton {
         visible: app.features.collections
         flatStyle: true

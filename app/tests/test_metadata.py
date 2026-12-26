@@ -16,6 +16,21 @@ class MetadataTests(unittest.TestCase):
         self.meta._token = Mock(return_value="")
         self.show = {"folder": "Example"}
 
+    def test_upcoming_episodes_include_today_and_deduplicate_the_next_air_date(self):
+        from datetime import date
+        self.meta._token.return_value = "synthetic"
+        today = date(2035, 6, 8)
+        first = dict(season_number=2, episode_number=4, air_date="2035-06-08")
+        future = dict(season_number=3, episode_number=1, air_date="2035-12-01")
+        details = dict(id=19, next_episode_to_air=first, number_of_seasons=3,
+                       seasons=[dict(season_number=3, air_date=future["air_date"])])
+        second = dict(episodes=[first, dict(first, episode_number=3, air_date="2035-06-07"),
+                                dict(first, episode_number=5, air_date=None)])
+        with patch("tmdb.http_json", side_effect=[details, second, dict(episodes=[future])]) as fetch:
+            self.assertEqual(self.meta.upcoming(19, today), [
+                dict(day="2035-06-08", label="S02E04"), dict(day="2035-12-01", label="S03E01")])
+            self.assertIn("/tv/19/season/3?", fetch.call_args.args[0])
+
     def test_corrected_identity_takes_precedence_over_episode_mapping(self):
         show = dict(self.show, tmdb_ref="tv:42", kind="series")
         with patch.object(self.meta, "_mapping_for", return_value={"tmdb_id": 88}):

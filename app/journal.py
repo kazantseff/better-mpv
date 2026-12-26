@@ -204,7 +204,7 @@ class Journal:
 
     def _remove_title_options(self, db, keys):
         updates = {}
-        for name in ("matches",):
+        for name in ("matches", "following"):
             before = self.options.get(name, {})
             if before.keys() & keys:
                 updates[name] = {k: v for k, v in before.items() if k not in keys}

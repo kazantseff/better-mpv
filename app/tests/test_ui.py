@@ -775,7 +775,7 @@ class WindowTests(unittest.TestCase):
             self.window.resize(width, height)
             QTest.qWait(60)
             entries = [item for item in walk(self.window.contentItem()) if item.property("section")]
-            self.assertEqual(len(entries), 12)
+            self.assertEqual(len(entries), 13)
             self.assertNotIn("recent", [item.property("section") for item in entries])
             bottom = 0
             for entry in entries:
@@ -1504,6 +1504,77 @@ class WindowTests(unittest.TestCase):
         app.navigate("storage")
         app.confirmDeletion(token)
         self.assertTrue(Path(self.first).exists())
+
+    def test_release_calendar_follow_and_locale(self):
+        from journal import Journal
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        key = app.latestCard["id"]
+        raw = app._built_by_id[key]
+        title = "Длинное название для проверки календаря " * 5
+        app.tmdb._meta["shows"][app.tmdb.cache_key(raw)] = dict(title=title, tmdb_id=72)
+        app._rebuild_views_only()
+        requests = []
+        app.tmdb.upcoming = lambda number, day: requests.append(number) or [
+            dict(day=day.isoformat(), label="S04E01"), dict(day=day.isoformat(), label="S04E02")]
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.navigate("calendar")
+            QTest.qWait(60)
+            self.find("text", "Вы пока не следите за сериалами")
+            app.openShow(key)
+            QTest.qWait(60)
+            self.click(self.find("objectName", "follow-releases"))
+            self.assertIn(key, Journal(app.settings["control_dir"]).options["following"])
+            app.navigate("calendar")
+            self.wait_for(lambda: not app.releases.busy)
+            QTest.qWait(60)
+            self.assertEqual(len(app.releases.rows), 1)
+            self.find("text", title)
+            self.find("text", "S04E01")
+            self.assertFalse(any(i.property("text") == "S04E02" for i in walk(self.window.contentItem())))
+            self.click(self.find("objectName", "release-toggle-0"))
+            self.find("text", "S04E02")
+            self.click(self.find("objectName", "release-summary-0"))
+            self.assertFalse(any(i.property("text") == "S04E02" for i in walk(self.window.contentItem())))
+            self.click(self.find("hint", "Перестать следить"))
+            self.assertFalse(app.following)
+        self.assertEqual(requests, [72])
+        app.setLanguage("en")
+        QTest.qWait(60)
+        self.find("text", "Release calendar")
+        self.find("text", "No shows followed yet")
+
+    def test_calendar_sorts_followed_shows_and_keeps_dates_offline(self):
+        from datetime import date, timedelta
+        from tmdb import ProviderError
+
+        app = self.app
+        keys = [v["id"] for v in app._all_views[:3]]
+        for number, key in enumerate(keys, 1):
+            self.assertFalse(app.fixMatch(key, f"tv:{number}"))
+            app.followReleases(key, True)
+        today = date.today()
+        app.tmdb.upcoming = lambda number, day: [] if number == 1 else [
+            dict(day=(day + timedelta(days=4 - number)).isoformat(), label="S01E02")]
+        app.navigate("calendar")
+        self.wait_for(lambda: not app.releases.busy)
+        rows = app.releases.rows
+        self.assertEqual([row["key"] for row in rows], keys[::-1])
+        self.assertFalse(rows[-1]["day"])
+
+        def unavailable(number, day):
+            raise ProviderError("offline")
+
+        app.tmdb.upcoming = unavailable
+        app.releases.refresh(True)
+        self.wait_for(lambda: not app.releases.busy)
+        self.assertEqual(app.releases.rows[0]["note"], "TMDB недоступен")
+        app.setFeature("online", False)
+        self.assertEqual(app.releases.rows[0]["day"], (today + timedelta(days=1)).isoformat())
+        app.followReleases(keys[2], False)
+        self.assertEqual(len(app.releases.rows), 2)
 
     def test_correct_scanned_match_and_hide_spoilers(self):
         app = self.app

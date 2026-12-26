@@ -24,6 +24,7 @@ import links
 import storage_delete
 import viewmodel as vm
 from personal import PersonalBridge
+from releases import ReleaseCalendar
 from recommendations import Recommendations
 from config import APP_VERSION, load_settings, save_library_folders
 from media import (
@@ -34,7 +35,7 @@ from player import PlayerError, PlayerManager, default_state
 from tmdb import MetadataService, ProviderError, probe_providers
 
 LIST_PAGES = ("continue", "series", "anime", "movie", "library")
-NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog")
+NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog", "calendar")
 VALID_PAGES = NAV_PAGES + ("show",)
 
 
@@ -159,6 +160,7 @@ class ControlBridge(PersonalBridge):
         self._init_personal()
         self._revealed = set()
         self.tmdb = MetadataService(self.settings)
+        self._calendar = ReleaseCalendar(self)
         self._suggestion_seq = 0
         self._suggestion_slots = threading.BoundedSemaphore(2)
         self._recommendations = Recommendations(self)
@@ -1362,6 +1364,8 @@ class ControlBridge(PersonalBridge):
                 subtitle = tr('Поиск «{}» · найдено {}').format(query, len(self._library_views))
             else:
                 subtitle = tr('В библиотеке: {}  ·  Видеофайлов: {}').format(total, episodes)
+        elif self._page == "calendar":
+            title, subtitle = tr("Календарь релизов"), tr("Даты выхода серий по данным TMDB")
         elif self._page == "backlog":
             title, subtitle = tr("На потом"), tr("Сохранённые рекомендации ChatGPT")
         elif self._page == "history":
@@ -1517,6 +1521,10 @@ class ControlBridge(PersonalBridge):
 
         threading.Thread(target=lookup, name="title-search", daemon=True).start()
         return seq
+
+    @Property(QObject, constant=True)
+    def releases(self):
+        return self._calendar
 
     @Slot(str, str, result=str)
     def fixMatch(self, key, ref):
