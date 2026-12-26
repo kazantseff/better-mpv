@@ -126,7 +126,7 @@ class InstanceGuard:
         self.name = name
         self.primary = False
         self._handle = None
-        self._kernel32 = None
+        self._kernel32: ctypes.WinDLL | None = None
         self._lock: QLockFile | None = None
 
     def acquire(self) -> bool:
@@ -150,7 +150,7 @@ class InstanceGuard:
         return self.primary
 
     def release(self) -> None:
-        if self._handle is not None:
+        if self._handle is not None and self._kernel32 is not None:
             try:
                 self._kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
                 self._kernel32.CloseHandle.restype = ctypes.c_bool
@@ -213,7 +213,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
         try:
 
             def update_app_name():
-                QLocale.setDefault(QLocale(bridge.languageId))
+                QLocale.setDefault(QLocale(bridge.components.preferences.language_id))
                 app.setApplicationDisplayName(tr(APP_DISPLAY_NAME))
 
             bridge.languageChanged.connect(update_app_name)

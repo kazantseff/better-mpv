@@ -202,7 +202,7 @@ def _folder_options(settings: dict[str, Any], folders: list[dict[str, str]]) -> 
     config_dir = Path(settings["config_dir"])
     state_dir = Path(settings["state_dir"])
     # Preserve the original ~~ notation and environment variables.
-    existing = {}
+    existing: dict[str, str] = {}
     for item in re.split(r"[,;]", settings["resume"]["library_roots"]):
         for root in parse_roots(item, config_dir, state_dir):
             existing.setdefault(root, item.strip())

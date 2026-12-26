@@ -11,25 +11,12 @@ select = ["E4", "E7", "E9", "F", "I"]
 python_version = "3.12"
 mypy_path = "app"
 cache_dir = "build/mypy"
-follow_imports = "silent"
 check_untyped_defs = true
 warn_unused_ignores = true
-files = [
-    "app/diagnostics.py",
-    "app/history",
-    "app/journal.py",
-    "app/media.py",
-    "app/tmdb.py",
-    "app/viewmodel.py",
-    "app/library",
-    "app/metadata",
-    "app/network_io.py",
-    "app/player.py",
-    "app/playback",
-    "app/desktop",
-    "app/bridge.py",
-    "app/personal.py",
-    "app/recommendations",
-    "app/releases.py",
-    "app/views",
-]
+files = ["app"]
+exclude = ["^app/tests/"]
+
+# These Windows extensions are shipped without inline type information.
+[[tool.mypy.overrides]]
+module = ["pywintypes", "win32crypt"]
+ignore_missing_imports = true

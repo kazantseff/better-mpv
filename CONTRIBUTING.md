@@ -94,4 +94,4 @@ After setup, install the development tools into the project environment from the
 .\tools\quality.bat
 ```
 
-The quality command checks lint and formatting for production Python in `app/` and runs mypy on the modules listed in `pyproject.toml`. It leaves files unchanged and runs no application tests. Add newly typed modules to that list and use targeted tests for behavior. The player and installer do not depend on these tools.
+The quality command runs Ruff lint, formatting checks and mypy on all production Python under `app/`, including new modules. The Windows extensions `pywintypes` and `win32crypt` lack bundled type information. The command leaves source files unchanged and runs no application tests. Use targeted tests for behavior. The player and installer do not depend on these tools.
