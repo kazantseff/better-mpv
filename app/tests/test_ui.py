@@ -1634,6 +1634,16 @@ class WindowTests(unittest.TestCase):
             QTest.qWait(60)
             slot = self.find("objectName", "videoSlot")
             self.assertGreater(slot.width(), 580 if width == 1020 else 700)
+            pip = self.find("objectName", "video-pip")
+            self.assertLess(pip.mapToScene(pip.boundingRect().center()).y(), height)
+            self.click(pip)
+            self.assertTrue(self.window.property("mini"))
+            self.assertLess(self.window.width(), 600)
+            self.assertTrue(self.window.flags() & Qt.WindowStaysOnTopHint)
+            self.click(self.find("objectName", "video-pip"))
+            self.assertEqual((self.window.width(), self.window.height()), (width, height))
+        # Qt offscreen cannot propagate the PiP minimum-size hints to an OS window.
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True

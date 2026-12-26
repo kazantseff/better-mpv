@@ -76,6 +76,8 @@ ENGLISH = {
     "Серия скрыта": "Episode hidden",
     "Показать до перезапуска": "Reveal until restart",
     "Скрыть спойлеры": "Hide spoilers",
+    "Картинка в картинке": "Picture in picture",
+    "Вернуться в плеер": "Return to player",
     " (недоступно)": " (unavailable)",
     "Модель ChatGPT": "ChatGPT model",
     "Загрузка моделей…": "Loading models…",

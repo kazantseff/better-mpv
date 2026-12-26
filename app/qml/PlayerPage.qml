@@ -5,7 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: page
     readonly property var host: Window.window
-    readonly property bool expanded: !!host && host.cinema
+    readonly property bool expanded: !!host && host.inStage
     readonly property Item videoSlot: video
     readonly property bool videoBlocked: subtitleEditor.visible
 

@@ -9,7 +9,8 @@ MouseArea {
     onClicked: single.restart()
     onDoubleClicked: {
         single.stop()
-        host.setCinema(!host.cinema)
+        if (host.mini) host.setMini(false)
+        else host.setCinema(!host.cinema)
     }
     Timer {
         id: single
