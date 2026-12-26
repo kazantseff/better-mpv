@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from i18n import tr
-from library.models import Episode, LibraryShow
+from library.models import Episode, LibraryShow, ProgressSummary
 from views.formatting import (
     fmt_human,
     fmt_time,
@@ -132,50 +132,38 @@ def _apply_action(model: ProgressView, show: LibraryShow, missing: bool) -> None
         model["remainingLabel"] = f"{model['percentBar']}%"
 
 
-def build_progress_model(show: LibraryShow) -> ProgressView | None:
-    progress = show.get("progress")
-    if not progress:
-        return None
-
+def _progress_fields(progress: ProgressSummary) -> ProgressView:
     active_label = progress["active_label"]
-    active_path = progress["active_path"]
-    active_season = progress.get("active_season") or 0
-    next_path = progress.get("next_path")
-    next_label = progress.get("next_label")
-    resume_kind = progress["resume_kind"]
-    resume_path = progress["resume_path"]
-    resume_position = float(progress.get("resume_position") or 0)
     position = float(progress.get("position") or 0)
     duration = float(progress.get("duration") or 0)
     percent = max(0.0, min(1.0, float(progress.get("percent") or 0)))
     percent_int = int(round(percent * 100))
     remaining = max(0.0, float(progress.get("remaining") or 0))
     finished = bool(progress.get("finished"))
-    finished_count = int(progress.get("finished_count") or 0)
     if not finished:
         percent_int = min(percent_int, 99)
 
-    model: ProgressView = {
-        "activePath": active_path,
+    return {
+        "activePath": progress["active_path"],
         "activeLabel": active_label,
-        "activeSeason": active_season,
+        "activeSeason": progress.get("active_season") or 0,
         "position": position,
         "duration": duration,
         "percent": percent,
         "percentInt": percent_int,
         "finished": finished,
-        "finishedCount": finished_count,
+        "finishedCount": int(progress.get("finished_count") or 0),
         "remaining": remaining,
         "remainingLabel": "",
         "remainingSeconds": 0.0,
-        "resumeKind": resume_kind,
-        "resumePath": resume_path,
-        "resumePosition": resume_position,
-        "nextPath": next_path or "",
-        "nextLabel": next_label or "",
+        "resumeKind": progress["resume_kind"],
+        "resumePath": progress["resume_path"],
+        "resumePosition": float(progress.get("resume_position") or 0),
+        "nextPath": progress.get("next_path") or "",
+        "nextLabel": progress.get("next_label") or "",
         "primaryKind": "start",
         "primaryLabel": tr("Смотреть · {}").format(active_label),
-        "primaryPath": resume_path or active_path or "",
+        "primaryPath": progress["resume_path"] or progress["active_path"] or "",
         "shortPrimary": tr("Смотреть"),
         "statusLine": tr("Не начато · {}").format(active_label),
         "cardStatus": tr("{} · не начато").format(active_label),
@@ -188,5 +176,12 @@ def build_progress_model(show: LibraryShow) -> ProgressView | None:
         "positionText": fmt_time(position),
         "durationText": fmt_time(duration),
     }
+
+
+def build_progress_model(show: LibraryShow) -> ProgressView | None:
+    progress = show.get("progress")
+    if not progress:
+        return None
+    model = _progress_fields(progress)
     _apply_action(model, show, bool(progress.get("active_missing")))
     return model

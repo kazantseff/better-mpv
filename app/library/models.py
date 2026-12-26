@@ -52,7 +52,7 @@ class Episode(TypedDict):
     created: float | None
     added: NotRequired[float]
     missing: NotRequired[bool]
-    play_count: NotRequired[int]
+    watch_count: NotRequired[int]
     progress: NotRequired[PlaybackProgress | None]
 
 
@@ -60,7 +60,7 @@ class Season(TypedDict):
     season: int
     label: str
     episode_count: int
-    watched_count: int
+    completed_episode_count: int
     started_count: int
 
 
@@ -109,8 +109,8 @@ class LibraryShow(TypedDict):
     episodes: list[Episode]
     episode_count: int
     available_count: int
-    play_count: int
-    watched_count: NotRequired[int]
+    watch_count: int
+    completed_episode_count: NotRequired[int]
     started_count: NotRequired[int]
     is_watched: NotRequired[bool]
     fileless: NotRequired[bool]

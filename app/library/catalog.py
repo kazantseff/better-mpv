@@ -165,7 +165,7 @@ class MediaLibrary:
                 fileless=True,
                 tmdb_ref=saved.tmdb_ref,
                 is_watched=saved.is_watched,
-                play_count=saved.watch_count,
+                watch_count=saved.watch_count,
                 personal_rating=ratings.get(key, 0),
                 seasons=[],
                 episodes=[],

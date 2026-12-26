@@ -456,7 +456,7 @@ class EpisodeRatingsViewModelTests(unittest.TestCase):
                 {"id": "e2", "path": "D:/Series/SIGNAL/S02E02.mkv", "filename": "SIGNAL.S02E02.mkv",
                  "label": "S02E02", "season": 2, "episode": 2},
             ],
-            "seasons": [{"season": 2, "label": "Сезон 2", "episode_count": 2, "watched_count": 0}],
+            "seasons": [{"season": 2, "label": "Сезон 2", "episode_count": 2, "completed_episode_count": 0}],
             "episode_count": 2,
         }
 
@@ -511,7 +511,7 @@ class EpisodeRatingsViewModelTests(unittest.TestCase):
             "episodes": [{"id": "m1", "path": "D:/Films/Movie.2024.1080p.mkv",
                           "filename": "Movie.2024.1080p.mkv", "label": "Фильм",
                           "season": 0, "episode": 0}],
-            "seasons": [{"season": 0, "label": "Фильм", "episode_count": 1, "watched_count": 0}],
+            "seasons": [{"season": 0, "label": "Фильм", "episode_count": 1, "completed_episode_count": 0}],
             "episode_count": 1,
         }
         self.meta.cache.data["shows"]["movie:movie 2024 1080p"] = {

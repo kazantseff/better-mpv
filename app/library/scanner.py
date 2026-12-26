@@ -261,7 +261,9 @@ def _movie(path, root, info, previous):
         kind="movie",
         episodes=[episode],
         episode_count=1,
-        seasons=[dict(season=0, label=tr("Фильм"), episode_count=1, watched_count=0, started_count=0)],
+        seasons=[
+            dict(season=0, label=tr("Фильм"), episode_count=1, completed_episode_count=0, started_count=0)
+        ],
     )
 
 
@@ -372,7 +374,7 @@ def _series(show_dir, root, kind, episodes):
                 "season": season,
                 "label": _season_label(season),
                 "episode_count": 0,
-                "watched_count": 0,
+                "completed_episode_count": 0,
                 "started_count": 0,
             }
         seasons_map[season]["episode_count"] += 1

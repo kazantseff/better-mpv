@@ -17,7 +17,7 @@ from .models import (
     ResumeFile,
     ScannedShow,
 )
-from .progress import end_threshold, reached_end
+from .progress import end_threshold, resume_finished
 from .scanner import (
     file_basename,
     is_season_dir_name,
@@ -222,9 +222,7 @@ def resolve_all_progress(
         target = by_norm[normalize_key(actual)]
         pos = float(entry["position"])
         dur = float(entry["duration"])
-        finished = entry["finished"] if entry["finished"] is not None else False
-        if not finished and reached_end(pos, dur, threshold):
-            finished = True
+        finished = resume_finished(pos, dur, threshold, entry["finished"])
         item: PlaybackProgress = {
             "path": target["path"],
             "original_path": source_path,

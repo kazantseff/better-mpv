@@ -79,7 +79,7 @@ def ui_test(tmp):
                  label=f"S01E{j:02}", season=1, episode=j)
             for j in range(1, count + 1)
         ]
-        season = dict(season=1, episode_count=count, started_count=0, watched_count=0)
+        season = dict(season=1, episode_count=count, started_count=0, completed_episode_count=0)
         shows.append(dict(id=str(i), folder=f"Test {i:04}", kind="anime" if i % 2 else "series",
                           show_dir=str(i), root="", episode_count=count, seasons=[season], episodes=episodes))
         if i < 50:

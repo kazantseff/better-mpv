@@ -86,18 +86,8 @@ class ProgressView(ShowActions):
     durationText: str
 
 
-class ShowView(ShowActions):
-    id: str
-    folder: str
-    kind: str
-    missing: bool
-    fileless: bool
-    tmdbRef: str
+class ShowMetadataView(TypedDict):
     catalogRef: str
-    watched: bool
-    personalRating: int
-    playCount: int
-    kindLabel: str
     displayTitle: str
     originalTitle: str
     overview: str
@@ -116,6 +106,19 @@ class ShowView(ShowActions):
     initials: str
     hasPoster: bool
     hasBackdrop: bool
+
+
+class ShowView(ShowActions, ShowMetadataView):
+    id: str
+    folder: str
+    kind: str
+    missing: bool
+    fileless: bool
+    tmdbRef: str
+    watched: bool
+    personalRating: int
+    playCount: int
+    kindLabel: str
     episodeCount: int
     added: float
     episodeCountText: str

@@ -16,7 +16,7 @@ from views.formatting import (
     local_file_url,
     plural,
 )
-from views.models import EpisodeView, ProgressView, SeasonView, ShowActions, ShowView
+from views.models import EpisodeView, ProgressView, SeasonView, ShowActions, ShowMetadataView, ShowView
 from views.progress import build_progress_model
 
 
@@ -42,8 +42,8 @@ def _build_seasons(show: LibraryShow, tmdb: Any) -> tuple[list[SeasonView], Epis
                 "season": season_number,
                 "label": season_info.get("label") or tr("Сезон {}").format(season_number),
                 "episodeCount": int(season_info.get("episode_count") or len(episodes)),
-                "watchedCount": int(season_info.get("watched_count") or 0),
-                "progressText": f"{int(season_info.get('watched_count') or 0)}/{int(season_info.get('episode_count') or len(episodes))}",
+                "watchedCount": int(season_info.get("completed_episode_count") or 0),
+                "progressText": f"{int(season_info.get('completed_episode_count') or 0)}/{int(season_info.get('episode_count') or len(episodes))}",
                 "episodes": episodes,
             }
         )
@@ -99,7 +99,8 @@ def _show_actions(
     }
 
 
-def build_show_view(show: LibraryShow, tmdb: Any) -> ShowView:
+def _show_metadata(show: LibraryShow, tmdb: Any) -> ShowMetadataView:
+    movie = show.get("kind") == "movie"
     title = show.get("folder") or ""
     entry = tmdb.cached(show) if tmdb is not None else None
     meta = entry or {}
@@ -114,34 +115,12 @@ def build_show_view(show: LibraryShow, tmdb: Any) -> ShowView:
     poster_url = local_file_url(tmdb.poster_file(show)) if tmdb is not None else ""
     backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""
 
-    seasons, first_playable = _build_seasons(show, tmdb)
-    progress = build_progress_model(show)
-    actions = _show_actions(show, progress, first_playable)
-    movie = show.get("kind") == "movie"
-    missing = show.get("missing", False)
-    fileless = bool(show.get("fileless"))
-    episode_count = int(show.get("episode_count") or len(show.get("episodes") or []))
-    season_count = len(seasons)
     rating_text = f"{float(rating):.1f}" if isinstance(rating, (int, float)) and rating else ""
     year_text = str(year) if year else ""
 
     return {
-        "id": show["id"],
-        "folder": title,
-        "kind": show.get("kind") or "series",
-        "missing": missing,
-        "fileless": fileless,
-        "tmdbRef": show.get("tmdb_ref", ""),
         "catalogRef": show.get("tmdb_ref")
         or (("movie:" if movie else "tv:") + str(meta["tmdb_id"]) if meta.get("tmdb_id") else ""),
-        "watched": bool(show.get("is_watched"))
-        if fileless
-        else bool(episode_count and show.get("watched_count") == episode_count),
-        "personalRating": show.get("personal_rating", 0),
-        "playCount": show.get("play_count", 0),
-        "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(
-            show.get("kind") or "series", tr("Сериал")
-        ),
         "displayTitle": display_title,
         "originalTitle": original_title,
         "overview": overview,
@@ -160,6 +139,35 @@ def build_show_view(show: LibraryShow, tmdb: Any) -> ShowView:
         "initials": initials(display_title),
         "hasPoster": bool(poster_url),
         "hasBackdrop": bool(backdrop_url),
+    }
+
+
+def build_show_view(show: LibraryShow, tmdb: Any) -> ShowView:
+    metadata = _show_metadata(show, tmdb)
+    seasons, first_playable = _build_seasons(show, tmdb)
+    progress = build_progress_model(show)
+    actions = _show_actions(show, progress, first_playable)
+    movie = show.get("kind") == "movie"
+    missing = show.get("missing", False)
+    fileless = bool(show.get("fileless"))
+    episode_count = int(show.get("episode_count") or len(show.get("episodes") or []))
+    season_count = len(seasons)
+    return {
+        "id": show["id"],
+        "folder": show.get("folder") or "",
+        "kind": show.get("kind") or "series",
+        "missing": missing,
+        "fileless": fileless,
+        "tmdbRef": show.get("tmdb_ref", ""),
+        "watched": bool(show.get("is_watched"))
+        if fileless
+        else bool(episode_count and show.get("completed_episode_count") == episode_count),
+        "personalRating": show.get("personal_rating", 0),
+        "playCount": show.get("watch_count", 0),
+        "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(
+            show.get("kind") or "series", tr("Сериал")
+        ),
+        **metadata,
         "episodeCount": episode_count,
         "added": show.get("added", 0),
         "episodeCountText": tr("Без файла")
@@ -169,7 +177,7 @@ def build_show_view(show: LibraryShow, tmdb: Any) -> ShowView:
         else f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
         "seasonCount": season_count,
         "seasonCountText": f"{season_count} {plural(season_count, tr('сезон'), tr('сезона'), tr('сезонов'))}",
-        "watchedCount": int(show.get("watched_count") or 0),
+        "watchedCount": int(show.get("completed_episode_count") or 0),
         "startedCount": int(show.get("started_count") or 0),
         "hasProgress": progress is not None,
         "updated": float(show.get("updated") or 0),

@@ -150,3 +150,46 @@ class RecommendationWorkerTests(unittest.TestCase):
         self.assertNotIn("private", submitted)
         self.assertEqual(json.loads(preview["preview"]), submitted)
         worker.completed.emit.assert_called_once_with({"error": "network", "http": 0})
+
+
+class ProgressPolicyTests(unittest.TestCase):
+    def test_resume_cutoff_and_watch_credit_are_distinct(self):
+        from library.progress import completed_watch, resume_finished, resume_position
+
+        for position, duration, cutoff, skip_resume, credited in (
+            (88, 100, 15, True, False),
+            (96, 100, 15, True, True),
+            (99, 100, 0, False, False),
+            (100, 100, 0, True, True),
+            (98, 0, 5, False, False),
+            (7, 10, 5, True, False),
+        ):
+            with self.subTest(position=position, duration=duration):
+                episode = {"progress": dict(position=position, duration=duration)}
+                self.assertEqual(resume_finished(position, duration, cutoff, False), skip_resume)
+                self.assertEqual(resume_position(episode, cutoff), 0 if skip_resume else position)
+                self.assertEqual(completed_watch(position, duration, cutoff), credited)
+        self.assertTrue(resume_finished(0, 0, 0, True))
+
+    def test_episode_selection_and_resume_can_be_run_without_a_catalog(self):
+        from library.progress import (
+            apply_episode_progress, select_active_episode, find_next_episode,
+            calculate_resume_target, build_progress_summary,
+        )
+
+        source = dict(kind="series", episodes=[
+            dict(id=str(index), path=str(index), season=1, label=str(index), episode=index, missing=index == 2)
+            for index in range(1, 4)
+        ])
+        progress = {"1": dict(position=99, duration=100, updated=5, finished=False)}
+        episodes = apply_episode_progress(source, progress, 5, False, {"1": 2})
+        active = select_active_episode(episodes)
+        self.assertEqual(active["watch_count"], 2)
+        following = find_next_episode(episodes, active)
+        self.assertEqual(following["path"], "3")
+        target = calculate_resume_target(active, following, 5)
+        self.assertEqual(target, ("3", 0, "next"))
+        summary = build_progress_summary(active, following, target, 1)
+        self.assertEqual(summary["resume_path"], "3")
+        self.assertEqual(summary["finished_count"], 1)
+        self.assertNotIn("progress", source["episodes"][0])

@@ -97,7 +97,7 @@ def build_episode_view(episode: Episode, index: int) -> EpisodeView:
 
     return {
         "id": episode["id"],
-        "playCount": episode.get("play_count", 0),
+        "playCount": episode.get("watch_count", 0),
         "path": episode["path"],
         "filename": episode["filename"],
         "missing": episode.get("missing", False),
