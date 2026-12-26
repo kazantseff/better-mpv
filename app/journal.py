@@ -481,6 +481,7 @@ class Journal:
             if not clean_days or sum(clean_days.values()) < 1.0:
                 continue
             path_key = normalize_key(raw_path)
+            path_key = self.moved_paths.get(path_key, path_key)
             try:
                 info = resolve(path_key, event) if callable(resolve) else None
             except Exception:  # noqa: BLE001

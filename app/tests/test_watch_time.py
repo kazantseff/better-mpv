@@ -117,6 +117,40 @@ class WatchTimeTests(unittest.TestCase):
         self.assertFalse(self.ingest())
         self.assertEqual(self.session_seconds(), {yesterday.isoformat(): 165.5, today.isoformat(): 20.0})
 
+    def test_late_ledger_and_saved_picks_survive_an_episode_move(self):
+        from recommendations import parse_cards
+        app = self.app
+        episode = Path(self.paths[0])
+        episode.write_bytes(b"synthetic footage")
+        app._reload_library(True)
+        key = app.libraryCard(0)["id"]
+        app.tmdb.cached = lambda show: dict(title="Test", year=2019)
+        app.tmdb.generation += 1
+        app._reload_library(True)
+        api = app.recommendations
+        api.cards = parse_cards(json.dumps([dict(title="Test", year=2019, kind="series",
+            format="tv", synopsis="Synopsis", why="Character growth")]))
+        api.setSaved(api.cards[0]["key"], True)
+        self.assertEqual(api.libraryReasons[key], "Character growth")
+        self.assertTrue(api.saveTitleNote(key, "Cinematography"))
+        app.journal.save("collections", {"Selected": [key]})
+        app.journal.save("tracks/" + key, {"audio": {"id": 2}})
+        now = time.time()
+        self.append_ledger([self.event("session", str(episode), {date.today().isoformat(): 90},
+                                       started=now - 90, at=now, position=90)])
+        renamed = episode.with_name("Episode.S01E01.mkv")
+        episode.rename(renamed)
+        app = self.open()
+        app.journal.ingest_ledger(app._resolve_watch_time)
+        app._reload_library(True)
+        self.assertEqual(app._resume_target(str(renamed))[0], 90)
+        self.assertEqual(app.annualReport(date.today().year)["top"][0]["key"], key)
+        self.assertEqual(app.journal.options["collections"]["Selected"], [key])
+        self.assertEqual(app.journal.options["tracks/" + key]["audio"]["id"], 2)
+        app.recommendations.load()
+        self.assertEqual(app.recommendations.state["titleNotes"][key], "Cinematography")
+        self.assertEqual(app.recommendations.libraryReasons[key], "Character growth")
+
     def test_partial_lines_replay_and_truncation_are_idempotent(self):
         today = date.today().isoformat()
         base = time.time() - 500
