@@ -5,6 +5,7 @@ import math
 import os
 import re
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,10 @@ def parse_float(value: Any, default: float = 0.0) -> float:
         return number(str(value).strip(), default)
     except (TypeError, ValueError, OverflowError):
         return default
+
+def end_threshold(settings: Mapping[str, Any]) -> float:
+    default = float(RESUME_DEFAULTS["end_threshold_seconds"])
+    return max(0.0, parse_float(settings.get("end_threshold_seconds"), default))
 
 def parse_int(value: Any, default: int = 0) -> int:
     try:
@@ -246,7 +251,7 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
         path: kinds[path]
         for path in roots if isinstance(kinds, dict) and kinds.get(path) in ("series", "anime", "movie")
     }
-    threshold = max(0.0, parse_float(resume.get("end_threshold_seconds"), 5.0))
+    threshold = end_threshold(resume)
     limit = max(10, parse_int(resume.get("max_entries"), 300))
     return dict(config_dir=str(config_path), state_dir=str(state_path), control_dir=str(control),
                 cache_dir=str(control / "cache"), resume=resume, intro=intro,

@@ -46,18 +46,21 @@ def episode_fields(tmdb: MetadataReader | None, show: LibraryShow, season: int, 
     fields["hasRating"] = True
     return fields
 
+def _percent(value: float | None, *, partial: bool) -> tuple[float, int]:
+    """A rounded percentage must never make a partial play look complete."""
+    fraction = max(0.0, min(1.0, float(value or 0)))
+    return fraction, min(99 if partial else 100, round(fraction * 100))
+
 def build_episode_view(episode: Episode, index: int) -> EpisodeView:
     progress = episode.get("progress")
     number = int(episode.get("episode") or 0)
     finished = bool(progress and progress.get("finished"))
-    percent = float(progress.get("percent") or 0) if progress else 0.0
-    percent_int = int(round(max(0.0, min(1.0, percent)) * 100))
     position = float(progress.get("position") or 0) if progress else 0.0
     duration = float(progress.get("duration") or 0) if progress else 0.0
 
     partial = not finished and position > 0
+    _, percent_int = _percent(progress.get("percent") if progress else None, partial=partial)
     if partial:
-        percent_int = min(percent_int, 99)
         state_label = f"{percent_int}%" if duration > 0 else tr("Начато")
         progress_text = fmt_time(position)
         if duration > 0:
@@ -247,7 +250,7 @@ def _next_action(model: ProgressView, following: Episode | None, missing: bool) 
         return
     duration = float(progress.get("duration") or 0)
     remaining = max(0.0, duration - position)
-    percent = min(99, round(max(0.0, min(1.0, float(progress.get("percent") or 0))) * 100))
+    _, percent = _percent(progress.get("percent"), partial=True)
     model.update({
         "primaryLabel": tr("Продолжить · {}").format(target),
         "primaryPath": following["path"],
@@ -294,12 +297,9 @@ def _progress_fields(progress: ProgressSummary) -> ProgressView:
     active_label = progress["active_label"]
     position = float(progress.get("position") or 0)
     duration = float(progress.get("duration") or 0)
-    percent = max(0.0, min(1.0, float(progress.get("percent") or 0)))
-    percent_int = int(round(percent * 100))
     remaining = max(0.0, float(progress.get("remaining") or 0))
     finished = bool(progress.get("finished"))
-    if not finished:
-        percent_int = min(percent_int, 99)
+    percent, percent_int = _percent(progress.get("percent"), partial=not finished)
 
     resume_at = float(progress.get("resume_position") or 0)
     return ProgressView(

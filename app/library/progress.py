@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 import library
+from config import end_threshold as end_threshold
 from config import parse_float
 
 from .scanner import file_basename, is_season_dir_name, normalize_key, parse_episode_info, season_number, split_dir
@@ -14,9 +15,6 @@ class ResumeTarget(NamedTuple):
     path: str
     position: float
     kind: str
-
-def end_threshold(settings: Mapping[str, Any]) -> float:
-    return max(0.0, parse_float(settings.get("end_threshold_seconds"), 5.0))
 
 def reached_end(position: float, duration: float, threshold: float) -> bool:
     return duration > 0 and position >= duration - threshold

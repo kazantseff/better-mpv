@@ -49,6 +49,22 @@ class ViewTests(unittest.TestCase):
         )
         self.assertEqual(view["primaryPath"], "2")
 
+    def test_partial_percent_is_consistent_across_episode_resume_and_next(self):
+        from viewmodel import build_episode_view
+
+        for fraction, expected in ((-0.1, 0), (0.25, 25), (0.999, 99), (1.1, 99)):
+            with self.subTest(fraction=fraction):
+                mark = dict(position=999, duration=1000, percent=fraction, finished=False)
+                episode = dict(id="1", path="b", filename="b", label="E1", progress=mark)
+                active = dict(active_label="E1", active_path="b", resume_kind="continue", resume_path="b", **mark)
+                following = dict(active_label="E0", active_path="a", resume_kind="next", resume_path="b",
+                                 next_path="b", next_label="E1", finished=True)
+                self.assertEqual(build_episode_view(episode, 0)["percentInt"], expected)
+                for progress in (active, following):
+                    model = build_progress_model(dict(progress=progress, episodes=[episode]))
+                    self.assertEqual(model["percentBar"], expected)
+                    self.assertFalse(model["barGreen"])
+
     def test_just_started_next_episode_never_displays_completed(self):
         progress = dict(
             active_label="one",
