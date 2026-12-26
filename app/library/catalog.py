@@ -1,0 +1,272 @@
+"""Merge the filesystem scan, retained entries and current playback data."""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from typing import Any
+
+from .progress import apply_progress, end_threshold
+from .progress import resume_position as episode_resume_position
+from .resume import path_index, resolve_all_progress
+from .scanner import (
+    _episode_order,
+    _episodes_from_paths,
+    _movie,
+    _series,
+    library_kind,
+    norm_path,
+    normalize_key,
+    scan_library,
+)
+
+
+class MediaLibrary:
+    """Кэширует скан файловой системы, но прогресс перечитывает при каждом запросе."""
+
+    SCAN_TTL = 8.0
+
+    def __init__(self, settings: dict[str, Any]):
+        self.settings = settings
+        self._lock = threading.RLock()
+        self._snapshots: dict[str, Any] = {}
+        self._catalog_revision = 0
+        self._indexed_shows = None
+        self._catalog = []
+        self._entries = {}
+        self._index = ({}, {})
+        self._per_show: dict[str, tuple[dict, float, dict, dict]] = {}
+        self._raw: dict[str, Any] | None = None
+        self._raw_time = 0.0
+        self._last_built: dict[str, Any] | None = None
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._raw = None
+            self._raw_time = 0.0
+            self._last_built = None
+            self._indexed_shows = None
+            self._catalog = []
+            self._per_show.clear()
+            self._index = ({}, {})
+            self._snapshots.clear()
+
+    def expire_scan(self):
+        with self._lock:
+            self._raw_time = 0
+
+    def _raw_scan(self, force: bool = False) -> dict[str, Any]:
+        now = time.time()
+        with self._lock:
+            flags = self.settings.get("features", {})
+            if (
+                not force
+                and self._raw is not None
+                and (not flags.get("autoScan", True) or now - self._raw_time < self.SCAN_TTL)
+            ):
+                return self._raw
+            roots = list(self.settings.get("library_roots") or [])
+            if not flags.get("movie", True):
+                roots = [
+                    r for r in roots if library_kind(r, self.settings.get("library_kinds", {})) != "movie"
+                ]
+            self._raw = scan_library(
+                roots,
+                previous=None if force else self._raw,
+                kinds=self.settings.get("library_kinds"),
+                sizes=flags.get("storage", True),
+                dates=flags.get("recent", True),
+                excluded=self.settings.get("library_roots") or (),
+            )
+            if getattr(self, "journal", None) and self._indexed_shows is not self._raw["shows"]:
+                from relink import identify
+
+                identify(self.journal, self._raw["shows"])
+                if flags.get("recent", True):
+                    self.journal.discover(self._raw["shows"])
+            self._raw_time = time.time()
+            return self._raw
+
+    def build(self, force_scan: bool = False) -> dict[str, Any]:
+        with self._lock:
+            return self._build_snapshot(force_scan)
+
+    def _catalog_with_retained_titles(self, raw):
+        # Keep the disk scan and its file counts independent of retained cards.
+        roots = {normalize_key(r["path"]): r["kind"] for r in raw["roots"]}
+        if not roots or not getattr(self, "journal", None):
+            return raw["shows"]
+        shows = {s["id"]: s for s in raw["shows"]}
+        configured = {normalize_key(norm_path(r)) for r in self.settings["library_roots"]}
+        for key, path, root, added, kind, saved in self.journal.sync_titles(raw["shows"]):
+            current = shows.get(key)
+            if roots.get(normalize_key(root)) != kind or (current and current["kind"] != kind):
+                continue
+            # A nested library takes ownership of its files. Mirror the scan's
+            # exclusions so a missing card cannot claim a live file's progress.
+            if kind == "movie":
+                parent = normalize_key(os.path.dirname(path))
+                if parent != normalize_key(root) and parent in configured:
+                    continue
+                title = _movie(path, root, (None, None), None)
+                title["episodes"][0].update(added=added, missing=True)
+            else:
+                if normalize_key(path) in configured:
+                    continue
+                paths = {
+                    p: stamp
+                    for p, stamp in saved.items()
+                    if normalize_key(os.path.dirname(p)) not in configured
+                }
+                if not paths:
+                    continue
+                episodes = _episodes_from_paths(paths, dict.fromkeys(paths, (None, None)))
+                for ep in episodes:
+                    ep.update(added=paths[ep["path"]], missing=True)
+                if current:
+                    episodes.extend(current["episodes"])
+                    episodes.sort(key=_episode_order)
+                title = _series(path, root, kind, episodes)
+            title.update(
+                id=key,
+                folder=self.journal.original_titles.get(key, title["folder"]),
+                missing=current is None,
+                added=added,
+            )
+            shows[title["id"]] = title
+        return list(shows.values())
+
+    def _fileless_entries(self, entries, ratings):
+        # Fileless titles never enter the filesystem index, resume matching or missing-file cleanup.
+        current = {}
+        for saved in entries:
+            key = saved.id
+            entry = dict(
+                id=key,
+                kind=saved.kind,
+                folder=saved.title,
+                added=saved.added,
+                updated=0,
+                fileless=True,
+                tmdb_ref=saved.tmdb_ref,
+                watched=saved.is_watched,
+                play_count=saved.watch_count,
+                personal_rating=ratings.get(key, 0),
+                seasons=[],
+                episodes=[],
+                episode_count=0,
+                available_count=0,
+                can_continue=False,
+                has_progress=False,
+                progress=None,
+            )
+            previous = self._entries.get(key)
+            current[key] = previous if previous == entry else entry
+
+        self._entries = current
+        return current.values()
+
+    def _build_snapshot(self, force_scan: bool) -> dict[str, Any]:
+        # Снимки доступны только для чтения. После нового обхода каталогов
+        # ссылки на старые серии и их индексы не используются.
+        raw = self._raw_scan(force=force_scan)
+        if self._indexed_shows is not raw["shows"] or force_scan:
+            self._catalog = self._catalog_with_retained_titles(raw)
+            self._catalog_revision += 1
+            self._indexed_shows = raw["shows"]
+            self._index = path_index(self._catalog)
+            self._per_show.clear()
+        roots = list(self.settings.get("library_roots") or [])
+        resolved_map, progress_summary = resolve_all_progress(
+            self.settings,
+            self._catalog,
+            roots,
+            index=self._index,
+            snapshots=self._snapshots,
+            moved=getattr(getattr(self, "journal", None), "moved_paths", None),
+        )
+        if getattr(self, "journal", None):
+            self.journal.merge(resolved_map, self._index[0])
+        threshold = end_threshold(self.settings)
+        spoilers = self.settings.get("features", {}).get("spoilers", False)
+        if spoilers != getattr(self, "_spoilers", False):
+            self._per_show.clear()
+        self._spoilers = spoilers
+        groups: dict[str, dict] = {}
+        for path, entry in resolved_map.items():
+            show_id = self._index[0][path]["show_id"]
+            groups.setdefault(show_id, {})[path] = entry
+        shows = []
+        entries, ratings = self.journal.library_extras() if getattr(self, "journal", None) else ([], {})
+        counts_by_show = {}
+        if getattr(self, "journal", None):
+            for path, count in self.journal.play_counts().items():
+                hit = self._index[0].get(path)
+                if hit:
+                    counts_by_show.setdefault(hit["show_id"], {})[path] = count
+        matches = self.journal.options.get("matches", {}) if getattr(self, "journal", None) else {}
+        for source in self._catalog:
+            key = source["id"]
+            group = groups.get(key, {})
+            counts = counts_by_show.get(key, {})
+            old = self._per_show.get(key)
+            if old is None or old[:3] != (group, threshold, counts):
+                show = apply_progress(source, group, threshold, spoilers, counts)
+            else:
+                show = old[3]
+            if show.get("personal_rating", 0) != ratings.get(key, 0) or show.get(
+                "tmdb_ref", ""
+            ) != matches.get(key, ""):
+                show = dict(show, personal_rating=ratings.get(key, 0), tmdb_ref=matches.get(key, ""))
+            self._per_show[key] = (group, threshold, counts, show)
+            shows.append(show)
+        shows.extend(self._fileless_entries(entries, ratings))
+        shows.sort(key=lambda s: (-s["updated"], s["folder"].lower(), s["id"]))
+        result = {
+            "shows": shows,
+            "roots": raw["roots"],
+            "episode_count": raw["episode_count"],
+            "show_count": len(shows),
+            "progress": progress_summary,
+            "scanned_at": int(self._raw_time or time.time()),
+            "catalog_revision": self._catalog_revision,
+        }
+        self._last_built = result
+        return result
+
+    def continue_items(self, force_scan: bool = False) -> list[dict[str, Any]]:
+        built = self.build(force_scan=force_scan)
+        return [show for show in built["shows"] if show.get("has_progress") and not show.get("missing")]
+
+    def find_show(self, show_id: str, force_scan: bool = False) -> dict[str, Any] | None:
+        for show in self.build(force_scan=force_scan)["shows"]:
+            if show["id"] == show_id:
+                return show
+        return None
+
+    def find_raw_show(self, show_id: str) -> dict[str, Any] | None:
+        for show in self._raw_scan()["shows"]:
+            if show["id"] == show_id:
+                return show
+        return None
+
+    def find_episode_by_path(self, path: str, force_scan: bool = False) -> dict[str, Any] | None:
+        key = normalize_key(path)
+        for show in self.build(force_scan=force_scan)["shows"]:
+            if show.get("missing"):
+                continue
+            for ep in show["episodes"]:
+                if not ep.get("missing") and normalize_key(ep["path"]) == key:
+                    return {"show": show, "episode": ep}
+        return None
+
+    def resume_position_for(self, path: str) -> float:
+        found = self.find_episode_by_path(path)
+        if not found:
+            return 0.0
+        threshold = end_threshold(self.settings)
+        return episode_resume_position(found["episode"], threshold)
+
+    def contains_path(self, path: str) -> bool:
+        return self.find_episode_by_path(path) is not None
