@@ -98,5 +98,13 @@ Rectangle {
                 onClicked: sheet.apply(custom.value)
             }
         }
+        Text {
+            visible: sheet.speedMode
+            Layout.fillWidth: true
+            text: T.t('Держите пробел или кнопку мыши для ускорения')
+            color: T.muted
+            font.family: T.family
+            font.pixelSize: 13
+        }
     }
 }

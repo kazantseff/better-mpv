@@ -17,7 +17,7 @@ import threading
 import time
 from typing import Any
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, QUrl
+from PySide6.QtCore import QEvent, QAbstractListModel, QModelIndex, Qt, QUrl
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 import links
@@ -159,6 +159,11 @@ class ControlBridge(PersonalBridge):
         self.library = MediaLibrary(self.settings)
         self._init_personal()
         self._revealed = set()
+        self._holding = False
+        self._space_down = False
+        self._space_timer = QTimer(self)
+        self._space_timer.setSingleShot(True)
+        self._space_timer.timeout.connect(lambda: self.fastForward(True))
         self.tmdb = MetadataService(self.settings)
         self._calendar = ReleaseCalendar(self)
         self._suggestion_seq = 0
@@ -1302,6 +1307,7 @@ class ControlBridge(PersonalBridge):
         new_playing_path = raw.get("path") if (raw.get("running") and not raw.get("idle")) else ""
         playing_changed = old_playing_path != new_playing_path or old_running != bool(raw.get("running"))
         if playing_changed:
+            self._cancel_hold()
             self._sync_media_title(force=True)
         else:
             self._sync_media_title()
@@ -2164,6 +2170,43 @@ class ControlBridge(PersonalBridge):
     def setSpeed(self, speed):
         if 0.5 <= speed <= 3:
             self._command("speed", {"value": speed})
+
+    @Slot(bool)
+    def fastForward(self, held):
+        if held == self._holding:
+            return
+        if held and (not self.embeddedVideo or self._player_busy or self._player_raw.get("paused")):
+            return
+        self._holding = held
+        self._command("boost" if held else "end_boost")
+
+    def _cancel_hold(self):
+        self._space_down = False
+        self._space_timer.stop()
+        self.fastForward(False)
+
+    @Slot(QObject)
+    def bindPlaybackKeys(self, window):
+        window.installEventFilter(self)
+
+    def eventFilter(self, source, event):
+        # A Shortcut fires on press and auto-repeat. Space needs both edges.
+        if event.type() == QEvent.WindowDeactivate:
+            self._cancel_hold()
+        elif event.type() in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_Space:
+            if self._space_down:
+                if event.type() == QEvent.KeyRelease and not event.isAutoRepeat():
+                    tap = self._space_timer.isActive()
+                    self._cancel_hold()
+                    if tap and source.property("spaceEnabled"):
+                        self.togglePause()
+                return True
+            if (event.type() == QEvent.KeyPress and not event.isAutoRepeat()
+                    and not event.modifiers() and source.property("spaceEnabled")):
+                self._space_down = True
+                self._space_timer.start(350)
+                return True
+        return False
 
     @Slot()
     def togglePause(self) -> None:

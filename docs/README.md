@@ -22,7 +22,7 @@ Start playback from the library to watch inside BetterMPV on Windows. Double-cli
 
 The player shows elapsed time to the left of the seek bar and time remaining to the right. Press **↑** or **↓** to adjust the player volume in steps of five percentage points, including in fullscreen.
 
-Use the speed button on the playback bar for 0.5× to 3× playback. Enter a custom value with a decimal point or comma.
+Use the speed button on the playback bar for 0.5× to 3× playback. Enter a custom value with a decimal point or comma. During embedded playback, hold Space or the left mouse button over the video for 2× speed, then release to restore your previous speed. At 2× or faster the hold uses 3×. A short press still pauses or resumes.
 
 **Picture in picture** turns the player window into a resizable always-on-top mini player. Press Esc, double-click the video or use the return button to restore the full window.
 

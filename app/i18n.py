@@ -81,6 +81,7 @@ ENGLISH = {
     "Картинка в картинке": "Picture in picture",
     "Вернуться в плеер": "Return to player",
     "Применить скорость": "Apply speed",
+    "Держите пробел или кнопку мыши для ускорения": "Hold Space or the mouse button to fast-forward",
     " (недоступно)": " (unavailable)",
     "Модель ChatGPT": "ChatGPT model",
     "Загрузка моделей…": "Loading models…",

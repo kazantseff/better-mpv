@@ -149,11 +149,8 @@ ApplicationWindow {
         enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
         onActivated: win.setCinema(!win.cinema)
     }
-    Shortcut {
-        sequence: 'Space'
-        enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
-        onActivated: app.togglePause()
-    }
+    Component.onCompleted: app.bindPlaybackKeys(win)
+    readonly property bool spaceEnabled: live && !!videoTarget && !tool && (inStage || !bar.searchFocused)
     readonly property bool volumeKeys: app.page === 'player' && app.playerPanel.hasCurrent &&
         !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen && !tool &&
         (inStage || !bar.searchFocused)

@@ -24,7 +24,7 @@ LEVEL_FILTER = (f"@{LEVEL_LABEL}:lavfi=[acompressor=threshold=0.063:ratio=4:atta
                 "alimiter=limit=0.89:attack=5:release=80:level=false:latency=1]")
 SUB_DEFAULTS = {"sub-font": "Segoe UI", "sub-font-size": 40, "sub-color": "#FFFFFF",
                 "sub-outline-size": 2, "sub-pos": 96, "sub-ass-override": "force"}
-FILE_ACTIONS = frozenset({"speed", "levels", "sub_style", "sub_delay", "seek", "seek_by", "audio", "subtitle", "night_plan", "visibility", "subtitles_toggle", "skip_accept", "skip_cancel", "next_episode"})
+FILE_ACTIONS = frozenset({"boost", "speed", "levels", "sub_style", "sub_delay", "seek", "seek_by", "audio", "subtitle", "night_plan", "visibility", "subtitles_toggle", "skip_accept", "skip_cancel", "next_episode"})
 # Общий канал вручную запущенного mpv: его открывает open_gui.lua при F9,
 # чтобы центр мог подключиться к уже идущему просмотру.
 EXTERNAL_IPC_PIPE = r"\\.\pipe\better-mpv-gui"
@@ -351,6 +351,7 @@ class PlayerManager:
         self._state_lock = threading.Lock()
         self._state: dict[str, Any] = default_state()
         self._state_revision = 0
+        self._before_boost = None
         self._process: subprocess.Popen[bytes] | None = None
         self._ipc: MpvIpc | None = None
         self._pipe_path: str | None = None
@@ -729,6 +730,7 @@ class PlayerManager:
             pipe = self._pipe_path
             ipc.close()
             self._ipc = None
+            self._before_boost = None
             self._process = None
             self._pipe_path = None
             self._mpv_pid = None
@@ -776,6 +778,7 @@ class PlayerManager:
         with self._lock:
             ipc = self._require_ipc()
             try:
+                self._end_boost(ipc)
                 ipc.command(["loadfile", path, "replace"], timeout=8.0)
                 deadline = time.monotonic() + 12.0
                 loaded = False
@@ -867,6 +870,11 @@ class PlayerManager:
             except PlayerError:
                 return False
 
+    def _end_boost(self, ipc):
+        if self._before_boost is not None:
+            ipc.command(["set_property", "speed", self._before_boost])
+            self._before_boost = None
+
     def _dispatch(self, ipc: MpvIpc, action: str, params: dict[str, Any]) -> None:
         if action == "language":
             self._send_language(ipc)
@@ -881,6 +889,15 @@ class PlayerManager:
             if not 0.5 <= value <= 3:
                 raise PlayerError(tr("Введите скорость от 0,5 до 3"))
             ipc.command(["set_property", "speed", value])
+            self._before_boost = None
+        elif action == "boost":
+            if self._before_boost is None:
+                previous = _number(ipc.get_property("speed"), 1.0)
+                if previous < 3:
+                    ipc.command(["set_property", "speed", 2.0 if previous < 2 else 3.0])
+                    self._before_boost = previous
+        elif action == "end_boost":
+            self._end_boost(ipc)
         elif action == "seek":
             position = max(0.0, _number(params.get("position"), 0.0))
             ipc.command(["seek", f"{position:.3f}", "absolute+exact"])
@@ -1041,6 +1058,7 @@ class PlayerManager:
                 # для переподключения следующим запуском центра.
                 ipc.close()
             self._ipc = None
+            self._before_boost = None
             self._process = None
             self._pipe_path = None
             self._generation += 1

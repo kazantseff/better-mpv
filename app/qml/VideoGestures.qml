@@ -5,7 +5,15 @@ MouseArea {
     readonly property var host: Window.window
     cursorShape: host && host.cinema && !host.controlsShown ? Qt.BlankCursor : Qt.PointingHandCursor
     acceptedButtons: Qt.LeftButton
+    pressAndHoldInterval: 350
+    preventStealing: pressed
     onPressed: forceActiveFocus()
+    onPressAndHold: {
+        single.stop()
+        app.fastForward(true)
+    }
+    onReleased: app.fastForward(false)
+    onCanceled: app.fastForward(false)
     onClicked: single.restart()
     onDoubleClicked: {
         single.stop()

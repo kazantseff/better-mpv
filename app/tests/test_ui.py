@@ -1644,6 +1644,17 @@ class WindowTests(unittest.TestCase):
             self.assertEqual((self.window.width(), self.window.height()), (width, height))
         # Qt offscreen cannot propagate the PiP minimum-size hints to an OS window.
         self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        QTest.keyClick(self.window, Qt.Key_Space)
+        QTest.keyPress(self.window, Qt.Key_Space)
+        QTest.qWait(450)
+        QTest.keyRelease(self.window, Qt.Key_Space)
+        point = slot.mapToScene(slot.boundingRect().center()).toPoint()
+        QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(450)
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(450)
+        self.assertEqual([cmd for cmd, _ in self.commands],
+                         ["play_pause", "boost", "end_boost", "boost", "end_boost"])
         self.click(self.find("objectName", "video-speed"))
         field = self.find("objectName", "custom-speed")
         self.assertEqual(field.property("text"), "1.25")
