@@ -45,6 +45,8 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Уже в библиотеке: {}": "Found in your library: {}",
+    "Перенесено из списка на потом в библиотеку: {}": "Moved from Backlog to your library: {}",
     "Без названия": "Untitled",
     "Обзор": "Overview",
     "Итоги года": "Year in review",

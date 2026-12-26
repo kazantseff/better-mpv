@@ -365,7 +365,10 @@ class LibraryTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
         self.assertEqual(len(api.backlog), 3)
+        notices = []
+        app.toast.connect(lambda text, kind: notices.append(text))
         self.assertFalse(app.saveLibraryFolders(roots))
+        self.assertTrue(any("3" in text for text in notices))
         restored = Recommendations(app)
         self.assertFalse(restored.backlog)
         self.assertEqual(set(restored.libraryReasons.values()), {"Reason 0", "Reason 1", "Reason 2"})

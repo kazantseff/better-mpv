@@ -265,8 +265,12 @@ class Recommendations(QObject):
     def sync_library(self):
         if self._backlog and getattr(self.bridge, "_by_id", None):
             moves = library_matches(self._backlog.values(), self.bridge._by_id.values())
-            if moves:
-                self.move_to_library(moves)
+            if moves and not self.move_to_library(moves):
+                if len(moves) == 1:
+                    message = tr("Уже в библиотеке: {}").format(self.bridge._by_id[moves[0][1]]["displayTitle"])
+                else:
+                    message = tr("Перенесено из списка на потом в библиотеку: {}").format(len(moves))
+                self.bridge.toast.emit(message, "success")
 
     @Property("QVariantMap", notify=backlogChanged)
     def libraryReasons(self):
@@ -290,7 +294,7 @@ class Recommendations(QObject):
                     reasons.setdefault(title_id, why)
             if not reasons:
                 saved.pop("@reasons")
-        self._change_backlog(move)
+        return self._change_backlog(move)
 
     def _cards_for(self, request):
         if request == -1:
