@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 VERSION = 1
+JSON_LIMIT = 8 * 1024 * 1024
 UA = "mpv-intro-skip/1.0 (personal mpv helper)"
 MAPPING_TTL = 30 * 24 * 3600
 EPISODE_TTL = 30 * 24 * 3600
@@ -75,19 +76,18 @@ def http_json(url: str, headers: dict[str, str] | None = None, timeout: float = 
     req = urllib.request.Request(url, headers=req_headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
-            body = response.read().decode("utf-8", "replace")
-            return response.status, json.loads(body)
+            body = response.read(JSON_LIMIT + 1)
+            if len(body) > JSON_LIMIT:
+                raise ProviderError("JSON response too large")
+            return response.status, json.loads(body.decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
-        body = ""
-        try:
-            body = exc.read().decode("utf-8", "replace")
-        except Exception:
-            pass
-        raise ProviderError(f"HTTP {exc.code} for {urllib.parse.urlsplit(url).netloc}: {body[:200]}") from exc
+        # Keep the status for no-data handling. Provider bodies may echo credentials.
+        exc.close()
+        raise ProviderError(f"HTTP {exc.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ProviderError(f"network error for {urllib.parse.urlsplit(url).netloc}: {exc}") from exc
-    except json.JSONDecodeError as exc:
-        raise ProviderError(f"invalid JSON from {urllib.parse.urlsplit(url).netloc}: {exc}") from exc
+        raise ProviderError(f"network error ({type(exc).__name__})") from None
+    except (ValueError, RecursionError):
+        raise ProviderError("invalid JSON") from None
 
 
 def read_json_file(path: str):
@@ -108,7 +108,7 @@ def save_json_file(path: str, data) -> None:
             json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
         os.replace(tmp, path)
     except OSError as exc:
-        log(f"cannot write cache: {exc}")
+        log(f"cannot write cache ({type(exc).__name__})")
 
 
 def read_token(path: str) -> str:
@@ -450,7 +450,7 @@ def main() -> int:
 
     try:
         sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
+    except (AttributeError, OSError, ValueError):
         pass
 
     result = {"ok": False, "error": "unknown"}
@@ -548,7 +548,7 @@ def main() -> int:
             "season": season,
         }
     except Exception as exc:  # noqa: BLE001
-        result = {"ok": False, "error": "exception", "detail": str(exc)[:400]}
+        result = {"ok": False, "error": "exception", "detail": type(exc).__name__}
 
     print(json.dumps(result, ensure_ascii=False))
     return 0
