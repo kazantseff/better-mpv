@@ -907,7 +907,7 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(self.messages, [] if error else ["success"])
 
     def test_current_season_precedes_progress_then_falls_back_to_season_records(self):
-        lookups = self.app.components.lookups
+        lookups = self.app.components.views.lookups
         show = dict(id="demo", episodes=[dict(season=1), dict(season=2), dict(season=1)],
                     seasons=[dict(season=4)], progress=dict(active_season=2))
         with patch.object(self.app.tmdb, "request_episode_ratings") as request:

@@ -129,10 +129,10 @@ class ControlBridge(QObject):
     version = Property(str, lambda self: APP_VERSION, constant=True)
     player = view(QVARIANT_MAP, lambda app: app.session.view, playerChanged)
     recommendations = Property(QObject, lambda self: self.components.recommendations, constant=True)
-    libraryRows = Property(QObject, lambda self: self.components.cards.library_rows, constant=True)
-    librarySize = view(int, lambda app: app.cards.library_size, libraryShowsChanged)
-    latestCard = view(QVARIANT_MAP, lambda app: app.cards.latest_card, continueShowsChanged)
-    selectedOverview = view(QVARIANT_MAP, lambda app: app.cards.selected_overview, selectedShowChanged)
+    libraryRows = Property(QObject, lambda self: self.components.views.cards.library_rows, constant=True)
+    librarySize = view(int, lambda app: app.views.cards.library_size, libraryShowsChanged)
+    latestCard = view(QVARIANT_MAP, lambda app: app.views.cards.latest_card, continueShowsChanged)
+    selectedOverview = view(QVARIANT_MAP, lambda app: app.views.cards.selected_overview, selectedShowChanged)
     storage = view(QVARIANT_MAP, lambda app: app.storage_actions.storage, storageChanged)
     libraryRoots = view(QVARIANT_LIST, lambda app: app.folders.library_roots, rootsChanged)
     scanActive = view(bool, lambda app: app.folders.scan_active, scanActiveChanged)
@@ -155,17 +155,17 @@ class ControlBridge(QObject):
     history = view(QVARIANT_MAP, lambda app: app.history_actions.history, activityChanged)
     statistics = view(QVARIANT_MAP, lambda app: app.history_actions.statistics, activityChanged)
     recordedYears = view(QVARIANT_LIST, lambda app: app.history_actions.recorded_years, activityChanged)
-    collections = view(QVARIANT_MAP, lambda app: app.grid.collections, optionsChanged)
-    filters = view(QVARIANT_MAP, lambda app: app.grid.filters, filtersChanged)
-    facets = view(QVARIANT_MAP, lambda app: app.grid.facets, filtersChanged)
+    collections = view(QVARIANT_MAP, lambda app: app.views.grid.collections, optionsChanged)
+    filters = view(QVARIANT_MAP, lambda app: app.views.grid.filters, filtersChanged)
+    facets = view(QVARIANT_MAP, lambda app: app.views.grid.facets, filtersChanged)
 
     def initialize(self) -> None:
         return self.components.loop.initialize()
 
-    libraryCard = action("libraryCard", lambda app: app.cards.library_card, int, result=QVARIANT_MAP)
-    continueCard = action("continueCard", lambda app: app.cards.continue_card, int, result=QVARIANT_MAP)
+    libraryCard = action("libraryCard", lambda app: app.views.cards.library_card, int, result=QVARIANT_MAP)
+    continueCard = action("continueCard", lambda app: app.views.cards.continue_card, int, result=QVARIANT_MAP)
     selectedEpisode = action(
-        "selectedEpisode", lambda app: app.cards.selected_episode, int, int, result=QVARIANT_MAP
+        "selectedEpisode", lambda app: app.views.cards.selected_episode, int, int, result=QVARIANT_MAP
     )
     revealEpisode = action("revealEpisode", lambda app: app.navigation.reveal_episode, str)
     missingTitles = action(
@@ -177,7 +177,7 @@ class ControlBridge(QObject):
     prepareDeletion = action(
         "prepareDeletion", lambda app: app.storage_actions.prepare_deletion, str, result=QVARIANT_MAP
     )
-    cancelDeletion = action("cancelDeletion", lambda app: app.pages.cancel_deletion)
+    cancelDeletion = action("cancelDeletion", lambda app: app.views.pages.cancel_deletion)
     confirmDeletion = action("confirmDeletion", lambda app: app.storage_actions.confirm_deletion, str)
     configuredFolders = action(
         "configuredFolders", lambda app: app.folders.configured_folders, result=QVARIANT_LIST
@@ -201,8 +201,10 @@ class ControlBridge(QObject):
     navigate = action("navigate", lambda app: app.navigation.navigate, str)
     removeEntry = action("removeEntry", lambda app: app.entries.remove_entry, str)
     rateTitle = action("rateTitle", lambda app: app.entries.rate_title, str, int)
-    cancelSuggestions = action("cancelSuggestions", lambda app: app.lookups.cancel_suggestions)
-    suggestTitles = action("suggestTitles", lambda app: app.lookups.suggest_titles, str, str, result=int)
+    cancelSuggestions = action("cancelSuggestions", lambda app: app.views.lookups.cancel_suggestions)
+    suggestTitles = action(
+        "suggestTitles", lambda app: app.views.lookups.suggest_titles, str, str, result=int
+    )
     fixMatch = action("fixMatch", lambda app: app.entries.fix_match, str, str, result=str)
 
     @Slot(str, str, str, bool, int, str, result=str)
@@ -214,7 +216,9 @@ class ControlBridge(QObject):
 
     openShow = action("openShow", lambda app: app.navigation.open_show, str)
     openCurrentShow = action("openCurrentShow", lambda app: app.navigation.open_current_show)
-    requestSeasonRatings = action("requestSeasonRatings", lambda app: app.lookups.request_season_ratings, int)
+    requestSeasonRatings = action(
+        "requestSeasonRatings", lambda app: app.views.lookups.request_season_ratings, int
+    )
     goBack = action("goBack", lambda app: app.navigation.go_back)
     setSearch = action("setSearch", lambda app: app.navigation.set_search, str)
     clearSearch = action("clearSearch", lambda app: app.navigation.clear_search)
@@ -312,6 +316,6 @@ class ControlBridge(QObject):
     )
     markProgress = action("markProgress", lambda app: app.history_actions.mark_progress, str, str, int, bool)
     editCollection = action(
-        "editCollection", lambda app: app.grid.edit_collection, str, str, str, result=bool
+        "editCollection", lambda app: app.views.grid.edit_collection, str, str, str, result=bool
     )
-    setFilter = action("setFilter", lambda app: app.grid.set_filter, str, str)
+    setFilter = action("setFilter", lambda app: app.views.grid.set_filter, str, str)

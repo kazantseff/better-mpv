@@ -90,9 +90,8 @@ class DesktopCompositionTests(unittest.TestCase):
                           Mock(view={"current": {"showId": "demo"}}))
         window = Mock()
         navigation = NavigationController(
-            state=state, window=window, pages=Navigator(window.events, location),
-            grid=Mock(), headings=Mock(), history_actions=Mock(), lookups=Mock(),
-            now_playing=Mock(), backlog=Mock(), status_page=Mock(),
+            state=state, window=window, views=Mock(pages=Navigator(window.events, location)),
+            history_actions=Mock(), now_playing=Mock(), status_page=Mock(),
         )
         navigation.open_current_show()
         self.assertEqual((location.page, location.selected_id), ("show", "demo"))

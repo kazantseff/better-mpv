@@ -6,9 +6,8 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
-from desktop.navigation import Headings
 from desktop.state import (
     ViewState,
     WindowContext,
@@ -19,8 +18,6 @@ from library.catalog import CatalogIndex
 from library.models import CatalogSnapshot
 from library.presentation import CatalogPresenter
 from media import MediaLibrary
-from metadata.requests import MetadataRequests
-from personal import Preferences
 from playback.presentation import PlayerPresenter
 from tmdb import MetadataService
 from views.models import ShowView
@@ -36,17 +33,13 @@ class ScanPublication(NamedTuple):
 
 @dataclass(eq=False)
 class ScanController:
-    window: WindowContext
     state: ViewState
-    headings: Headings
+    window: WindowContext
+    views: CatalogPresenter
     library: MediaLibrary
-    lookups: MetadataRequests
     now_playing: PlayerPresenter
-    preferences: Preferences
-    settings: dict[str, Any]
     status_page: StatusController
     tmdb: MetadataService
-    views: CatalogPresenter
 
     def __post_init__(self) -> None:
         self.last_scan = time.monotonic()
@@ -56,9 +49,9 @@ class ScanController:
     def poll_folders(self) -> None:
         if (
             self.state.scan.asynchronous
-            and self.preferences.features["autoScan"]
+            and self.views.preferences.features["autoScan"]
             and not self.state.scan.active
-            and self.settings["library_roots"]
+            and self.state.catalog.settings["library_roots"]
             and time.monotonic() - self.last_scan >= 30
         ):
             self.last_scan = time.monotonic()
@@ -78,7 +71,7 @@ class ScanController:
     def file_mtime(self) -> tuple:
         stamps: list[tuple[int, int] | None] = []
         for key in ("resume_state_file", "resume_legacy_state_file"):
-            path = self.settings.get(key)
+            path = self.state.catalog.settings.get(key)
             if path:
                 try:
                     info = os.stat(path)
@@ -123,7 +116,7 @@ class ScanController:
             built = self.library.build(
                 force_scan=bool(reasons & {"initial", "rescan", "deletion", "language"})
             )
-            if not self.window.lifetime.closing and self.preferences.features["online"]:
+            if not self.window.lifetime.closing and self.views.preferences.features["online"]:
                 shows = built.get("shows") or []
                 if reasons == {"folders"}:
                     shows = [show for show in shows if show["id"] not in self.state.catalog.shows]
@@ -177,7 +170,7 @@ class ScanController:
         if "initial" in reasons:
             self.state.scan.loading = False
             self.window.events.loading_changed.emit()
-            self.headings.refresh(force=True)
+            self.views.headings.refresh(force=True)
         if reasons & {"refresh", "rescan"}:
             if "refresh" in reasons:
                 self.state.scan.refresh_busy = False
@@ -222,12 +215,12 @@ class ScanController:
         self.window.events.library_error_changed.emit()
 
         catalog.index = index if index is not None else catalog.index.update(built)
-        self.lookups.request_current_episode_ratings(self.state.session.raw)
+        self.views.lookups.request_current_episode_ratings(self.state.session.raw)
         self.state.scan.progress_mtime = self.file_mtime()
 
         generation_before_prefetch = self.tmdb.generation
         # The asynchronous worker already started the downloads.
-        if not self.state.scan.asynchronous and self.preferences.features["online"]:
+        if not self.state.scan.asynchronous and self.views.preferences.features["online"]:
             self.tmdb.prefetch(built.get("shows") or [])
         self.sync_metadata_state(generation_before_prefetch)
 
@@ -248,7 +241,7 @@ class ScanController:
 
     def refresh_language(self) -> None:
         self.views.invalidate()
-        self.headings.refresh(force=True)
+        self.views.headings.refresh(force=True)
         self.now_playing.refresh()
         self.window.events.activity_changed.emit()
         self.window.events.storage_changed.emit()

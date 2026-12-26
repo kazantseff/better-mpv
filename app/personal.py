@@ -15,13 +15,12 @@ from journal import Journal
 
 if TYPE_CHECKING:
     from history.controller import HistoryController
-    from library.presentation import LibraryGrid
+    from library.presentation import CatalogPresenter
     from library.scans import ScanController
     from playback.controller import AutoplayController
     from playback.controls import CommandDispatcher
     from playback.presentation import PlayerPresenter
     from playback.tracks import PlaybackStyles
-    from tmdb import MetadataService
 
 
 @dataclass(eq=False)
@@ -154,15 +153,14 @@ class Preferences:
 class SettingsController:
     state: ViewState
     window: WindowContext
+    views: CatalogPresenter
     autoplay_actions: AutoplayController
-    commands: CommandDispatcher
-    grid: LibraryGrid
     history_actions: HistoryController
     now_playing: PlayerPresenter
     preferences: Preferences
     scans: ScanController
     styles: PlaybackStyles
-    tmdb: MetadataService
+    commands: CommandDispatcher
 
     def set_feature(self, key, enabled):
         if key not in self.preferences.defaults or self.preferences.features[key] == enabled:
@@ -186,13 +184,13 @@ class SettingsController:
             self.window.events.selected_show_changed.emit()
             self.now_playing.refresh()
         if key == "filters" and not enabled:
-            self.grid.set_filter("", "")
+            self.views.grid.set_filter("", "")
         if key == "collections" and not enabled:
-            self.grid.set_filter("collection", "")
+            self.views.grid.set_filter("collection", "")
         if key == "tracks":
             self.state.session.track_path = ""
         if key == "online":
-            self.tmdb.allow_downloads(enabled)
+            self.views.tmdb.allow_downloads(enabled)
         if key in ("movie", "recent", "storage") or (key in ("autoScan", "online") and enabled):
             self.scans.reload(force_scan=True)
         if key == "custom":
@@ -208,7 +206,7 @@ class SettingsController:
             return
         if not self.preferences.set_language(code, self.state.location.selected_filters):
             return
-        self.tmdb.set_language(code)
+        self.views.tmdb.set_language(code)
         self.window.events.language_changed.emit()
         if self.state.session.raw.get("connected"):
             self.commands.send("language")

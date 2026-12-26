@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,14 +10,16 @@ from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, Qt
 
 import viewmodel as vm
 from desktop.navigation import LIST_PAGES, Headings, Navigator
-from desktop.state import CatalogState, NavigationState, ViewState, WindowEvents
+from desktop.state import CatalogState, NavigationState, ViewState, WindowContext, WindowEvents
 from i18n import tr
 from library.models import CatalogSnapshot, LibraryShow
 from media import normalize_key
+from metadata.requests import MetadataRequests
 from personal import Preferences
 from recommendations.backlog import BacklogController
 from tmdb import MetadataService
 from views.models import ShowView
+from views.shows import EMPTY_EPISODE
 
 
 @dataclass(eq=False)
@@ -67,18 +70,7 @@ class CardPresenter:
             return episode
         if normalize_key(episode["path"]) in self.catalog.revealed:
             return dict(episode, revealed=True)
-        return dict(
-            episode,
-            concealed=True,
-            episodeTitle="",
-            filename="",
-            stillUrl="",
-            hasRating=False,
-            ratingText="",
-            ratingVotes=0,
-            rating=0,
-            ratingSource="",
-        )
+        return dict(episode, concealed=True, filename="", **EMPTY_EPISODE)
 
 
 def card_at(views: list[ShowView], index: int) -> dict[str, Any]:
@@ -257,14 +249,19 @@ class LibraryGrid:
 @dataclass(eq=False)
 class CatalogPresenter:
     state: ViewState
-    events: WindowEvents
-    grid: LibraryGrid
-    headings: Headings
-    pages: Navigator
+    window: WindowContext
+    preferences: Preferences
     backlog: BacklogController
     tmdb: MetadataService
 
     def __post_init__(self) -> None:
+        catalog, location = self.state.catalog, self.state.location
+        self.events = self.window.events
+        self.headings = Headings(self.state, self.events)
+        self.pages = Navigator(self.events, location)
+        self.grid = LibraryGrid(catalog, self.events, self.headings, location, self.preferences)
+        self.cards = CardPresenter(catalog, location, self.preferences)
+        self.lookups = MetadataRequests(self.state, self.window, self.preferences, self.tmdb)
         self.view_sources: dict[str, LibraryShow] = {}
         self.view_generation = -1
         self.published_revisions = self.tmdb.revisions()
@@ -301,78 +298,70 @@ class CatalogPresenter:
         self.publish(views)
 
     def publish(self, views: list[ShowView]) -> None:
-        self.state.scan.views_pending = False
+        catalog, location, scan = self.state.catalog, self.state.location, self.state.scan
+        scan.views_pending = False
         storage_dirty = (
-            self.view_generation != self.state.scan.metadata_generation
-            or self.state.catalog.storage_revision != self.state.catalog.revision
+            self.view_generation != scan.metadata_generation or catalog.storage_revision != catalog.revision
         )
-        self.state.catalog.storage_revision = self.state.catalog.revision
-        self.view_sources = self.state.catalog.shows
-        self.view_generation = self.state.scan.metadata_generation
+        catalog.storage_revision = catalog.revision
+        self.view_sources = catalog.shows
+        self.view_generation = scan.metadata_generation
         if self.tmdb.generation == self.view_generation:
             self.published_revisions = self.tmdb.revisions()
-        if len(views) == len(self.state.catalog.all_cards) and all(
-            updated_card is previous_card
-            for updated_card, previous_card in zip(views, self.state.catalog.all_cards)
+        if len(views) == len(catalog.all_cards) and all(
+            updated_card is previous_card for updated_card, previous_card in zip(views, catalog.all_cards)
         ):
             self.headings.refresh()
             return
-        refresh_history = self.state.location.page == "history" and (
-            self.state.catalog.cards.keys() != self.state.catalog.shows.keys()
+        refresh_history = location.page == "history" and (
+            catalog.cards.keys() != catalog.shows.keys()
             or any(
-                self.state.catalog.cards[card["id"]]["posterUrl"] != card["posterUrl"]
-                or self.state.catalog.cards[card["id"]]["displayTitle"] != card["displayTitle"]
+                catalog.cards[card["id"]]["posterUrl"] != card["posterUrl"]
+                or catalog.cards[card["id"]]["displayTitle"] != card["displayTitle"]
                 for card in views
             )
         )
-        self.state.catalog.all_cards = views
+        catalog.all_cards = views
         facets = dict(
             genre=sorted({genre_name for card in views for genre_name in card["genres"]}),
             year=sorted({card["yearText"] for card in views if card["yearText"]}, reverse=True),
         )
-        if self.state.catalog.available_filters != facets:
-            self.state.catalog.available_filters = facets
+        if catalog.available_filters != facets:
+            catalog.available_filters = facets
             self.events.filters_changed.emit()
-        self.state.catalog.cards = {view["id"]: view for view in views}
+        catalog.cards = {view["id"]: view for view in views}
         self.backlog.sync_library()
         if storage_dirty:
             self.events.storage_changed.emit()
         if refresh_history:
             self.events.activity_changed.emit()
-        self.state.catalog.continue_cards = [
-            view for view in views if self.state.catalog.shows[view["id"]]["can_continue"]
-        ]
+        catalog.continue_cards = [view for view in views if catalog.shows[view["id"]]["can_continue"]]
         self.events.continue_shows_changed.emit()
 
-        series_count = sum(1 for view in views if view.get("kind") == "series")
-        anime_count = sum(1 for view in views if view.get("kind") == "anime")
+        totals = Counter(card["kind"] for card in views)
+        missing = Counter(card["kind"] for card in views if card.get("missing"))
+        kinds = ("series", "anime", "movie")
         counts = {
-            "continue": len(self.state.catalog.continue_cards),
-            "series": series_count,
-            "anime": anime_count,
-            "movie": sum(1 for view in views if view.get("kind") == "movie"),
-            "missing": {
-                kind: sum(1 for card in views if card.get("missing") and kind in ("library", card["kind"]))
-                for kind in ("library", "movie", "series", "anime")
-            },
+            "continue": len(catalog.continue_cards),
+            **{kind: totals[kind] for kind in kinds},
+            "missing": {"library": missing.total(), **{kind: missing[kind] for kind in kinds}},
             "all": len(views),
         }
-        if counts != self.state.catalog.counts:
-            self.state.catalog.counts = counts
+        if counts != catalog.counts:
+            catalog.counts = counts
             self.events.counts_changed.emit()
 
-        if self.state.location.selected_id:
-            selected = self.state.catalog.cards.get(self.state.location.selected_id)
-            self.state.location.selected_view = selected
-            if not selected and self.state.location.page == "show":
+        if location.selected_id:
+            selected = catalog.cards.get(location.selected_id)
+            location.selected_view = selected
+            if not selected and location.page == "show":
                 # Return to the list if the selected show disappeared.
                 target = (
-                    self.state.location.return_page
-                    if self.state.location.return_page
-                    in LIST_PAGES + ("player", "history", "stats", "storage")
+                    location.return_page
+                    if location.return_page in LIST_PAGES + ("player", "history", "stats", "storage")
                     else "continue"
                 )
-                self.state.location.selected_id = ""
+                location.selected_id = ""
                 self.pages.change_page(target)
             self.events.selected_show_changed.emit()
 

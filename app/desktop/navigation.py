@@ -14,10 +14,8 @@ from media import normalize_key
 if TYPE_CHECKING:
     from desktop.status import StatusController
     from history.controller import HistoryController
-    from library.presentation import LibraryGrid
-    from metadata.requests import MetadataRequests
+    from library.presentation import CatalogPresenter
     from playback.presentation import PlayerPresenter
-    from recommendations.backlog import BacklogController
 
 
 LIST_PAGES = ("continue", "series", "anime", "movie", "library")
@@ -190,20 +188,16 @@ class Headings:
 class NavigationController:
     state: ViewState
     window: WindowContext
-    grid: LibraryGrid
-    headings: Headings
+    views: CatalogPresenter
     history_actions: HistoryController
-    lookups: MetadataRequests
     now_playing: PlayerPresenter
-    pages: Navigator
-    backlog: BacklogController
     status_page: StatusController
 
     def navigate(self, page: str) -> None:
         if page not in NAV_PAGES:
             return
         if page == "backlog":
-            self.backlog.refresh_backlog()
+            self.views.backlog.refresh_backlog()
         if page in ("history", "stats"):
             self.history_actions.refresh()
         if self.state.location.search:
@@ -213,25 +207,25 @@ class NavigationController:
             self.state.location.return_page = page
         if page == "player":
             if self.state.location.selected_id or self.state.location.selected_view:
-                self.pages.leave_show()
+                self.views.pages.leave_show()
         elif self.state.location.page == "show":
-            self.pages.leave_show()
+            self.views.pages.leave_show()
         self._show_page(page)
 
     def go_back(self) -> None:
         target = self.state.location.return_page
-        self.pages.leave_show()
+        self.views.pages.leave_show()
         self._show_page(target if target in NAV_PAGES else "continue")
 
     def _show_page(self, page: str) -> None:
-        self.pages.change_page(page)
+        self.views.pages.change_page(page)
         if page in LIST_PAGES:
-            self.grid.refresh()
+            self.views.grid.refresh()
         elif page == "player":
             self.now_playing.sync()
         elif page == "status":
             self.status_page.refresh()
-        self.headings.refresh()
+        self.views.headings.refresh()
 
     def open_show(self, show_id: str) -> None:
         self._select(show_id, self.state.location.page)
@@ -251,11 +245,11 @@ class NavigationController:
         location.selected_id = show_id
         location.selected_view = view
         self.window.events.selected_show_changed.emit()
-        self.pages.change_page("show")
-        self.headings.refresh()
+        self.views.pages.change_page("show")
+        self.views.headings.refresh()
         raw = self.state.catalog.shows.get(show_id)
         if raw:
-            self.lookups.request_show_ratings(raw)
+            self.views.lookups.request_show_ratings(raw)
 
     def set_search(self, text: str) -> None:
         text = str(text or "")
@@ -265,11 +259,11 @@ class NavigationController:
         self.window.events.search_changed.emit()
         if text.strip() and self.state.location.page not in ("library", "movie"):
             self.state.location.return_page = "library"
-            self.pages.leave_show()
-            self.pages.change_page("library")
+            self.views.pages.leave_show()
+            self.views.pages.change_page("library")
         if self.state.location.page in LIST_PAGES:
-            self.grid.refresh()
-        self.headings.refresh()
+            self.views.grid.refresh()
+        self.views.headings.refresh()
 
     def clear_search(self) -> None:
         self.set_search("")

@@ -12,7 +12,7 @@ from PySide6.QtCore import QObject
 import viewmodel as vm
 from config import load_settings
 from desktop.lifecycle import ApplicationLoop, PlaybackObserver
-from desktop.navigation import Headings, NavigationController, Navigator
+from desktop.navigation import NavigationController
 from desktop.state import (
     CatalogState,
     Lifetime,
@@ -28,11 +28,11 @@ from desktop.status import CacheController, StatusController
 from diagnostics import setup_logger
 from history.controller import HistoryController
 from journal import Journal
-from library.presentation import CardPresenter, CatalogPresenter, LibraryGrid, LibraryRows
+from library.presentation import CatalogPresenter, LibraryRows
 from library.scans import ScanController
 from library.storage import EntryEditor, FolderController, StorageActions
 from media import MediaLibrary
-from metadata.requests import MetadataRequests, ReleaseCalendar
+from metadata.requests import ReleaseCalendar
 from personal import Preferences, SettingsController
 from playback.controller import AutoplayController, PlaybackController, PlayerConnection
 from playback.controls import CommandDispatcher, PlaybackControls
@@ -95,13 +95,8 @@ class Desktop:
         )
         self.recommendations = self.create_recommendations(parent)
         backlog = self.recommendations.backlog_store
-        headings = Headings(state, events)
-        pages = self.pages = Navigator(events, location)
-        grid = self.grid = LibraryGrid(catalog, events, headings, location, prefs)
-        cards = self.cards = CardPresenter(catalog, location, prefs)
-        lookups = self.lookups = MetadataRequests(state, window, prefs, tmdb)
-        self.views = CatalogPresenter(state, events, grid, headings, pages, backlog, tmdb)
-        status = self.status_page = StatusController(window, catalog, player, scan, settings, tmdb)
+        views = self.views = CatalogPresenter(state, window, prefs, backlog, tmdb)
+        status = self.status_page = StatusController(window, catalog, player, scan, tmdb)
 
         self.trigger = RefreshTrigger(parent)
         commands = self.commands = CommandDispatcher(window, player, self.trigger.requested, scan, session)
@@ -110,36 +105,26 @@ class Desktop:
             commands=commands, scan_state=scan, session=session, tracks=tracks
         )
         titles = self.titles = MediaTitles(window, player, session)
-        playing = self.now_playing = PlayerPresenter(
-            window, state, cards, commands, controls, headings, lookups, player, prefs, status, titles, tmdb
-        )
+        playing = self.now_playing = PlayerPresenter(state, window, views, controls, player, status, titles)
         self.trigger.requested.connect(playing.sync)
-        self.playback = PlaybackController(
-            window, state, headings, playing, pages, player, prefs, status, titles
-        )
+        self.playback = PlaybackController(state, window, views, playing, player, status)
 
-        scans = self.scans = ScanController(
-            window, state, headings, self.library, lookups, playing, prefs, settings, status, tmdb, self.views
-        )
+        scans = self.scans = ScanController(state, window, views, self.library, playing, status, tmdb)
         history = self.history_actions = HistoryController(
-            window, cards, catalog, journal, prefs, scan, scans
+            window, views.cards, catalog, journal, prefs, scan, scans
         )
-        self.entries = EntryEditor(window, catalog, journal.repository, lookups, prefs, backlog, scans, tmdb)
-        self.folders = FolderController(catalog, scan, scans, settings)
-        self.storage_actions = StorageActions(
-            state, events, journal.repository, player, prefs, scans, settings
+        self.entries = EntryEditor(
+            window, catalog, journal.repository, views.lookups, prefs, backlog, scans, tmdb
         )
-        self.navigation = NavigationController(
-            state, window, grid, headings, history, lookups, playing, pages, backlog, status
-        )
+        self.folders = FolderController(catalog, scan, scans)
+        self.storage_actions = StorageActions(state, events, journal.repository, player, prefs, scans)
+        self.navigation = NavigationController(state, window, views, history, playing, status)
         self.cleanup = CacheController(window, scan, scans, settings, status, tmdb)
 
         styles = self.styles = PlaybackStyles(commands, prefs, session)
-        autoplay = self.autoplay_actions = AutoplayController(
-            window, catalog, commands, prefs, session, settings, tmdb
-        )
+        autoplay = self.autoplay_actions = AutoplayController(window, catalog, commands, prefs, session, tmdb)
         self.options = SettingsController(
-            state, window, autoplay, commands, grid, history, playing, prefs, scans, styles, tmdb
+            state, window, views, autoplay, history, playing, prefs, scans, styles, commands
         )
         self.observer = PlaybackObserver(autoplay, catalog, history, session, styles, tracks)
         self.connection = PlayerConnection(window, player, session)

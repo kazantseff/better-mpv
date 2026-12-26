@@ -25,7 +25,6 @@ class StatusController:
     catalog: CatalogState
     player_manager: PlayerManager
     scan_state: ScanState
-    settings: dict[str, Any]
     tmdb: MetadataService
 
     def __post_init__(self) -> None:
@@ -104,7 +103,7 @@ class StatusController:
             return None
         try:
             status = vm.build_status_view(
-                settings=self.settings,
+                settings=self.catalog.settings,
                 built=self.catalog.snapshot,
                 tmdb=self.tmdb,
                 player_state=self.player_manager.state(),

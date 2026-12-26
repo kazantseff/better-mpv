@@ -8,18 +8,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import viewmodel as vm
-from desktop.navigation import Headings
 from desktop.state import PlaybackSession, ViewState, WindowContext
 from desktop.status import StatusController
-from library.presentation import CardPresenter
+from library.presentation import CatalogPresenter
 from media import normalize_key
-from metadata.requests import MetadataRequests
-from personal import Preferences
-from playback.controls import CommandDispatcher, PlaybackControls
+from playback.controls import PlaybackControls
 from playback.state import PlayerState
 from player import PlayerError, PlayerManager
-from tmdb import MetadataService
 from views.models import PlayerView
+from views.shows import EMPTY_EPISODE
 
 
 @dataclass(eq=False)
@@ -135,18 +132,13 @@ class MediaTitles:
 
 @dataclass(eq=False)
 class PlayerPresenter:
-    window: WindowContext
     state: ViewState
-    cards: CardPresenter
-    commands: CommandDispatcher
+    window: WindowContext
+    views: CatalogPresenter
     controls: PlaybackControls
-    headings: Headings
-    lookups: MetadataRequests
     player_manager: PlayerManager
-    preferences: Preferences
     status_page: StatusController
     titles: MediaTitles
-    tmdb: MetadataService
 
     def __post_init__(self) -> None:
         self.panel_source = self.state.session.view
@@ -159,16 +151,16 @@ class PlayerPresenter:
         if not show:
             return []
         return [
-            self.cards.display_episode(episode)
+            self.views.cards.display_episode(episode)
             for season in show.get("seasons", [])
             for episode in season["episodes"]
         ]
 
     def player_snapshot(self) -> PlayerView:
-        view = vm.build_player_view(self.state.session.raw, self.state.catalog.playable, self.tmdb)
+        view = vm.build_player_view(self.state.session.raw, self.state.catalog.playable, self.views.tmdb)
         current = view.get("current")
         if (
-            not self.preferences.features["spoilers"]
+            not self.views.preferences.features["spoilers"]
             or not current
             or not current.get("inLibrary")
             or current["kind"] == "movie"
@@ -184,19 +176,7 @@ class PlayerPresenter:
             )
 
         if hidden(episode_match["episode"]):
-            current.update(
-                {
-                    "episodeTitle": "",
-                    "stillUrl": "",
-                    "filename": "",
-                    "subtitle": current["label"],
-                    "hasRating": False,
-                    "ratingText": "",
-                    "ratingVotes": 0,
-                    "rating": 0,
-                    "ratingSource": "",
-                }
-            )
+            current.update({**EMPTY_EPISODE, "filename": "", "subtitle": current["label"]})
         if current["next"] and hidden(episode_match.get("next")):
             current["next"].update({"title": "", "filename": ""})
             view["nextLabel"] = current["next"]["label"]
@@ -239,7 +219,7 @@ class PlayerPresenter:
         if view != self.state.session.view:
             self.state.session.view = view
             self.window.events.player_changed.emit()
-            self.headings.refresh()
+            self.views.headings.refresh()
             self.titles.sync()
 
     def update_time_only(self, raw: PlayerState) -> bool:
@@ -277,17 +257,15 @@ class PlayerPresenter:
         session.raw = raw
         session.view = self.player_snapshot()
         self.window.events.player_changed.emit()
-        self.headings.refresh()
-        self.lookups.request_current_episode_ratings(raw)
+        self.views.headings.refresh()
+        self.views.lookups.request_current_episode_ratings(raw)
         new_playing_path = raw.get("path") if (raw.get("running") and not raw.get("idle")) else ""
         playing_changed = old_playing_path != new_playing_path or old_running != bool(raw.get("running"))
         if playing_changed:
             self.controls.cancel_hold()
-            self.titles.sync(force=True)
-        else:
-            self.titles.sync()
+        self.titles.sync(force=playing_changed)
         if playing_changed:
-            self.commands.playback_changed(bool(raw.get("running")), bool(old_playing_path))
+            self.controls.commands.playback_changed(bool(raw.get("running")), bool(old_playing_path))
             self.state.scan.schedule(600)
         if self.state.location.page == "status" and (
             old_running != bool(raw.get("running"))

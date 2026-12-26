@@ -87,7 +87,6 @@ class StorageActions:
     player_manager: PlayerManager
     preferences: Preferences
     scans: ScanController
-    settings: dict[str, Any]
 
     @property
     def storage(self):
@@ -105,7 +104,7 @@ class StorageActions:
         if not keys:
             return
         try:
-            validate_missing(keys, self.state.catalog.shows, self.settings["library_roots"])
+            validate_missing(keys, self.state.catalog.shows, self.state.catalog.settings["library_roots"])
             self.repository.remove_titles(keys, erase)
         except (ValueError, sqlite3.Error) as exc:
             self.events.toast.emit(str(exc), "error")
@@ -127,7 +126,7 @@ class StorageActions:
             raise ValueError(tr("Обновите библиотеку и повторите попытку"))
         if not self.preferences.features.get("storage"):
             raise ValueError(tr("Хранилище отключено"))
-        roots = tuple(Path(root) for root in self.settings["library_roots"])
+        roots = tuple(Path(root) for root in self.state.catalog.settings["library_roots"])
         state = self.player_manager.state()
         active = state.get("path") if state.get("running") and not state.get("idle") else None
         return DeletionPlan.capture(show, roots, active)
@@ -167,7 +166,6 @@ class FolderController:
     catalog: CatalogState
     scan_state: ScanState
     scans: ScanController
-    settings: dict[str, Any]
 
     @property
     def library_roots(self) -> list[LibraryRoot]:
@@ -183,10 +181,10 @@ class FolderController:
         return [
             {
                 "path": path,
-                "kind": library_kind(path, self.settings["library_kinds"]),
+                "kind": library_kind(path, self.catalog.settings["library_kinds"]),
                 "missing": path in scanned and not scanned[path]["exists"],
             }
-            for path in self.settings["library_roots"]
+            for path in self.catalog.settings["library_roots"]
         ]
 
     def folder_url(self, path: str) -> QUrl:
@@ -196,13 +194,17 @@ class FolderController:
         if not url.isLocalFile() or not url.toLocalFile():
             return {}
         path = os.path.normpath(url.toLocalFile())
-        return {"path": path, "kind": library_kind(path, self.settings["library_kinds"]), "missing": False}
+        return {
+            "path": path,
+            "kind": library_kind(path, self.catalog.settings["library_kinds"]),
+            "missing": False,
+        }
 
     def save_library_folders(self, folders: list[dict[str, str]]) -> str:
         if self.scan_state.active:
             return tr("Дождитесь завершения сканирования.")
         try:
-            save_library_folders(self.settings, folders)
+            save_library_folders(self.catalog.settings, folders)
         except UnicodeError:
             return tr("Не удалось прочитать или записать resume_last.conf в кодировке UTF-8.")
         except ValueError as exc:

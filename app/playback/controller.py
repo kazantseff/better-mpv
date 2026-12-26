@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from config import parse_bool
-from desktop.navigation import Headings, Navigator
 from desktop.state import (
     CatalogState,
     PlaybackSession,
@@ -17,25 +16,23 @@ from desktop.state import (
 )
 from desktop.status import StatusController
 from i18n import tr
+from library.presentation import CatalogPresenter
 from media import normalize_key
 from personal import Preferences
 from playback.controls import CommandDispatcher
-from playback.presentation import MediaTitles, PlayerPresenter
+from playback.presentation import PlayerPresenter
 from player import PlayerError, PlayerManager
 from tmdb import MetadataService
 
 
 @dataclass(eq=False)
 class PlaybackController:
-    window: WindowContext
     state: ViewState
-    headings: Headings
+    window: WindowContext
+    views: CatalogPresenter
     now_playing: PlayerPresenter
-    pages: Navigator
     player_manager: PlayerManager
-    preferences: Preferences
     status_page: StatusController
-    titles: MediaTitles
 
     def __post_init__(self) -> None:
         self.quit_failed = False
@@ -64,10 +61,10 @@ class PlaybackController:
         session.style_path = session.level_path = ""
         session.busy_text = tr("Открываю видео…")
         self.window.events.busy_changed.emit()
-        self.pages.leave_show()
-        self.pages.change_page("player")
-        self.headings.refresh()
-        self._open_player(actual_path, self.preferences.resume_start(position))
+        self.views.pages.leave_show()
+        self.views.pages.change_page("player")
+        self.views.headings.refresh()
+        self._open_player(actual_path, self.views.preferences.resume_start(position))
 
     def launch_player(self) -> None:
         session = self.state.session
@@ -104,7 +101,7 @@ class PlaybackController:
         # Publish the loaded file before the UI decides whether to leave fullscreen.
         self.now_playing.sync()
         self.window.events.busy_changed.emit()
-        self.titles.sync(force=True)
+        self.now_playing.titles.sync(force=True)
         if not ok:
             self.window.events.toast.emit(message or tr("Не удалось открыть видео"), "error")
         self.state.scan.schedule(650)
@@ -163,7 +160,7 @@ class PlaybackController:
         self.window.events.toast.emit(tr("mpv закрыт"), "success")
         if self.state.location.page == "player":
             # QML refreshes on playerState changes. Update the title immediately.
-            self.headings.refresh()
+            self.views.headings.refresh()
         self.state.scan.schedule(300)
 
 
@@ -227,7 +224,6 @@ class AutoplayController:
     commands: CommandDispatcher
     preferences: Preferences
     session: PlaybackSession
-    settings: dict[str, Any]
     tmdb: MetadataService
 
     def __post_init__(self) -> None:
@@ -236,7 +232,9 @@ class AutoplayController:
 
     @property
     def autoplay(self):
-        return self.preferences.options.get("autoplay", parse_bool(self.settings["resume"]["auto_next"]))
+        return self.preferences.options.get(
+            "autoplay", parse_bool(self.catalog.settings["resume"]["auto_next"])
+        )
 
     def set_autoplay(self, enabled):
         if self.preferences.save("autoplay", enabled):
