@@ -5,20 +5,8 @@ import os
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
+import library
 from config import parse_float
-from library import (
-    Episode,
-    IndexedPath,
-    LibraryShow,
-    PathIndex,
-    PlaybackProgress,
-    ProgressReport,
-    ProgressSummary,
-    ResumeEntry,
-    ResumeFile,
-    ScannedShow,
-    Season,
-)
 
 from .scanner import file_basename, is_season_dir_name, normalize_key, parse_episode_info, season_number, split_dir
 
@@ -49,17 +37,17 @@ def resume_position(episode: Mapping[str, Any] | None, threshold: float) -> floa
     duration = float(progress.get("duration") or 0)
     return (0.0 if resume_finished(position, duration, threshold, progress.get("finished")) else max(0.0, position))
 
-def _episode_progress(entry: PlaybackProgress | None, threshold: float) -> PlaybackProgress | None:
+def _episode_progress(entry: library.PlaybackProgress | None, threshold: float) -> library.PlaybackProgress | None:
     if entry is None:
         return None
     position, duration = entry["position"], entry["duration"]
     percent = min(1.0, max(0.0, position / duration)) if duration > 0 else 0.0
-    return PlaybackProgress(position=position, duration=duration, updated=entry["updated"],
-                            finished=resume_finished(position, duration, threshold,
-                                                     entry["finished"]), percent=round(percent, 4))
+    return library.PlaybackProgress(position=position, duration=duration, updated=entry["updated"],
+                                    finished=resume_finished(position, duration, threshold,
+                                                             entry["finished"]), percent=round(percent, 4))
 
-def apply_episode_progress(raw: ScannedShow, progress: dict[str, PlaybackProgress], threshold: float, spoilers: bool,
-                           watch_counts: dict[str, int]) -> list[Episode]:
+def apply_episode_progress(raw: library.ScannedShow, progress: dict[str, library.PlaybackProgress], threshold: float,
+                           spoilers: bool, watch_counts: dict[str, int]) -> list[library.Episode]:
     episodes = []
     for index, source in enumerate(raw["episodes"], 1):
         episode = source.copy()
@@ -71,20 +59,20 @@ def apply_episode_progress(raw: ScannedShow, progress: dict[str, PlaybackProgres
         episodes.append(episode)
     return episodes
 
-def _is_finished(episode: Episode) -> bool:
+def _is_finished(episode: library.Episode) -> bool:
     progress = episode.get("progress")
     return bool(progress and progress["finished"])
 
-def select_active_episode(episodes: list[Episode]) -> Episode | None:
+def select_active_episode(episodes: list[library.Episode]) -> library.Episode | None:
     # Prefer resumable files, then use the most recent mark as a reference.
-    def priority(episode: Episode) -> tuple[bool, bool, float, str]:
+    def priority(episode: library.Episode) -> tuple[bool, bool, float, str]:
         progress = episode["progress"]
         assert progress is not None
         return (not episode.get("missing", False), not progress["finished"], progress["updated"], episode["path"])
 
     return max((episode for episode in episodes if episode.get("progress")), key=priority, default=None)
 
-def find_next_episode(episodes: list[Episode], active: Episode) -> Episode | None:
+def find_next_episode(episodes: list[library.Episode], active: library.Episode) -> library.Episode | None:
     index = episodes.index(active)
     wrap = _is_finished(active) or active.get("missing")
     # Bulk marks can leave holes before or after the last finished item.
@@ -95,7 +83,8 @@ def find_next_episode(episodes: list[Episode], active: Episode) -> Episode | Non
             return candidate
     return None
 
-def calculate_resume_target(active: Episode, following: Episode | None, threshold: float) -> ResumeTarget:
+def calculate_resume_target(active: library.Episode, following: library.Episode | None,
+                            threshold: float) -> ResumeTarget:
     if not _is_finished(active):
         if active.get("missing") and following:
             return ResumeTarget(following["path"], 0.0, "start")
@@ -105,35 +94,25 @@ def calculate_resume_target(active: Episode, following: Episode | None, threshol
         return ResumeTarget(following["path"], resume_position(following, threshold), "next")
     return ResumeTarget(active["path"], 0.0, "restart")
 
-def build_progress_summary(active: Episode, following: Episode | None, target: ResumeTarget,
-                           completed_episode_count: int) -> ProgressSummary:
-    active_progress = active["progress"]
-    assert active_progress is not None
+def build_progress_summary(active: library.Episode, following: library.Episode | None, target: ResumeTarget,
+                           completed_episode_count: int) -> library.ProgressSummary:
+    mark = active["progress"]
+    assert mark is not None
     remaining = 0.0
-    if not active_progress["finished"] and active_progress["duration"] > 0:
-        remaining = max(0.0, active_progress["duration"] - active_progress["position"])
+    if not mark["finished"] and mark["duration"] > 0:
+        remaining = max(0.0, mark["duration"] - mark["position"])
 
-    return {
-        "active_path": active["path"],
-        "active_missing": active.get("missing", False),
-        "active_episode_id": active["id"],
-        "active_label": active["label"],
-        "active_season": active["season"],
-        "position": active_progress["position"],
-        "duration": active_progress["duration"],
-        "percent": active_progress["percent"],
-        "finished": active_progress["finished"],
-        "updated": active_progress["updated"],
-        "next_path": following["path"] if following else None,
-        "next_label": following["label"] if following else None,
-        "resume_path": target.path,
-        "resume_position": target.position,
-        "resume_kind": target.kind,
-        "remaining": remaining,
-        "finished_count": completed_episode_count,
-    }
+    missing = active.get("missing", False)
+    return library.ProgressSummary(active_path=active["path"], active_missing=missing, active_episode_id=active["id"],
+                                   active_label=active["label"], active_season=active["season"],
+                                   position=mark["position"], duration=mark["duration"], percent=mark["percent"],
+                                   finished=mark["finished"], updated=mark["updated"],
+                                   next_path=following["path"] if following else None,
+                                   next_label=following["label"] if following else None, resume_path=target.path,
+                                   resume_position=target.position, resume_kind=target.kind, remaining=remaining,
+                                   finished_count=completed_episode_count)
 
-def summarize_seasons(source: list[Season], with_progress: list[Episode]) -> list[Season]:
+def summarize_seasons(source: list[library.Season], with_progress: list[library.Episode]) -> list[library.Season]:
     seasons = {season["season"]: season.copy() for season in source}
     for episode in with_progress:
         season = seasons[episode["season"]]
@@ -145,8 +124,8 @@ def summarize_seasons(source: list[Season], with_progress: list[Episode]) -> lis
             season["started_count"] += 1
     return [seasons[number] for number in sorted(seasons)]
 
-def apply_progress(raw: ScannedShow, progress: dict[str, PlaybackProgress], threshold: float, spoilers: bool,
-                   watch_counts: dict[str, int]) -> LibraryShow:
+def apply_progress(raw: library.ScannedShow, progress: dict[str, library.PlaybackProgress], threshold: float,
+                   spoilers: bool, watch_counts: dict[str, int]) -> library.LibraryShow:
     episodes = apply_episode_progress(raw, progress, threshold, spoilers, watch_counts)
     with_progress = [episode for episode in episodes if episode.get("progress")]
     playable = [episode for episode in episodes if not episode.get("missing")]
@@ -160,26 +139,15 @@ def apply_progress(raw: ScannedShow, progress: dict[str, PlaybackProgress], thre
         target = calculate_resume_target(active, following, threshold)
         progress_summary = build_progress_summary(active, following, target, completed_episode_count)
     updated = max((mark["updated"] for item in with_progress if (mark := item.get("progress"))), default=0.0)
-    return {
-        "id": raw["id"],
-        "folder": raw["folder"],
-        "added": raw.get("added", 0),
-        "show_dir": raw["show_dir"],
-        "root": raw["root"],
-        "kind": raw["kind"],
-        "missing": raw.get("missing", False),
-        "episode_count": raw["episode_count"],
-        "available_count": len(playable),
-        "can_continue": bool(with_progress and any(not _is_finished(item) for item in playable)),
-        "seasons": seasons,
-        "episodes": episodes,
-        "completed_episode_count": completed_episode_count,
-        "watch_count": min((episode["watch_count"] for episode in episodes), default=0),
-        "started_count": started_count,
-        "progress": progress_summary,
-        "updated": updated,
-        "has_progress": progress_summary is not None,
-    }
+    can_continue = bool(with_progress and any(not _is_finished(item) for item in playable))
+    watches = min((episode["watch_count"] for episode in episodes), default=0)
+    return library.LibraryShow(id=raw["id"], folder=raw["folder"], added=raw.get("added", 0), show_dir=raw["show_dir"],
+                               root=raw["root"], kind=raw["kind"], missing=raw.get("missing", False),
+                               episode_count=raw["episode_count"], available_count=len(playable),
+                               can_continue=can_continue, seasons=seasons, episodes=episodes,
+                               completed_episode_count=completed_episode_count, watch_count=watches,
+                               started_count=started_count, progress=progress_summary, updated=updated,
+                               has_progress=progress_summary is not None)
 
 def _read_json_file(path: str | None, *, previous: Any = None) -> Any:
     if not path:
@@ -194,15 +162,15 @@ def _read_json_file(path: str | None, *, previous: Any = None) -> Any:
         # Keep the last complete snapshot when a write is in progress.
         return previous
 
-def _entry(record: Any) -> ResumeEntry | None:
+def _entry(record: Any) -> library.ResumeEntry | None:
     if not isinstance(record, dict) or not isinstance(record.get("path"), str) or not record["path"]:
         return None
     finished = record.get("finished")
-    return ResumeEntry(path=record["path"], position=parse_float(record.get("position")),
-                       duration=parse_float(record.get("duration")), updated=parse_float(record.get("updated")),
-                       finished=finished if isinstance(finished, bool) else None)
+    return library.ResumeEntry(path=record["path"], position=parse_float(record.get("position")),
+                               duration=parse_float(record.get("duration")), updated=parse_float(record.get("updated")),
+                               finished=finished if isinstance(finished, bool) else None)
 
-def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any] | None = None) -> ResumeFile:
+def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any] | None = None) -> library.ResumeFile:
     """Read watch_progress.json with last_watched.json as a legacy fallback."""
     state_file = settings.get("resume_state_file")
     legacy_file = settings.get("resume_legacy_state_file")
@@ -226,7 +194,7 @@ def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any]
         return data
 
     raw = read(state_file)
-    entries: list[ResumeEntry] = []
+    entries: list[library.ResumeEntry] = []
     if raw is not None:
         records = raw.get("entries")
         for record in records.values() if isinstance(records, dict) else [raw]:
@@ -240,16 +208,12 @@ def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any]
             entries.append(legacy)
             legacy_used = True
 
-    return {
-        "entries": entries,
-        "source": "watch_progress" if raw is not None else ("legacy" if legacy_used else "none"),
-        "legacy_used": legacy_used,
-        "state_file": state_file,
-        "legacy_file": legacy_file,
-    }
+    source = "watch_progress" if raw is not None else ("legacy" if legacy_used else "none")
+    return library.ResumeFile(entries=entries, source=source, legacy_used=legacy_used, state_file=state_file,
+                              legacy_file=legacy_file)
 
-def _resolve_missing_path(path: str, roots: list[str], by_norm: dict[str, IndexedPath],
-                          by_basename: dict[str, list[IndexedPath]]) -> str | None:
+def _resolve_missing_path(path: str, roots: list[str], by_norm: dict[str, library.IndexedPath],
+                          by_basename: dict[str, list[library.IndexedPath]]) -> str | None:
     base = file_basename(path)
     if not base:
         return None
@@ -278,12 +242,12 @@ def _resolve_missing_path(path: str, roots: list[str], by_norm: dict[str, Indexe
         ]
     return matches[0]["path"] if len(matches) == 1 else None
 
-def path_index(raw_shows: list[ScannedShow]) -> PathIndex:
-    by_norm: dict[str, IndexedPath] = {}
-    by_basename: dict[str, list[IndexedPath]] = {}
+def path_index(raw_shows: list[library.ScannedShow]) -> library.PathIndex:
+    by_norm: dict[str, library.IndexedPath] = {}
+    by_basename: dict[str, list[library.IndexedPath]] = {}
     for show in raw_shows:
         for episode in show["episodes"]:
-            item: IndexedPath = {"path": episode["path"], "show_id": show["id"]}
+            item: library.IndexedPath = {"path": episode["path"], "show_id": show["id"]}
             by_norm[normalize_key(episode["path"])] = item
             # Retained cards accept exact progress only, never a relocated file's progress.
             if episode.get("missing") or show.get("missing"):
@@ -291,15 +255,16 @@ def path_index(raw_shows: list[ScannedShow]) -> PathIndex:
                 continue
             by_basename.setdefault(episode["filename"].lower(), []).append(item)
 
-    return PathIndex(by_norm, by_basename)
+    return library.PathIndex(by_norm, by_basename)
 
-def resolve_all_progress(settings: dict[str, Any], raw_shows: list[ScannedShow], roots: list[str], *,
-                         index: PathIndex | None = None, snapshots: dict[str, Any] | None = None,
-                         moved: dict[str, str] | None = None) -> tuple[dict[str, PlaybackProgress], ProgressReport]:
+def resolve_all_progress(
+        settings: dict[str, Any], raw_shows: list[library.ScannedShow], roots: list[str], *,
+        index: library.PathIndex | None = None, snapshots: dict[str, Any] | None = None,
+        moved: dict[str, str] | None = None) -> tuple[dict[str, library.PlaybackProgress], library.ProgressReport]:
     progress = load_progress_entries(settings, snapshots=snapshots)
     threshold = end_threshold(settings)
     by_norm, by_basename = index or path_index(raw_shows)
-    resolved_map: dict[str, PlaybackProgress] = {}
+    resolved_map: dict[str, library.PlaybackProgress] = {}
     unresolved = 0
     for entry in progress["entries"]:
         source_path = entry["path"]
@@ -313,26 +278,18 @@ def resolve_all_progress(settings: dict[str, Any], raw_shows: list[ScannedShow],
             continue
         target = by_norm[target_key]
         position, duration = entry["position"], entry["duration"]
-        item: PlaybackProgress = {
-            "path": target["path"],
-            "original_path": source_path,
-            "position": max(0.0, position),
-            "duration": max(0.0, duration),
-            "updated": float(entry["updated"]),
-            "finished": resume_finished(position, duration, threshold, entry["finished"]),
-            "relocated": key != target_key,
-        }
+        finished = resume_finished(position, duration, threshold, entry["finished"])
+        item = library.PlaybackProgress(path=target["path"], original_path=source_path, position=max(0.0, position),
+                                        duration=max(0.0, duration), updated=float(entry["updated"]), finished=finished,
+                                        relocated=key != target_key)
         existing = resolved_map.get(target_key)
         # Prefer an exact path over a relocated match at the same timestamp.
-        if existing is None or (item["updated"], not item["relocated"]) > (existing["updated"],
-                                                                           not existing["relocated"]):
+        rank = (item["updated"], not item["relocated"])
+        if existing is None or rank > (existing["updated"], not existing["relocated"]):
             resolved_map[target_key] = item
 
-    summary: ProgressReport = {
-        "source": progress["source"],
-        "legacy_used": progress["legacy_used"],
-        "unresolved": unresolved,
-        "state_file": progress["state_file"],
-        "relocated_count": sum(1 for resolved in resolved_map.values() if resolved["relocated"]),
-    }
+    relocated = sum(1 for item in resolved_map.values() if item["relocated"])
+    summary = library.ProgressReport(source=progress["source"], legacy_used=progress["legacy_used"],
+                                     unresolved=unresolved, state_file=progress["state_file"],
+                                     relocated_count=relocated)
     return resolved_map, summary

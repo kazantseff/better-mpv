@@ -7,21 +7,11 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
+import library
 from config import load_settings, parse_float, parse_int
 from i18n import KIND_LABELS, tr
-from library import (
-    CachedShow,
-    CatalogSnapshot,
-    Episode,
-    EpisodeMatch,
-    LibraryShow,
-    PathIndex,
-    PlaybackProgress,
-    ScannedShow,
-    ScanResult,
-)
 from library.progress import _read_json_file, apply_progress, end_threshold, path_index, resolve_all_progress
 from library.progress import load_progress_entries as load_progress_entries
 from library.progress import resume_position as episode_resume_position
@@ -54,6 +44,8 @@ from library.scanner import split_dir as split_dir
 
 if TYPE_CHECKING:
     from history.repository import HistoryRepository
+
+T = TypeVar("T")
 
 def _intro_label(key: str) -> str | None:
     if match := re.match(r"theintrodb:\d+:s(\d+):e(\d+)", key):
@@ -123,31 +115,29 @@ class MediaLibrary:
         self._lock = threading.RLock()
         self._snapshots: dict[str, Any] = {}
         self._catalog_revision = 0
-        self._indexed_shows: list[ScannedShow] | None = None
-        self._catalog: list[ScannedShow] = []
-        self._entries: dict[str, LibraryShow] = {}
-        self._index = PathIndex({}, {})
-        self._per_show: dict[str, CachedShow] = {}
-        self._raw: ScanResult | None = None
+        self._indexed_shows: list[library.ScannedShow] | None = None
+        self._catalog: list[library.ScannedShow] = []
+        self._entries: dict[str, library.LibraryShow] = {}
+        self._index = library.PathIndex({}, {})
+        self._per_show: dict[str, library.CachedShow] = {}
+        self._raw: library.ScanResult | None = None
         self._raw_time = 0.0
-        self._last_built: CatalogSnapshot | None = None
 
     def invalidate(self) -> None:
         with self._lock:
             self._raw = None
             self._raw_time = 0.0
-            self._last_built = None
             self._indexed_shows = None
             self._catalog = []
             self._per_show.clear()
-            self._index = PathIndex({}, {})
+            self._index = library.PathIndex({}, {})
             self._snapshots.clear()
 
     def expire_scan(self):
         with self._lock:
             self._raw_time = 0
 
-    def _raw_scan(self, force: bool = False) -> ScanResult:
+    def _raw_scan(self, force: bool = False) -> library.ScanResult:
         now = time.time()
         with self._lock:
             flags = self.settings.get("features", {})
@@ -172,7 +162,7 @@ class MediaLibrary:
             self._raw_time = time.time()
             return self._raw
 
-    def build(self, force_scan: bool = False) -> CatalogSnapshot:
+    def build(self, force_scan: bool = False) -> library.CatalogSnapshot:
         with self._lock:
             return self._build_snapshot(force_scan)
 
@@ -224,18 +214,25 @@ class MediaLibrary:
         current = {}
         for saved in entries:
             key = saved.id
-            entry = LibraryShow(id=key, kind=saved.kind, folder=saved.title, added=saved.added, updated=0,
-                                fileless=True, tmdb_ref=saved.tmdb_ref, is_watched=saved.is_watched,
-                                watch_count=saved.watch_count, personal_rating=ratings.get(key, 0), seasons=[],
-                                episodes=[], episode_count=0, available_count=0, can_continue=False, has_progress=False,
-                                progress=None)
+            entry = library.LibraryShow(id=key, kind=saved.kind, folder=saved.title, added=saved.added, updated=0,
+                                        fileless=True, tmdb_ref=saved.tmdb_ref, is_watched=saved.is_watched,
+                                        watch_count=saved.watch_count, personal_rating=ratings.get(key, 0), seasons=[],
+                                        episodes=[], episode_count=0, available_count=0, can_continue=False,
+                                        has_progress=False, progress=None)
             previous = self._entries.get(key)
             current[key] = previous if previous == entry else entry
 
         self._entries = current
         return current.values()
 
-    def _build_snapshot(self, force_scan: bool) -> CatalogSnapshot:
+    def _by_show(self, records: dict[str, T]) -> dict[str, dict[str, T]]:
+        groups: dict[str, dict[str, T]] = {}
+        for path, record in records.items():
+            if match := self._index.by_path.get(path):
+                groups.setdefault(match["show_id"], {})[path] = record
+        return groups
+
+    def _build_snapshot(self, force_scan: bool) -> library.CatalogSnapshot:
         # Treat snapshots as read-only. A new scan invalidates
         # references to old episodes and their indexes.
         raw = self._raw_scan(force=force_scan)
@@ -256,18 +253,10 @@ class MediaLibrary:
         if spoilers != getattr(self, "_spoilers", False):
             self._per_show.clear()
         self._spoilers = spoilers
-        groups: dict[str, dict[str, PlaybackProgress]] = {}
-        for path, entry in resolved_map.items():
-            show_id = self._index.by_path[path]["show_id"]
-            groups.setdefault(show_id, {})[path] = entry
+        groups = self._by_show(resolved_map)
         shows = []
         entries, ratings = self.repository.library_extras() if self.repository else ([], {})
-        counts_by_show: dict[str, dict[str, int]] = {}
-        if self.repository:
-            for path, count in self.repository.play_counts().items():
-                episode_match = self._index.by_path.get(path)
-                if episode_match:
-                    counts_by_show.setdefault(episode_match["show_id"], {})[path] = count
+        counts_by_show = self._by_show(self.repository.play_counts()) if self.repository else {}
         matches = self.repository.options.get("matches", {}) if self.repository else {}
         for source in self._catalog:
             key = source["id"]
@@ -283,40 +272,27 @@ class MediaLibrary:
                 show = show.copy()
                 show["personal_rating"] = ratings.get(key, 0)
                 show["tmdb_ref"] = matches.get(key, "")
-            self._per_show[key] = CachedShow(group, threshold, counts, show)
+            self._per_show[key] = library.CachedShow(group, threshold, counts, show)
             shows.append(show)
         shows.extend(self._fileless_entries(entries, ratings))
         shows.sort(
             key=lambda scanned_show: (-scanned_show["updated"], scanned_show["folder"].lower(), scanned_show["id"]))
-        result: CatalogSnapshot = {
-            "shows": shows,
-            "roots": raw["roots"],
-            "episode_count": raw["episode_count"],
-            "show_count": len(shows),
-            "progress": progress_summary,
-            "scanned_at": int(self._raw_time or time.time()),
-            "catalog_revision": self._catalog_revision,
-        }
-        self._last_built = result
-        return result
+        return library.CatalogSnapshot(shows=shows, roots=raw["roots"], episode_count=raw["episode_count"],
+                                       show_count=len(shows), progress=progress_summary, scanned_at=int(self._raw_time
+                                                                                                        or time.time()),
+                                       catalog_revision=self._catalog_revision)
 
-    def continue_items(self, force_scan: bool = False) -> list[LibraryShow]:
+    def continue_items(self, force_scan: bool = False) -> list[library.LibraryShow]:
         built = self.build(force_scan=force_scan)
         return [show for show in built["shows"] if show.get("has_progress") and not show.get("missing")]
 
-    def find_show(self, show_id: str, force_scan: bool = False) -> LibraryShow | None:
-        for show in self.build(force_scan=force_scan)["shows"]:
-            if show["id"] == show_id:
-                return show
-        return None
+    def find_show(self, show_id: str, force_scan: bool = False) -> library.LibraryShow | None:
+        return next((show for show in self.build(force_scan)["shows"] if show["id"] == show_id), None)
 
-    def find_raw_show(self, show_id: str) -> ScannedShow | None:
-        for show in self._raw_scan()["shows"]:
-            if show["id"] == show_id:
-                return show
-        return None
+    def find_raw_show(self, show_id: str) -> library.ScannedShow | None:
+        return next((show for show in self._raw_scan()["shows"] if show["id"] == show_id), None)
 
-    def find_episode_by_path(self, path: str, force_scan: bool = False) -> EpisodeMatch | None:
+    def find_episode_by_path(self, path: str, force_scan: bool = False) -> library.EpisodeMatch | None:
         key = normalize_key(path)
         for show in self.build(force_scan=force_scan)["shows"]:
             if show.get("missing"):
@@ -336,17 +312,17 @@ class MediaLibrary:
     def contains_path(self, path: str) -> bool:
         return self.find_episode_by_path(path) is not None
 
-class PlaybackLink(EpisodeMatch):
-    next: Episode | None
+class PlaybackLink(library.EpisodeMatch):
+    next: library.Episode | None
 
 @dataclass(frozen=True)
 class CatalogIndex:
     revision: int | None = None
-    shows: dict[str, LibraryShow] = field(default_factory=dict)
+    shows: dict[str, library.LibraryShow] = field(default_factory=dict)
     playable: dict[str, PlaybackLink] = field(default_factory=dict)
     retained: dict[str, tuple[str, str]] = field(default_factory=dict)
 
-    def update(self, catalog: CatalogSnapshot) -> "CatalogIndex":
+    def update(self, catalog: library.CatalogSnapshot) -> "CatalogIndex":
         revision = catalog["catalog_revision"]
         shows = catalog["shows"]
         # Fileless entries can survive a scan unchanged. Only patch progress
@@ -355,9 +331,8 @@ class CatalogIndex:
             changed = [show for show in shows if self.shows[show["id"]] is not show]
             if not changed:
                 return self
-            return CatalogIndex(revision, self.shows | {show["id"]: show
-                                                        for show in changed}, self.playable | _playable(changed),
-                                self.retained)
+            updates = {show["id"]: show for show in changed}
+            return CatalogIndex(revision, self.shows | updates, self.playable | _playable(changed), self.retained)
         retained = {
             normalize_key(episode["path"]): (show["id"], episode["label"])
             for show in shows
@@ -365,7 +340,7 @@ class CatalogIndex:
         }
         return CatalogIndex(revision, {show["id"]: show for show in shows}, _playable(shows), retained)
 
-def _playable(shows: list[LibraryShow]) -> dict[str, PlaybackLink]:
+def _playable(shows: list[library.LibraryShow]) -> dict[str, PlaybackLink]:
     index: dict[str, PlaybackLink] = {}
     for show in shows:
         if show.get("missing"):
