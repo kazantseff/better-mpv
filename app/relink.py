@@ -57,21 +57,8 @@ def _move_path(db, old, new):
     db.execute("INSERT OR REPLACE INTO moved_paths VALUES (?,?)", (old, new))
     db.execute("DELETE FROM fingerprints WHERE path=?", (old, ))
 
-def identify(journal, shows):
-    # Keep disk I/O outside the write transaction.
-    with journal.db() as db:
-        saved = {
-            path: (size, stamp, digest, key, kind, folder)
-            for path, size, stamp, digest, key, kind, folder in db.execute("SELECT * FROM fingerprints")
-        }
-        retained = {
-            normalize_key(path): key
-            for key, path in db.execute(
-                "SELECT id,path FROM retained_movies UNION ALL SELECT id,path FROM retained_series")
-        }
-        folders = dict(db.execute("SELECT * FROM original_titles"))
-
-    known = set(retained.values())
+def _match_moves(shows, saved, retained, known):
+    """Match unique files and accept only one-to-one folder moves before writing any changes."""
     live, samples = {}, {}
     sources, targets = defaultdict(list), defaultdict(list)
     for path, (size, _, digest, key, kind, _) in saved.items():
@@ -108,15 +95,35 @@ def identify(journal, shows):
         owners[directory].add(key)
         destinations[key].add(directory)
 
+    assignments = {}
+    for directory, keys in owners.items():
+        if len(keys) == 1:
+            key = next(iter(keys))
+            if len(destinations[key]) == 1:
+                assignments[directory] = key
+    return live, samples, moves, assignments
+
+def identify(journal, shows):
+    # Keep disk I/O outside the write transaction.
+    with journal.db() as db:
+        saved = {
+            path: (size, stamp, digest, key, kind, folder)
+            for path, size, stamp, digest, key, kind, folder in db.execute("SELECT * FROM fingerprints")
+        }
+        retained = {
+            normalize_key(path): key
+            for key, path in db.execute(
+                "SELECT id,path FROM retained_movies UNION ALL SELECT id,path FROM retained_series")
+        }
+        folders = dict(db.execute("SELECT * FROM original_titles"))
+
+    known = set(retained.values())
+    live, samples, moves, assignments = _match_moves(shows, saved, retained, known)
     updates = []
     with journal.db() as db:
         for show in shows:
             directory = normalize_key(show["show_dir"])
-            key = retained.get(directory)
-            if not key and len(owners[directory]) == 1:
-                candidate = next(iter(owners[directory]))
-                if len(destinations[candidate]) == 1:
-                    key = candidate
+            key = retained.get(directory) or assignments.get(directory)
             if not key:
                 key = show["id"] if show["id"] not in known else uuid.uuid4().hex
             show["id"] = key
