@@ -156,6 +156,24 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["recent"][0]["watched"], 1)
         self.assertEqual(len(result["recent"]), 1)
 
+    def test_pick_genres_are_bounded_and_tmdb_names_take_precedence(self):
+        item = dict(kind="anime", title="Tide", year=2015, format="tv", synopsis="short", why="match",
+                    genres=["Mystery", "mystery", "  ", 17, "A" * 60, "Drama", "Action", "Extra"])
+        card = parse_cards(json.dumps([item]))[0]
+        self.assertEqual(card["genres"], ["Mystery", "Drama", "Action"])
+        provider = Mock(settings={"features": {"online": True}}, locale="ru-RU")
+        provider._token.return_value = "test"
+        provider._fetch_details.return_value = dict(genres=[dict(name="Драма"), dict(name="Мультфильм")])
+        hit = dict(name="Tide", first_air_date="2015-03-04", poster_path="/x.jpg", id=11)
+        with patch("recommendations.http_json", return_value={"results": [hit]}):
+            enrich(card, provider)
+        provider._fetch_details.assert_called_once_with(11, "test", "tv")
+        self.assertEqual(card["genres"], ["Драма", "Мультфильм"])
+        self.assertEqual(card["genreLocale"], "ru-RU")
+        self.assertTrue(card["poster"].endswith("/x.jpg"))
+        for bad in (None, {}, "Mystery"):
+            self.assertEqual(parse_cards(json.dumps([dict(item, genres=bad)]))[0]["genres"], [])
+
     def test_international_pick_retries_original_title_and_checks_release(self):
         item = dict(kind="movie", title="Coast", original_title="Побережье", year=2015,
                     format="movie", synopsis="short", why="match")

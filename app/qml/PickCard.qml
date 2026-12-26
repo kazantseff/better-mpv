@@ -109,9 +109,11 @@ Rectangle {
             }
         }
         Copy {
-            text: (card.modelData.kind === 'movie' ? T.t('Фильм') :
-                   card.modelData.kind === 'anime' ? T.t('Аниме') : T.t('Сериал')) +
-                  (card.modelData.year ? '  ·  ' + card.modelData.year : '') + '     ' + card.pick.rating
+            objectName: 'pick-info-' + card.index
+            readonly property string kind: card.pick.kind === 'movie' ? T.t('Фильм') :
+                                           card.pick.kind === 'anime' ? T.t('Аниме') : T.t('Сериал')
+            text: [kind, card.pick.year, (card.pick.genres || []).join(', '), card.pick.rating]
+                  .filter(value => !!value).join('  ·  ')
             font.weight: Font.Bold
         }
         Copy { visible: !!text; text: card.modelData.synopsis; color: T.ink2 }

@@ -261,6 +261,7 @@ class WindowTests(unittest.TestCase):
             image = QImage(112, 168, QImage.Format_RGB32)
             image.fill(0xff126e80)
             return image.save(str(destination))
+        app.tmdb._fetch_details = lambda *args: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
         with patch("recommendations.http_json", return_value={"results": [hit]}), \
                 patch("tmdb._download_file", side_effect=download) as fetch:
             app.navigate("backlog")
@@ -270,6 +271,7 @@ class WindowTests(unittest.TestCase):
             fetch.assert_called_once()
             self.assertEqual(fetch.call_args.args[0], IMAGE_BASE + "/w342/art.jpg")
             self.assertEqual(api.backlog[0]["why"], "Original reason")
+            self.assertIn("Драма, Детектив", self.find("objectName", "pick-info-0").property("text"))
             self.assertFalse(app.tmdb.pick_poster("file:///ignored", "", app.tmdb.cache_epoch, True))
             app.tmdb.allow_downloads(False)
             self.assertEqual(app.tmdb.pick_poster(IMAGE_BASE + "/w342/art.jpg", "", app.tmdb.cache_epoch, False),
@@ -400,7 +402,7 @@ class WindowTests(unittest.TestCase):
                 raise ValueError("Incorrect model")
             requests.append(json.loads(payload["input"][0]["content"]))
             return json.dumps([dict(title=title + str(i), year=2000, kind="series", format="tv",
-                                    synopsis="Сюжет", why="Причина") for i in range(5)])
+                                    genres=["Драма", "Фантастика"], synopsis="Сюжет", why="Причина") for i in range(5)])
 
         api.plan.run = fake
         self.click(self.find("objectName", "recommendations-open"))
@@ -433,6 +435,8 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(70)  # Let the asynchronous results delegate complete its first layout.
         self.click(self.find("objectName", "save-pick-0"))
         self.assertEqual(api.backlog[0]["title"], title + "0")
+        self.assertIn("Драма, Фантастика", self.find("objectName", "pick-info-0").property("text"))
+        self.assertEqual(api.backlog[0]["genres"], ["Драма", "Фантастика"])
         self.click(self.find("objectName", "entry-pick-0"))
         self.assertEqual(self.find("objectName", "entry-title").property("text"), title + "0")
         self.click(self.find("objectName", "entry-watched"))
