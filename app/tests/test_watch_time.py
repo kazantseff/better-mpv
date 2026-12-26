@@ -226,6 +226,21 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(app.recommendations.state["titleNotes"][key], "Cinematography")
         self.assertEqual(app.recommendations.libraryReasons[key], "Character growth")
 
+    def test_final_event_while_episode_is_missing(self):
+        path = Path(self.paths[0])
+        hidden = path.with_suffix(".offline")
+        path.rename(hidden)
+        self.app._reload_library(True)
+        self.assertNotIn(normalize_key(path), self.app._episode_index)
+        now = time.time()
+        day = date.today().isoformat()
+        self.append_ledger([self.event("late", str(path), {day: 75}, started=now-75, at=now, finished=True)])
+        self.assertTrue(self.ingest())
+        hidden.rename(path)
+        self.app._reload_library(True)
+        self.assertEqual(self.session_seconds(), {day: 75})
+        self.assertEqual(self.app.journal.play_counts()[normalize_key(path)], 1)
+
     def test_partial_lines_replay_and_truncation_are_idempotent(self):
         today = date.today().isoformat()
         base = time.time() - 500

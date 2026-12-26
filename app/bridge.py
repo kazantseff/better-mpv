@@ -197,6 +197,7 @@ class ControlBridge(PersonalBridge):
         self._library_rows = _LibraryRows(self)
         self._selected_view: dict[str, Any] = {}
         self._counts: dict[str, Any] = {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0, "missing": {}}
+        self._retained_episodes: dict[str, tuple[str, str]] = {}
         self._episode_index: dict[str, dict[str, Any]] = {}
         self._player_raw: dict[str, Any] = default_state()
         self._player_view: dict[str, Any] = vm.build_player_view(self._player_raw, {}, self.tmdb)
@@ -750,6 +751,12 @@ class ControlBridge(PersonalBridge):
         return by_id, index
 
     def _set_episode_index(self, by_id: dict[str, Any], index: dict[str, Any]) -> None:
+        if self._index_revision != self._library_snapshot:
+            self._retained_episodes = {
+                normalize_key(episode["path"]): (show["id"], episode["label"])
+                for show in by_id.values() for episode in show["episodes"]
+                if episode.get("missing")
+            }
         self._index_revision = self._library_snapshot
         self._built_by_id = by_id
         self._episode_index = index

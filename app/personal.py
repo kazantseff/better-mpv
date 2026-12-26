@@ -158,13 +158,16 @@ class PersonalBridge(QObject):
 
     def _resolve_watch_time(self, key, event):
         hit = self._episode_index.get(key)
-        if not hit:
+        if hit:
+            show_id, label = hit["show"]["id"], hit["episode"]["label"]
+        elif key in self._retained_episodes:
+            show_id, label = self._retained_episodes[key]
+        else:
             return None
-        show_id = hit["show"]["id"]
         return {
             "series": show_id,
             "title": self._by_id.get(show_id, {}).get("displayTitle", ""),
-            "label": hit["episode"]["label"],
+            "label": label,
         }
 
     def _ingest_watch_time(self):
