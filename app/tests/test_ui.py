@@ -1612,6 +1612,7 @@ class WindowTests(unittest.TestCase):
                                                        16, "2035-01-03"))
         self.assertNotIn("Секрет", app.history["rows"][0]["label"])
         self.assertFalse(app.selectedEpisode(0, 0)["filename"])
+        self.assertTrue(all(ep["concealed"] for ep in app.playbackEpisodes()))
         self.window.resize(1400, 900)
         QTest.qWait(100)
         self.click(self.find("objectName", "reveal-episode"))
@@ -1663,6 +1664,21 @@ class WindowTests(unittest.TestCase):
         field.setProperty("text", "1,325")
         self.click(self.find("objectName", "apply-speed"))
         self.assertEqual(self.commands[-1], ("speed", {"value": 1.325}))
+        self.click(self.find("objectName", "video-fullscreen"))
+        self.click(self.find("objectName", "quick-episodes"))
+        played = []
+        self.app._start_play = lambda *args: played.append(args)
+        self.click(self.find("objectName", "quick-episode-1"))
+        self.assertEqual(played[0][0], self.second)
+        self.assertTrue(self.window.property("cinema"))
+        # During loadfile, mpv can temporarily report idle before the next snapshot.
+        self.app._player_busy = True
+        self.app._emit_busy()
+        self.raw.update(idle=True)
+        self.app._sync_player()
+        self.raw.update(idle=False, path=self.second)
+        self.app._on_play_finished(True, "")
+        self.assertTrue(self.window.property("cinema"))
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True

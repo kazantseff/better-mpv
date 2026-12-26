@@ -76,6 +76,7 @@ ENGLISH = {
     "Серия скрыта": "Episode hidden",
     "Показать до перезапуска": "Reveal until restart",
     "Скрыть спойлеры": "Hide spoilers",
+    "Выбрать серию": "Choose episode",
     "Скорость воспроизведения": "Playback speed",
     "Введите скорость от 0,5 до 3": "Enter a speed from 0.5 to 3",
     "Картинка в картинке": "Picture in picture",

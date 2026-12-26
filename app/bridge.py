@@ -432,6 +432,13 @@ class ControlBridge(PersonalBridge):
         self.selectedShowChanged.emit()
         self._refresh_player_view()
 
+    @Slot(result="QVariantList")
+    def playbackEpisodes(self):
+        current = self._player_view.get("current") or {}
+        show = self._by_id.get(current.get("showId"), {})
+        return [self._episode_display(ep) for season in show.get("seasons", [])
+                for ep in season["episodes"]]
+
     def _player_snapshot(self):
         view = vm.build_player_view(self._player_raw, self._episode_index, self.tmdb)
         cur = view.get("current")
@@ -1971,8 +1978,9 @@ class ControlBridge(PersonalBridge):
     def _on_play_finished(self, ok: bool, message: str) -> None:
         self._player_busy = False
         self._player_busy_text = ""
-        self._emit_busy()
+        # Publish the loaded file before the UI decides whether to leave fullscreen.
         self._sync_player()
+        self._emit_busy()
         self._sync_media_title(force=True)
         if not ok:
             self.toast.emit(message or tr("Не удалось открыть видео"), "error")

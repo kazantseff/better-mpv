@@ -179,6 +179,13 @@ RowLayout {
         Layout.rightMargin: 6
         text: volumeSlider.pressed ? Math.round(volumeSlider.value) + '%' : (bar.panel.volumeText || '0%')
     }
+    TransportButton {
+        objectName: 'quick-episodes'
+        visible: !bar.mini && !!bar.current?.showId && bar.current.kind !== 'movie'
+        glyph: 'format_list_numbered'
+        hint: T.t('Выбрать серию')
+        onClicked: bar.host.tool = 'episodes'
+    }
     UiButton {
         objectName: 'video-speed'
         visible: !bar.mini
