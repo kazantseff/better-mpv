@@ -1,8 +1,10 @@
 """Local viewing sessions and library preferences, separate from mpv's files."""
-from i18n import ENGLISH, tr
+from history.dates import parse_day
+from history.statistics import SessionReports
+from i18n import tr
 from collections import Counter
 from contextlib import closing, contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -17,24 +19,6 @@ from library.progress import completed_watch, end_threshold
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
 
 
-def elapsed(seconds):
-    hours, minutes = divmod(int(seconds) // 60, 60)
-    if hours:
-        return tr('{} ч {:02} мин').format(hours, minutes)
-    return tr('{} мин').format(minutes) if minutes else tr('{} с').format(int(seconds))
-
-
-def _history_duration(seconds):
-    # Keep short plays visible even when the daily total exceeds a minute.
-    whole = int(seconds)
-    if whole < 1:
-        return tr("меньше секунды")
-    rest = whole % 60
-    if whole < 60 or not rest:
-        return elapsed(whole)
-    return f"{elapsed(whole)} {elapsed(rest)}"
-
-
 def _finite(value, default=0.0):
     try:
         if value is None or isinstance(value, bool):
@@ -43,15 +27,6 @@ def _finite(value, default=0.0):
     except (TypeError, ValueError, OverflowError):
         return default
     return number if number == number and abs(number) != float("inf") else default
-
-
-def _parse_day(value):
-    if not isinstance(value, str) or len(value) != 10:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None
 
 
 def _epoch(value, default):
@@ -132,6 +107,12 @@ class Journal:
                 CREATE TABLE IF NOT EXISTS ledger_state (path TEXT PRIMARY KEY, offset INTEGER,
                     size INTEGER, mtime REAL, ino INTEGER, tail BLOB);
             """)
+            db.execute("CREATE TABLE IF NOT EXISTS session_revision (id INTEGER PRIMARY KEY, revision INTEGER)")
+            db.execute("INSERT OR IGNORE INTO session_revision VALUES(1,0)")
+            for operation in ("INSERT", "UPDATE", "DELETE"):
+                db.execute(f"""CREATE TRIGGER IF NOT EXISTS sessions_after_{operation}
+                               AFTER {operation} ON sessions BEGIN
+                               UPDATE session_revision SET revision=revision+1 WHERE id=1; END""")
             if "tmdb_ref" not in {row[1] for row in db.execute("PRAGMA table_info(library_entries)")}:
                 db.execute("ALTER TABLE library_entries ADD COLUMN tmdb_ref TEXT NOT NULL DEFAULT ''")
             columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
@@ -151,6 +132,7 @@ class Journal:
             if "tail" not in ledger_columns:
                 db.execute("ALTER TABLE ledger_state ADD COLUMN tail BLOB")
             self.options = {k: json.loads(v) for k, v in db.execute("SELECT * FROM options")}
+        self.reports = SessionReports(self.db)
         self.moved_paths = {}
         self.original_titles = {}
         self.current = None
@@ -533,7 +515,7 @@ class Journal:
                 continue
             clean_days = {}
             for day_text, value in list(days.items())[:32]:
-                if _parse_day(day_text) is None:
+                if parse_day(day_text) is None:
                     continue
                 seconds = _finite(value)
                 if seconds <= 0:
@@ -623,7 +605,7 @@ class Journal:
     def remove_history(self, key, series, all_days):
         """Delete a displayed file/day or the recorded title, including off-screen days."""
         day, _, path = key.partition("|")
-        if not path or not _parse_day(day):
+        if not path or not parse_day(day):
             return False
         with self.db() as db:
             db.create_function("file_key", 1, normalize_key)
@@ -648,144 +630,14 @@ class Journal:
             self.current = self.last = None
         return True
 
-    def history(self, views, limit, episode_display=None):
-        """One card per file and recorded local day, newest activity first."""
-        views = views or {}
-        library = {}
-        for view in views.values():
-            for season in view.get("seasons") or []:
-                for ep in season.get("episodes") or []:
-                    library[normalize_key(ep.get("path"))] = (view, ep)
-
-        groups = {}
-        more = False
-        with self.db() as db:
-            # Limit cards, not sessions. Finish reading the last visible day
-            # even if another file was opened between two plays of this one.
-            sessions = db.execute("""
-                SELECT day, path, series, title, label, started, seconds, finished
-                FROM sessions ORDER BY day DESC, started DESC, id DESC
-            """)
-            last_day = None
-            for day, path, series, title, label, started, seconds, finished in sessions:
-                if len(groups) >= limit and day != last_day:
-                    more = True
-                    break
-                file_key = normalize_key(path)
-                key = (day, file_key)
-                if key not in groups:
-                    if len(groups) >= limit:
-                        more = True
-                        continue
-                    last_day = day
-                    view, ep = library.get(file_key, (views.get(series, {}), {}))
-                    # Old sessions store the localized movie label at playback time.
-                    movie = view.get("kind") == "movie" or label in ("Фильм", ENGLISH["Фильм"])
-                    if movie:
-                        label = tr("Фильм")
-                    else:
-                        label = ep.get("label") or label or ""
-                    if ep and episode_display and view.get("kind") != "movie":
-                        ep = episode_display(ep)
-                    episode_title = str(ep.get("episodeTitle") or "").strip()
-                    if episode_title and episode_title != label:
-                        label = f"{label} · {episode_title}" if label else episode_title
-                    groups[key] = dict(
-                        key=f"{day}|{file_key}", series=view.get("id", series),
-                        historySeries=series or "", movie=movie,
-                        title=view.get("displayTitle") or title, label=label,
-                        day=(_parse_day(day) or datetime.fromtimestamp(started).date()).strftime("%d.%m.%Y"),
-                        poster=view.get("posterUrl", ""), available=bool(view),
-                        seconds=0., finished=False, sessions=[],
-                    )
-                group = groups[key]
-                group["seconds"] += seconds
-                group["finished"] |= bool(finished)
-                group["sessions"].append(dict(
-                    clock=datetime.fromtimestamp(started).strftime("%H:%M:%S"),
-                    duration=_history_duration(seconds), finished=bool(finished),
-                ))
-
-        for group in groups.values():
-            group["sessions"].reverse()
-            group["clock"] = group["sessions"][0]["clock"][:5]
-            group["duration"] = _history_duration(group.pop("seconds"))
-        return dict(rows=list(groups.values()), more=more)
+    def history(self, views, limit, episode_display=None, revision=None):
+        return self.reports.history(views, limit, episode_display, revision)
 
     def recorded_years(self):
-        with self.db() as db:
-            return [int(year) for year, in db.execute("""
-                SELECT DISTINCT substr(day,1,4) FROM sessions
-                WHERE seconds > 0 AND day GLOB '[0-9][0-9][0-9][0-9]-??-??' ORDER BY 1 DESC
-            """)]
+        return self.reports.recorded_years()
 
     def annual_report(self, views, year):
-        days, titles, months, genres = Counter(), Counter(), Counter(), Counter()
-        names, finished = {}, set()
-        with self.db() as db:
-            rows = db.execute("""
-                SELECT day,series,title,path,seconds,finished FROM sessions
-                WHERE day >= ? AND day < ? AND seconds > 0 ORDER BY day,started,id
-            """, (f"{year:04}-01-01", f"{year:04}-13-01"))
-            for day, key, title, path, seconds, done in rows:
-                date_seen = _parse_day(day)
-                if not date_seen:
-                    continue
-                view = views.get(key, {})
-                key = key or title or path
-                names[key] = view.get("displayTitle") or title or tr("Без названия")
-                titles[key] += seconds
-                days[date_seen] += seconds
-                months[date_seen.month] += seconds
-                for genre in set(view.get("genres", [])):
-                    genres[genre] += seconds
-                if done and path:
-                    finished.add(normalize_key(path))
-        if not days:
-            return {}
-        streak = longest = 0
-        previous = None
-        for day in days:
-            streak = streak + 1 if previous and (day - previous).days == 1 else 1
-            longest = max(streak, longest)
-            previous = day
-        peak, duration = days.most_common(1)[0]
-        best, maximum = months.most_common(1)[0]
-        top = [dict(key=key, title=names[key], duration=elapsed(value),
-                    poster=views.get(key, {}).get("posterUrl", ""), available=key in views)
-               for key, value in titles.most_common(5)]
-        return dict(total=elapsed(sum(days.values())), days=len(days), streak=longest,
-                    completed=len(finished), count=len(titles), top=top,
-                    peak=peak.strftime("%d.%m.%Y"), peakTime=elapsed(duration),
-                    bestMonth=best, bestTime=elapsed(maximum),
-                    genres=[name for name, _ in sorted(genres.items(), key=lambda p: (-p[1], p[0]))[:3]],
-                    months=[dict(time=elapsed(months[i]), fraction=months[i] / maximum)
-                            for i in range(1, 13)])
+        return self.reports.annual_report(views, year)
 
     def stats(self, views, today=None):
-        today = today or date.today()
-        days, titles = Counter(), Counter()
-        names = {}
-        completed = set()
-        with self.db() as db:
-            for day, series, title, path, seconds, done in db.execute(
-                    "SELECT day,series,title,path,seconds,finished FROM sessions"):
-                days[day] += seconds
-                titles[series] += seconds
-                names[series] = views.get(series, {}).get("displayTitle", title)
-                if done:
-                    completed.add(path)
-        start = today - timedelta(days=7 * 25 + today.weekday())
-        calendar = []
-        for i in range(26 * 7):
-            d = start + timedelta(days=i)
-            seconds = days[d.isoformat()]
-            calendar.append(dict(future=d > today, today=d == today, label=d.strftime("%d.%m.%Y"),
-                                 time=elapsed(seconds), level=min(1., (seconds / 7200) ** .5), hour=seconds >= 3600))
-        top = [dict(title=names[k], duration=elapsed(v), fraction=v / max(titles.values()))
-               for k, v in titles.most_common(5)]
-        month = today.strftime("%Y-%m")
-        return dict(total=elapsed(sum(days.values())), days=len(days), completed=len(completed),
-                    year=elapsed(sum(v for k, v in days.items() if k.startswith(str(today.year)))),
-                    month=elapsed(sum(v for k, v in days.items() if k.startswith(month))),
-                    calendar=calendar, top=top, start=start.strftime("%d.%m"), end=today.strftime("%d.%m"))
+        return self.reports.stats(views, today)

@@ -62,6 +62,36 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(report["top"][1]["title"], "Archive")
         self.assertFalse(report["top"][1]["available"])
 
+    def test_statistics_cache_tracks_session_changes_only(self):
+        journal = self.app.journal
+        reports = journal.reports
+        self.assertEqual(self.app.statistics["days"], 0)
+        totals = reports._cache["totals"]
+        journal.save("example", True)
+        self.assertEqual(self.app.statistics["days"], 0)
+        self.assertIs(reports._cache["totals"], totals)
+        with journal.db() as db:
+            db.execute("INSERT INTO sessions(day,series,title,seconds) VALUES('2024-01-10','k','A',12)")
+        self.assertEqual(self.app.statistics["days"], 1)
+        with journal.db() as db:
+            db.execute("UPDATE sessions SET seconds=22")
+        self.assertIn("22", self.app.statistics["total"])
+        with journal.db() as db:
+            db.execute("DELETE FROM sessions")
+        self.assertEqual(self.app.statistics["days"], 0)
+
+    def test_history_reuses_coordinates_across_progress_updates(self):
+        app = self.app
+        app.history
+        locations = app.journal.reports._locations
+        self.assertIn(normalize_key(self.paths[0]), locations)
+        app._reload_library()
+        app.history
+        self.assertIs(app.journal.reports._locations, locations)
+        app._reload_library(True)
+        app.history
+        self.assertIsNot(app.journal.reports._locations, locations)
+
     def test_existing_fileless_entries_upgrade_in_place(self):
         import sqlite3
         from contextlib import closing

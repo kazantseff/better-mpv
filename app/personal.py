@@ -385,7 +385,7 @@ class PersonalBridge(QObject):
 
     @Property("QVariantMap", notify=activityChanged)
     def history(self):
-        return self.journal.history(self._by_id, self._history_limit, self._episode_display)
+        return self.journal.history(self._by_id, self._history_limit, self._episode_display, self._storage_snapshot)
 
     @Slot()
     def moreHistory(self):
