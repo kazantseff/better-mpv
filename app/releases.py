@@ -1,9 +1,10 @@
 """Local opt-in release calendar. Cache dates by TMDB identity, never by display title."""
-from datetime import date
+
 import threading
 import time
+from datetime import date
 
-from PySide6.QtCore import QObject, Property, Signal, Slot
+from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from i18n import tr
 from tmdb import ProviderError
@@ -48,15 +49,27 @@ class ReleaseCalendar(QObject):
             elif series == "0":
                 note = tr("Проверьте совпадение в TMDB")
             elif series in self._failures:
-                note = tr("Для календаря нужен токен TMDB.") if self._failures[series] == "no_token" else tr("TMDB недоступен")
+                note = (
+                    tr("Для календаря нужен токен TMDB.")
+                    if self._failures[series] == "no_token"
+                    else tr("TMDB недоступен")
+                )
             elif not items and self._busy:
                 note = tr("Обновление…")
             else:
                 note = "" if items else tr("Дата пока неизвестна")
             items.sort(key=lambda ep: ep["day"])
             first = items[0] if items else dict(day="", label="")
-            result.append(dict(key=key, title=view["displayTitle"], poster=view["posterUrl"],
-                               note=note, episodes=items, **first))
+            result.append(
+                dict(
+                    key=key,
+                    title=view["displayTitle"],
+                    poster=view["posterUrl"],
+                    note=note,
+                    episodes=items,
+                    **first,
+                )
+            )
         return sorted(result, key=lambda row: (row["day"] or "z", row["title"]))
 
     def _update(self):
@@ -70,8 +83,12 @@ class ReleaseCalendar(QObject):
             return
         cache = self.app.journal.options.get("air_dates", {})
         ids = {series for _, series in self._shows() if series != "0"}
-        due = [s for s in ids if force or (s not in self._failures and
-               time.time() - cache.get(s, {}).get("updated", 0) > 6 * 3600)]
+        due = [
+            s
+            for s in ids
+            if force
+            or (s not in self._failures and time.time() - cache.get(s, {}).get("updated", 0) > 6 * 3600)
+        ]
         if due:
             self._busy = True
             self.changed.emit()

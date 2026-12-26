@@ -62,7 +62,7 @@ class SessionReports:
         """One card per file and day. Reuse coordinates but always read current labels."""
         views = views or {}
         locations = self._episode_locations(views, revision)
-        groups = {}
+        groups: dict[tuple[str, str], dict] = {}
         more = False
         with self.db() as db:
             # Limit cards, not sessions. Finish reading the last visible day
@@ -109,9 +109,7 @@ class SessionReports:
                         movie=movie,
                         title=view.get("displayTitle") or title,
                         label=label,
-                        day=(
-                            parse_day(day) or datetime.fromtimestamp(started).date()
-                        ).strftime("%d.%m.%Y"),
+                        day=(parse_day(day) or datetime.fromtimestamp(started).date()).strftime("%d.%m.%Y"),
                         poster=view.get("posterUrl", ""),
                         available=bool(view),
                         seconds=0.0,
@@ -150,7 +148,10 @@ class SessionReports:
         )
 
     def annual_report(self, views, year):
-        days, titles, months, genres = Counter(), Counter(), Counter(), Counter()
+        days: Counter[date] = Counter()
+        titles: Counter[str] = Counter()
+        months: Counter[int] = Counter()
+        genres: Counter[str] = Counter()
         names, finished = {}, set()
         rows = self._query(
             ("annual", year),
@@ -208,24 +209,14 @@ class SessionReports:
             peakTime=elapsed(duration),
             bestMonth=best,
             bestTime=elapsed(maximum),
-            genres=[
-                name
-                for name, _ in sorted(genres.items(), key=lambda p: (-p[1], p[0]))[:3]
-            ],
-            months=[
-                dict(time=elapsed(months[i]), fraction=months[i] / maximum)
-                for i in range(1, 13)
-            ],
+            genres=[name for name, _ in sorted(genres.items(), key=lambda p: (-p[1], p[0]))[:3]],
+            months=[dict(time=elapsed(months[i]), fraction=months[i] / maximum) for i in range(1, 13)],
         )
 
     @staticmethod
     def _totals(db):
         days = Counter(
-            dict(
-                db.execute(
-                    "SELECT day,SUM(seconds) FROM sessions WHERE day IS NOT NULL GROUP BY day"
-                )
-            )
+            dict(db.execute("SELECT day,SUM(seconds) FROM sessions WHERE day IS NOT NULL GROUP BY day"))
         )
         top = db.execute("""
             WITH leaders AS (
@@ -236,9 +227,7 @@ class SessionReports:
             SELECT series, title, duration FROM leaders JOIN sessions ON sessions.id=leaders.latest
             ORDER BY duration DESC, first_seen
         """).fetchall()
-        (completed,) = db.execute(
-            "SELECT count(DISTINCT path) FROM sessions WHERE finished=1"
-        ).fetchone()
+        (completed,) = db.execute("SELECT count(DISTINCT path) FROM sessions WHERE finished=1").fetchone()
         return days, top, completed
 
     def stats(self, views, today=None):
@@ -272,9 +261,7 @@ class SessionReports:
             total=elapsed(sum(days.values())),
             days=len(days),
             completed=completed,
-            year=elapsed(
-                sum(v for k, v in days.items() if k.startswith(str(today.year)))
-            ),
+            year=elapsed(sum(v for k, v in days.items() if k.startswith(str(today.year)))),
             month=elapsed(sum(v for k, v in days.items() if k.startswith(month))),
             calendar=calendar,
             top=top,

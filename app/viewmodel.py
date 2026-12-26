@@ -191,7 +191,6 @@ def build_status_view(
     enabled = str(intro_cfg.get("enabled") or "yes").strip().lower() in ("yes", "true", "1", "on")
 
     providers, checks_text = build_providers(checks)
-    provider_map = {p["key"]: p for p in providers}
 
     running = bool(player_state.get("running"))
     idle = bool(player_state.get("idle"))
@@ -282,13 +281,13 @@ def storage_report(shows, views):
     """Logical video bytes, excluding duplicate paths and non-media cache files."""
     groups = {"movie": tr("Фильмы"), "series": tr("Сериалы"), "anime": tr("Аниме")}
     totals = dict.fromkeys(groups, 0)
-    quality = {}
+    quality: dict[str, int] = {}
     seen, rows = set(), []
     unavailable = 0
     for key, show in shows.items():
         if show.get("missing") or show.get("fileless"):
             continue
-        by_season = {}
+        by_season: dict[int, int] = {}
         size = count = 0
         for ep in show["episodes"]:
             if ep.get("missing"):

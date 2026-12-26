@@ -25,7 +25,7 @@ def viewing(journal, views):
             FROM ranked GROUP BY series, CASE WHEN coalesce(series, '') = '' THEN path END
             ORDER BY MAX(started) DESC LIMIT 100
         """).fetchall()
-    rows = {}
+    rows: dict[str | tuple[str, int], dict] = {}
     for key, title, seconds, finished in recent:
         view = views.get(key, {})
         name = view.get("displayTitle") or title
@@ -35,7 +35,7 @@ def viewing(journal, views):
             key or ("outside", len(rows)),
             dict(title=name[:140], minutes=round((seconds or 0) / 60), finished_at_least_one=bool(finished)),
         )
-    genres = Counter()
+    genres: Counter[str] = Counter()
     for view in sorted(views.values(), key=lambda v: v["updated"], reverse=True):
         name = view["displayTitle"]
         if not _shareable_title(name):

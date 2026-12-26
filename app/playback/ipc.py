@@ -7,7 +7,8 @@ import json
 import os
 import threading
 import time
-from typing import Any
+from io import FileIO
+from typing import Any, TypedDict
 
 from i18n import tr
 
@@ -48,17 +49,22 @@ class PipeBusyError(IpcError):
     """The named pipe exists but all instances are busy."""
 
 
+class PendingRequest(TypedDict):
+    event: threading.Event
+    response: dict[str, Any] | None
+
+
 class MpvIpc:
     """Asynchronous mpv JSON IPC client."""
 
     def __init__(self, pipe_path: str, name: str = "mpv"):
         self.pipe_path = pipe_path
         self.name = name
-        self._file = None
+        self._file: FileIO | None = None
         self._reader: threading.Thread | None = None
         self._write_lock = threading.Lock()
         self._pending_lock = threading.Lock()
-        self._pending: dict[int, dict[str, Any]] = {}
+        self._pending: dict[int, PendingRequest] = {}
         self._counter = 0
         self._wake_reader = threading.Event()
         self.closed = threading.Event()
@@ -135,6 +141,9 @@ class MpvIpc:
     def _read_loop_windows(self) -> None:
         buffer = b""
         try:
+            if self._file is None:
+                self._mark_closed()
+                return
             fd = self._file.fileno()
             handle = msvcrt.get_osfhandle(fd)
         except (OSError, ValueError, AttributeError):
@@ -184,7 +193,9 @@ class MpvIpc:
                 raise IpcError(tr("Канал mpv закрыт"))
             first = self._counter + 1
             self._counter += len(commands)
-            slots = {first + i: {"event": threading.Event(), "response": None} for i in range(len(commands))}
+            slots: dict[int, PendingRequest] = {
+                first + i: {"event": threading.Event(), "response": None} for i in range(len(commands))
+            }
             self._pending.update(slots)
         try:
             payload = b"".join(

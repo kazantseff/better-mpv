@@ -139,14 +139,14 @@ class HistoryRepository:
             _, stamp = absent.pop(normalize_key(path), (path, 0))
             paths[path] = ep.get("added", stamp)
         paths.update(absent.values())
-        row += (show["kind"], json.dumps(paths))
-        if row != prior:
-            db.execute("INSERT OR REPLACE INTO retained_series VALUES (?,?,?,?,?,?)", row)
+        series_row = (*row, show["kind"], json.dumps(paths))
+        if series_row != prior:
+            db.execute("INSERT OR REPLACE INTO retained_series VALUES (?,?,?,?,?,?)", series_row)
         return dict(absent.values())
 
     def sync_titles(self, shows):
         """Remember files on disk and return missing movies and episodes."""
-        missing = []
+        missing: list[tuple[str, str, str, float, str, dict[str, float] | None]] = []
         with self.db() as db:
             movies = {row[0]: row for row in db.execute("SELECT * FROM retained_movies")}
             series = {row[0]: row for row in db.execute("SELECT * FROM retained_series")}
@@ -164,8 +164,11 @@ class HistoryRepository:
                             absent,
                         )
                     )
-        missing.extend((*row, "movie", None) for row in movies.values())
-        missing.extend((*row[:5], json.loads(row[5])) for row in series.values())
+        missing.extend((key, path, root, added, "movie", None) for key, path, root, added in movies.values())
+        missing.extend(
+            (key, path, root, added, kind, json.loads(data))
+            for key, path, root, added, kind, data in series.values()
+        )
         return missing
 
     def retain_title(self, show):
@@ -247,7 +250,7 @@ class HistoryRepository:
     def play_counts(self):
         # A playback spanning midnight has a row per day, with the same ID before "|".
         # Older directly sampled sessions have only their integer row ID.
-        counts = Counter()
+        counts: Counter[str] = Counter()
         with self.db() as db:
             for path, count in db.execute("""
                 SELECT path, COUNT(DISTINCT coalesce(playback_id, id))
@@ -328,7 +331,7 @@ class HistoryRepository:
             for show in shows:
                 if "added" in show:
                     continue
-                latest = 0
+                latest = 0.0
                 for item in show["episodes"]:
                     key = normalize_key(item["path"])
                     stamp = known.get(key)

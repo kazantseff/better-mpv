@@ -8,6 +8,7 @@ from typing import Any
 
 from config import parse_float
 
+from .models import ScannedShow
 from .progress import end_threshold, reached_end
 from .scanner import (
     file_basename,
@@ -203,12 +204,12 @@ def _resolve_missing_path(
     return None
 
 
-def path_index(raw_shows: list[dict[str, Any]]) -> tuple[dict, dict]:
+def path_index(raw_shows: list[ScannedShow]) -> tuple[dict, dict]:
     by_norm: dict[str, dict[str, Any]] = {}
     by_basename: dict[str, list[dict[str, Any]]] = {}
     for show in raw_shows:
         for ep in show["episodes"]:
-            item = {"path": ep["path"], "show_id": show["id"]}
+            item: dict[str, Any] = {"path": ep["path"], "show_id": show["id"]}
             by_norm[normalize_key(ep["path"])] = item
             # Retained cards accept exact progress only, never a relocated file's progress.
             if ep.get("missing") or show.get("missing"):
@@ -221,7 +222,7 @@ def path_index(raw_shows: list[dict[str, Any]]) -> tuple[dict, dict]:
 
 def resolve_all_progress(
     settings: dict[str, Any],
-    raw_shows: list[dict[str, Any]],
+    raw_shows: list[ScannedShow],
     roots: list[str],
     *,
     index: tuple[dict, dict] | None = None,

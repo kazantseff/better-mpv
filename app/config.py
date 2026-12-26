@@ -1,7 +1,7 @@
 """Read mpv script options and persist library folders in resume_last.conf."""
+
 from __future__ import annotations
 
-from i18n import tr
 import json
 import math
 import os
@@ -9,6 +9,8 @@ import re
 import tempfile
 from pathlib import Path
 from typing import Any
+
+from i18n import tr
 
 APP_NAME = "BetterMPV"
 APP_VERSION = "1.0.0"
@@ -140,7 +142,7 @@ def _parse_conf(raw: str) -> dict[str, str]:
     for line in raw.splitlines():
         stripped = line.strip()
         if stripped.startswith(_KINDS_COMMENT):
-            values[_KINDS_COMMENT] = stripped[len(_KINDS_COMMENT):]
+            values[_KINDS_COMMENT] = stripped[len(_KINDS_COMMENT) :]
             continue
         if not stripped or stripped.startswith("#") or stripped.startswith(";"):
             continue
@@ -167,7 +169,7 @@ def expand_mpv_path(value: str, config_dir: Path, state_dir: Path) -> str:
     state_str = str(Path(state_dir))
 
     if text == "~~state" or text.startswith("~~state/") or text.startswith("~~state\\"):
-        rest = text[len("~~state"):].lstrip("/\\")
+        rest = text[len("~~state") :].lstrip("/\\")
         text = os.path.join(state_str, rest.replace("/", os.sep)) if rest else state_str
     elif text == "~~" or text.startswith("~~/") or text.startswith("~~\\"):
         rest = text[2:].lstrip("/\\")
@@ -244,13 +246,12 @@ def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]
 
     metadata = json.dumps(kinds, ensure_ascii=False, separators=(",", ":"))
     newline = "\r\n" if "\r\n" in raw else "\n"
-    lines = [line for line in raw.splitlines(keepends=True)
-             if not line.strip().startswith(_KINDS_COMMENT)]
+    lines = [line for line in raw.splitlines(keepends=True) if not line.strip().startswith(_KINDS_COMMENT)]
     block = [f"library_roots={value}{newline}", f"{_KINDS_COMMENT}{metadata}{newline}"]
     for i in reversed(range(len(lines))):
         key, sep, _ = lines[i].partition("=")
         if sep and key.strip() == "library_roots":
-            lines[i:i + 1] = block
+            lines[i : i + 1] = block
             break
     else:
         if lines and not lines[-1].endswith(("\n", "\r")):
@@ -292,7 +293,9 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
     )
 
     resume_state_raw = str(resume.get("state_file") or "").strip()
-    state_file = _resolve_option(resume_state_raw, state_path / "watch_progress.json", config_path, state_path)
+    state_file = _resolve_option(
+        resume_state_raw, state_path / "watch_progress.json", config_path, state_path
+    )
 
     legacy_raw = str(resume.get("legacy_state_file") or "").strip()
     if legacy_raw:
@@ -306,15 +309,23 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
         resume.get("history_file") or "", state_path / "watch_history.jsonl", config_path, state_path
     )
 
-    intro_cache_file = _resolve_option(intro.get("cache_file") or "", state_path / "intro_skip_cache.json", config_path, state_path)
+    intro_cache_file = _resolve_option(
+        intro.get("cache_file") or "", state_path / "intro_skip_cache.json", config_path, state_path
+    )
     intro_mappings_file = _resolve_option(
-        intro.get("mappings_file") or "", config_path / "intro_skip" / "mappings.json", config_path, state_path
+        intro.get("mappings_file") or "",
+        config_path / "intro_skip" / "mappings.json",
+        config_path,
+        state_path,
     )
     intro_token_file = _resolve_option(
         intro.get("token_file") or "", config_path / "intro_skip" / ".env", config_path, state_path
     )
     intro_helper_file = _resolve_option(
-        intro.get("helper_path") or "", config_path / "intro_skip" / "intro_skip_helper.py", config_path, state_path
+        intro.get("helper_path") or "",
+        config_path / "intro_skip" / "intro_skip_helper.py",
+        config_path,
+        state_path,
     )
 
     roots = parse_roots(resume.get("library_roots") or "", config_path, state_path)
@@ -334,7 +345,11 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
         "censor": censor,
         "open_gui": open_gui,
         "library_roots": roots,
-        "library_kinds": {p: kinds[p] for p in roots if isinstance(kinds, dict) and kinds.get(p) in ("series", "anime", "movie")},
+        "library_kinds": {
+            p: kinds[p]
+            for p in roots
+            if isinstance(kinds, dict) and kinds.get(p) in ("series", "anime", "movie")
+        },
         "resume_state_file": state_file,
         "resume_legacy_state_file": legacy_state_file,
         "resume_history_file": history_file,

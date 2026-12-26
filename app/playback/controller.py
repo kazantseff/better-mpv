@@ -133,7 +133,11 @@ class PlaybackController(PersonalBridge):
     def playbackEpisodes(self):
         current = self._player_view.get("current") or {}
         show = self._by_id.get(current.get("showId"), {})
-        return [self._episode_display(episode) for season in show.get("seasons", []) for episode in season["episodes"]]
+        return [
+            self._episode_display(episode)
+            for season in show.get("seasons", [])
+            for episode in season["episodes"]
+        ]
 
     def _player_snapshot(self):
         view = vm.build_player_view(self._player_raw, self._episode_index, self.tmdb)

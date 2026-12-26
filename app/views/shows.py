@@ -135,7 +135,9 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         else bool(episode_count and show.get("watched_count") == episode_count),
         "personalRating": show.get("personal_rating", 0),
         "playCount": show.get("play_count", 0),
-        "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(show.get("kind"), tr("Сериал")),
+        "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(
+            show.get("kind") or "series", tr("Сериал")
+        ),
         "displayTitle": display_title,
         "originalTitle": original_title,
         "overview": overview,

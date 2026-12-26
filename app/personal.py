@@ -1,16 +1,17 @@
 """Qt bindings for the local journal, library facets and episode transitions."""
-import i18n
-from i18n import tr
+
 import re
 import sqlite3
 import time
 
-from PySide6.QtCore import QObject, Property, Signal, Slot
+from PySide6.QtCore import Property, QObject, Signal, Slot
 
+import i18n
 from config import parse_bool
-from player import SUB_DEFAULTS
+from i18n import tr
 from journal import Journal, match_track, preference
 from media import normalize_key
+from player import SUB_DEFAULTS
 
 
 class PersonalBridge(QObject):
@@ -23,18 +24,41 @@ class PersonalBridge(QObject):
     countdownChanged = Signal()
 
     def _init_personal(self):
-        self.journal = Journal(self.settings["control_dir"], self.settings.get("watch_time_file"), self.settings)
+        self.journal = Journal(
+            self.settings["control_dir"], self.settings.get("watch_time_file"), self.settings
+        )
         self.library.journal = self.journal
         self.settings["language"] = i18n.read_preference(self.settings["control_dir"])
         i18n.set_language(self.languageId)
         self._ledger_poll = 0.0
         self._level_path = ""
-        self._defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True, online=True,
-                              spoilers=False, filters=True, collections=True, marks=True, movie=True,
-                              recent=True, history=True, stats=True, storage=True, resume=True,
-                              levels=False, custom=bool(self.journal.options.get("sub_style")),
-                              intro=parse_bool(self.settings["intro"].get("enabled"), True),
-                              blur=True, night=True, sleep=True, continuePage=True, shortcuts=True)
+        self._defaults = dict(
+            series=True,
+            anime=True,
+            autoScan=True,
+            tracks=True,
+            record=True,
+            progress=True,
+            online=True,
+            spoilers=False,
+            filters=True,
+            collections=True,
+            marks=True,
+            movie=True,
+            recent=True,
+            history=True,
+            stats=True,
+            storage=True,
+            resume=True,
+            levels=False,
+            custom=bool(self.journal.options.get("sub_style")),
+            intro=parse_bool(self.settings["intro"].get("enabled"), True),
+            blur=True,
+            night=True,
+            sleep=True,
+            continuePage=True,
+            shortcuts=True,
+        )
         self.settings["features"] = self._defaults | self.journal.options.get("features", {})
         self._filters = {}
         self._facets = {}
@@ -51,7 +75,7 @@ class PersonalBridge(QObject):
         try:
             self.journal.save(name, value)
         except sqlite3.Error as exc:
-            self.toast.emit(tr('Не удалось сохранить изменения: {}').format(exc), "error")
+            self.toast.emit(tr("Не удалось сохранить изменения: {}").format(exc), "error")
             return False
         self.optionsChanged.emit()
         return True
@@ -230,11 +254,21 @@ class PersonalBridge(QObject):
     def saveSubtitles(self, font, size, color, outline, position):
         style = {}
         if font:
-            if not (10 <= size <= 100 and 0 <= outline <= 8 and 0 <= position <= 100 and
-                    re.fullmatch("#[0-9a-fA-F]{6}", color)):
+            if not (
+                10 <= size <= 100
+                and 0 <= outline <= 8
+                and 0 <= position <= 100
+                and re.fullmatch("#[0-9a-fA-F]{6}", color)
+            ):
                 return
-            style = {"sub-font": font, "sub-font-size": size, "sub-color": color,
-                     "sub-outline-size": outline, "sub-pos": position, "sub-ass-override": "force"}
+            style = {
+                "sub-font": font,
+                "sub-font-size": size,
+                "sub-color": color,
+                "sub-outline-size": outline,
+                "sub-pos": position,
+                "sub-ass-override": "force",
+            }
         if self._save("sub_style", style):
             if self.features["custom"] == bool(style):
                 self._apply_style()
@@ -283,11 +317,17 @@ class PersonalBridge(QObject):
             return
         path = raw["path"]
         episode_match = self._episode_index.get(normalize_key(path))
-        target = episode_match and episode_match["next"] if self.autoplay and not raw.get("sleep_active") else None
+        target = (
+            episode_match and episode_match["next"] if self.autoplay and not raw.get("sleep_active") else None
+        )
         if target:
             here = episode_match["episode"]
-            if (here["season"] == target["season"] and here["episode"] and target["episode"]
-                    and target["episode"] != here["episode"] + 1):
+            if (
+                here["season"] == target["season"]
+                and here["episode"]
+                and target["episode"]
+                and target["episode"] != here["episode"] + 1
+            ):
                 target = None
         target = target or {}
         dest = target.get("path", "")
@@ -297,15 +337,21 @@ class PersonalBridge(QObject):
             tmdb = getattr(self, "tmdb", None)
             if tmdb is not None and episode_match is not None:
                 try:
-                    title = str(tmdb.episode_title(
-                        episode_match["show"], target.get("season"), target.get("episode")) or "")
+                    title = str(
+                        tmdb.episode_title(episode_match["show"], target.get("season"), target.get("episode"))
+                        or ""
+                    )
                 except (KeyError, AttributeError, TypeError, ValueError):
                     self.logger.exception("Invalid episode title in cache")
                     title = ""
             if title and title != label:
                 label = f"{label} · {title}" if label else title
-        plan = dict(current=path, path=dest, label=label,
-                    position=self.resume_start(self._resume_target(dest)[0]) if dest else 0)
+        plan = dict(
+            current=path,
+            path=dest,
+            label=label,
+            position=self.resume_start(self._resume_target(dest)[0]) if dest else 0,
+        )
         if plan != self._plan:
             self._plan = plan
             self._command("night_plan", plan)
@@ -335,7 +381,9 @@ class PersonalBridge(QObject):
                     if self.journal.flush():
                         self.activityChanged.emit()
                     self.journal.current = self.journal.last = None
-            elif (self.features["record"] or self.features["progress"]) and self.journal.sample(raw, episode_match, title):
+            elif (self.features["record"] or self.features["progress"]) and self.journal.sample(
+                raw, episode_match, title
+            ):
                 self.activityChanged.emit()
                 self._schedule_library_reload(120)
         except sqlite3.Error:
@@ -390,7 +438,9 @@ class PersonalBridge(QObject):
 
     @Property("QVariantMap", notify=activityChanged)
     def history(self):
-        return self.journal.history(self._by_id, self._history_limit, self._episode_display, self._storage_snapshot)
+        return self.journal.history(
+            self._by_id, self._history_limit, self._episode_display, self._storage_snapshot
+        )
 
     @Slot()
     def moreHistory(self):
@@ -427,8 +477,11 @@ class PersonalBridge(QObject):
         show = self._built_by_id.get(key)
         if not show:
             return
-        episodes = [e for e in show["episodes"] if (not path or path == e["path"])
-                    and (season < 0 or season == e["season"])]
+        episodes = [
+            e
+            for e in show["episodes"]
+            if (not path or path == e["path"]) and (season < 0 or season == e["season"])
+        ]
         if not episodes:
             return
         try:
@@ -448,8 +501,11 @@ class PersonalBridge(QObject):
         groups = dict(self.collections)
         value = value.strip()
         if operation in ("create", "rename"):
-            if not value or len(value) > 60 or any(k.casefold() == value.casefold()
-                                                   for k in groups if k != name):
+            if (
+                not value
+                or len(value) > 60
+                or any(k.casefold() == value.casefold() for k in groups if k != name)
+            ):
                 self.toast.emit(tr("Введите уникальное название коллекции"), "error")
                 return False
             if operation == "rename" and name not in groups:
@@ -498,12 +554,19 @@ class PersonalBridge(QObject):
         if not filters:
             return views
         group = set(self.collections.get(filters.get("collection"), []))
+
         def matches(view):
-            status = tr("Просмотрено") if view["watched"] else (
-                tr("В процессе") if view["hasProgress"] else tr("Не начато"))
-            return (("collection" not in filters or view["id"] in group)
-                    and ("status" not in filters or filters["status"] == status)
-                    and ("genre" not in filters or filters["genre"] in view["genres"])
-                    and ("year" not in filters or filters["year"] == view["yearText"])
-                    and ("rating" not in filters or view["rating"] >= float(filters["rating"].rstrip("+"))))
+            status = (
+                tr("Просмотрено")
+                if view["watched"]
+                else (tr("В процессе") if view["hasProgress"] else tr("Не начато"))
+            )
+            return (
+                ("collection" not in filters or view["id"] in group)
+                and ("status" not in filters or filters["status"] == status)
+                and ("genre" not in filters or filters["genre"] in view["genres"])
+                and ("year" not in filters or filters["year"] == view["yearText"])
+                and ("rating" not in filters or view["rating"] >= float(filters["rating"].rstrip("+")))
+            )
+
         return [view for view in views if matches(view)]

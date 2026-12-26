@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from .models import ScannedShow
 from .progress import apply_progress, end_threshold
 from .progress import resume_position as episode_resume_position
 from .resume import path_index, resolve_all_progress
@@ -21,6 +22,9 @@ from .scanner import (
     scan_library,
 )
 
+if TYPE_CHECKING:
+    from journal import Journal
+
 
 class MediaLibrary:
     """Cache filesystem scans and refresh progress on every request."""
@@ -29,13 +33,14 @@ class MediaLibrary:
 
     def __init__(self, settings: dict[str, Any]):
         self.settings = settings
+        self.journal: Journal | None = None
         self._lock = threading.RLock()
         self._snapshots: dict[str, Any] = {}
         self._catalog_revision = 0
         self._indexed_shows = None
-        self._catalog = []
-        self._entries = {}
-        self._index = ({}, {})
+        self._catalog: list[ScannedShow] = []
+        self._entries: dict[str, dict[str, Any]] = {}
+        self._index: tuple[dict, dict] = ({}, {})
         self._per_show: dict[str, tuple[dict, float, dict, dict]] = {}
         self._raw: dict[str, Any] | None = None
         self._raw_time = 0.0
@@ -79,7 +84,7 @@ class MediaLibrary:
                 dates=flags.get("recent", True),
                 excluded=self.settings.get("library_roots") or (),
             )
-            if getattr(self, "journal", None) and self._indexed_shows is not self._raw["shows"]:
+            if self.journal and self._indexed_shows is not self._raw["shows"]:
                 from relink import identify
 
                 identify(self.journal, self._raw["shows"])
@@ -95,7 +100,7 @@ class MediaLibrary:
     def _catalog_with_retained_titles(self, raw):
         # Keep the disk scan and its file counts independent of retained cards.
         roots = {normalize_key(r["path"]): r["kind"] for r in raw["roots"]}
-        if not roots or not getattr(self, "journal", None):
+        if not roots or not self.journal:
             return raw["shows"]
         shows = {s["id"]: s for s in raw["shows"]}
         configured = {normalize_key(norm_path(r)) for r in self.settings["library_roots"]}
@@ -184,9 +189,9 @@ class MediaLibrary:
             roots,
             index=self._index,
             snapshots=self._snapshots,
-            moved=getattr(getattr(self, "journal", None), "moved_paths", None),
+            moved=getattr(self.journal, "moved_paths", None),
         )
-        if getattr(self, "journal", None):
+        if self.journal:
             self.journal.merge(resolved_map, self._index[0])
         threshold = end_threshold(self.settings)
         spoilers = self.settings.get("features", {}).get("spoilers", False)
@@ -198,14 +203,14 @@ class MediaLibrary:
             show_id = self._index[0][path]["show_id"]
             groups.setdefault(show_id, {})[path] = entry
         shows = []
-        entries, ratings = self.journal.library_extras() if getattr(self, "journal", None) else ([], {})
-        counts_by_show = {}
-        if getattr(self, "journal", None):
+        entries, ratings = self.journal.library_extras() if self.journal else ([], {})
+        counts_by_show: dict[str, dict[str, int]] = {}
+        if self.journal:
             for path, count in self.journal.play_counts().items():
                 episode_match = self._index[0].get(path)
                 if episode_match:
                     counts_by_show.setdefault(episode_match["show_id"], {})[path] = count
-        matches = self.journal.options.get("matches", {}) if getattr(self, "journal", None) else {}
+        matches = self.journal.options.get("matches", {}) if self.journal else {}
         for source in self._catalog:
             key = source["id"]
             group = groups.get(key, {})

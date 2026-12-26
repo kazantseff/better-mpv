@@ -99,8 +99,6 @@ def _download_file(url: str, destination: Path, timeout: float = 12.0) -> bool:
         return False
 
 
-
-
 class TokenSource(Protocol):
     def _token(self) -> str: ...
 

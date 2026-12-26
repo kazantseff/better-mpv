@@ -92,7 +92,9 @@ class Journal(HistoryRepository):
             if 0 < delta <= 2 and 0 < position - self.last[1] <= 4 * delta + 0.3:
                 session["seconds"] += delta
                 session.update(position=position, duration=raw.get("duration", 0), updated=time.time())
-                session["finished"] = completed_watch(position, session["duration"], end_threshold(self.settings))
+                session["finished"] = completed_watch(
+                    position, session["duration"], end_threshold(self.settings)
+                )
         if session["seconds"] == 0:
             session["started"] = time.time()
         self.last = now, position, raw.get("paused")
@@ -146,6 +148,7 @@ class Journal(HistoryRepository):
                 (day, path, series),
             ).fetchone():
                 return False
+            args: tuple[str, ...]
             if all_days and series:
                 where, args = "series=?", (series,)
             elif all_days:

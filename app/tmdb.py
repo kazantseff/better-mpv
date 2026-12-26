@@ -119,8 +119,8 @@ class MetadataService(EpisodeMetadata):
         match = re.fullmatch(r"(.+) ((?:19|20)\d{2})", title)
         if match:
             title, year = match.groups()
-        candidates = {}
-        attempted = set()
+        candidates: dict[str, tuple[float, dict[str, Any]]] = {}
+        attempted: set[str] = set()
         for term in _suggestion_queries(title):
             if cancelled() or not self._downloads or len(attempted) >= 4:
                 break
@@ -133,18 +133,18 @@ class MetadataService(EpisodeMetadata):
                 {"Authorization": "Bearer " + token},
                 timeout=min(4, self.timeout),
             )
-            for hit in data.get("results") or []:
-                media = hit.get("media_type", endpoint)
-                if media not in ("movie", "tv") or hit.get("adult"):
+            for candidate in data.get("results") or []:
+                media = candidate.get("media_type", endpoint)
+                if media not in ("movie", "tv") or candidate.get("adult"):
                     continue
-                if kind == "anime" and 16 not in (hit.get("genre_ids") or []):  # TMDB Animation
+                if kind == "anime" and 16 not in (candidate.get("genre_ids") or []):  # TMDB Animation
                     continue
-                number = parse_int(hit.get("id"), 0)
-                name = _clean_title(hit.get("title") or hit.get("name"))
-                original = _clean_title(hit.get("original_title") or hit.get("original_name"))
+                number = parse_int(candidate.get("id"), 0)
+                name = _clean_title(candidate.get("title") or candidate.get("name"))
+                original = _clean_title(candidate.get("original_title") or candidate.get("original_name"))
                 if number <= 0 or not name:
                     continue
-                released = str(hit.get("release_date") or hit.get("first_air_date") or "")[:4]
+                released = str(candidate.get("release_date") or candidate.get("first_air_date") or "")[:4]
                 if not released.isdecimal():
                     released = ""
                 score = title_score(title, [name, original])
@@ -162,8 +162,8 @@ class MetadataService(EpisodeMetadata):
                             year=released,
                             media=media,
                             ref=ref,
-                            rating=parse_float(hit.get("vote_average"), 0),
-                            posterPath=hit.get("poster_path") or "",
+                            rating=parse_float(candidate.get("vote_average"), 0),
+                            posterPath=candidate.get("poster_path") or "",
                         ),
                     ),
                 )
@@ -232,13 +232,13 @@ class MetadataService(EpisodeMetadata):
             raise ProviderError("details_failed")
         episodes = {}
 
-        def add(ep):
+        def add(episode):
             try:
-                day = date.fromisoformat(ep.get("air_date") or "")
+                day = date.fromisoformat(episode.get("air_date") or "")
             except (TypeError, ValueError):
                 return
-            season = parse_int(ep.get("season_number"), 0)
-            number = parse_int(ep.get("episode_number"), 0)
+            season = parse_int(episode.get("season_number"), 0)
+            number = parse_int(episode.get("episode_number"), 0)
             if day >= today and season > 0 and number > 0:
                 episodes[season, number] = dict(day=day.isoformat(), label=f"S{season:02}E{number:02}")
 
@@ -257,8 +257,8 @@ class MetadataService(EpisodeMetadata):
                 continue
             url = f"{TMDB_BASE}/tv/{series_id}/season/{season}?language={self.locale}"
             data = http_json(url, {"Authorization": "Bearer " + token}, timeout=self.timeout)
-            for ep in data.get("episodes") or []:
-                add(ep)
+            for episode in data.get("episodes") or []:
+                add(episode)
         return [episodes[key] for key in sorted(episodes)]
 
     def _fetch_details(self, tmdb_id: int, token: str, category="tv") -> dict[str, Any] | None:

@@ -311,15 +311,18 @@ def scan_show(
     if (
         previous
         and len(previous) == len(paths)
-        and all(info_by_path.get(ep["path"]) == (ep.get("bytes"), ep.get("created")) for ep in previous)
+        and all(
+            info_by_path.get(episode["path"]) == (episode.get("bytes"), episode.get("created"))
+            for episode in previous
+        )
     ):
         return previous
 
     return _episodes_from_paths(paths, info_by_path)
 
 
-def _episode_order(ep):
-    return ep["season"], ep["episode"] or 10**6, natural_key(ep["path"])
+def _episode_order(episode):
+    return episode["season"], episode["episode"] or 10**6, natural_key(episode["path"])
 
 
 def _episodes_from_paths(paths, info_by_path):
@@ -360,8 +363,8 @@ def library_kind(root: str, kinds: dict[str, str]) -> str:
 
 def _series(show_dir, root, kind, episodes):
     seasons_map: dict[int, dict[str, Any]] = {}
-    for ep in episodes:
-        season = ep["season"]
+    for episode in episodes:
+        season = episode["season"]
         if season not in seasons_map:
             seasons_map[season] = {
                 "season": season,

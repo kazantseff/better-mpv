@@ -117,7 +117,8 @@ def _set_tracks(player: dict[str, Any], raw: dict[str, Any]) -> None:
     player["subsAnySelected"] = any(t["selected"] for t in player["subTracks"])
     player["subVisibility"] = bool(raw.get("sub_visibility"))
     player["playlistCount"] = int(raw.get("playlist_count") or 0)
-    player["playlistPos"] = int(raw.get("playlist_pos") if raw.get("playlist_pos") is not None else -1)
+    playlist_position = raw.get("playlist_pos")
+    player["playlistPos"] = int(playlist_position) if playlist_position is not None else -1
 
 
 def _current_file(raw: dict[str, Any], path: str) -> dict[str, Any]:

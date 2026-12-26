@@ -1,4 +1,5 @@
 """Bound reads even when servers omit Content-Length or never finish a line."""
+
 import json
 from typing import Any, BinaryIO
 

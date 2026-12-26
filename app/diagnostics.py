@@ -1,4 +1,5 @@
 """Local diagnostics. Messages use application-owned text and numeric details only."""
+
 import logging
 import os
 

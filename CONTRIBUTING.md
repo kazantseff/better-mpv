@@ -60,8 +60,31 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Area | Files |
 |---|---|
 | Screens and design | `qml/`, `qml/theme.js` |
-| Desktop entry point and UI bindings | `main.py`, `bridge.py`, `personal.py` |
-| Library, metadata and view data | `media.py`, `tmdb.py`, `viewmodel.py` |
-| Playback and episode countdown | `player.py`, `night_next.lua` |
-| Configuration and local history | `config.py`, `journal.py` |
-| Offline checks | `tests/test_*.py`, `tests/startup_check.py`, `tests/pipe_lifecycle.py` |
+| Startup, Qt bindings and diagnostics | `main.py`, `bridge.py`, `personal.py`, `diagnostics.py` |
+| File discovery, resume matching, progress and retention | `library/scanner.py`, `library/resume.py`, `library/progress.py`, `library/catalog.py`, `relink.py` |
+| Published playback links, grid rows and deletion | `library/index.py`, `library/rows.py`, `library/storage.py`, `storage_delete.py` |
+| Metadata, episode ratings and provider requests | `tmdb.py`, `metadata/`, `network_io.py` |
+| QML projections and reports | `views/`, `viewmodel.py`, `headers.py` |
+| Player lifecycle, Qt controls, commands and IPC | `player.py`, `playback/`, `night_next.lua` |
+| Settings, sampling, SQLite, ledger and reports | `config.py`, `journal.py`, `history/` |
+| Recommendations, preview data and Backlog | `recommendations/`, `chatgpt.py` |
+| Focused checks | `tests/test_*.py`, `tests/startup_check.py`, `tests/pipe_lifecycle.py` |
+
+## Python and QML conventions
+
+Write developer documentation and comments in English. Keep translatable interface strings in the existing Russian and English catalogs. Use snake_case inside Python and preserve Qt names, signal signatures and QML map keys at the boundary. Prefer descriptive names for domain objects. Use `watch_count` for counts and `is_watched` for flags. The older SQLite column `library_entries.watched` stores a count. Translate it in the repository.
+
+Use typed dictionaries for records shared with existing dictionary consumers and immutable records for requests or snapshots with fixed fields. Keep provider responses and stored data validation at the point of entry. Use `library/progress.py` for resume and completion decisions. Keep changes to the playable and retained episode indexes in the same catalog revision. Build recommendation previews and submissions with the same allowlist in `recommendations/profile.py`.
+
+Limit provider reads before decoding. Log operation names, exception types and numeric status codes. Keep raw errors, URLs, credentials, titles, filenames and personal paths out of diagnostics. Catch expected failures locally. At worker boundaries, make sure failure still clears busy state and reports the outcome to the GUI.
+
+## Optional development checks
+
+After setup, install the development tools into the project environment from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r tools\requirements-dev.txt
+.\tools\quality.bat
+```
+
+The quality command checks lint and formatting for production Python in `app/` and runs mypy on the modules listed in `pyproject.toml`. It leaves files unchanged and runs no application tests. Add newly typed modules to that list and use targeted tests for behavior. The player and installer do not depend on these tools.

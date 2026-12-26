@@ -1,9 +1,10 @@
 """Plan permanent removal from indexed local videos, never a folder tree."""
-from i18n import tr
+
+import stat
 from dataclasses import dataclass
 from pathlib import Path
-import stat
 
+from i18n import tr
 from media import is_video_path, normalize_key
 
 
@@ -24,7 +25,10 @@ def inspect_video(path, roots):
     if not any(root in path.parents for root in roots) or path.resolve(strict=True) != path:
         raise ValueError(tr("Файл вне папок библиотеки или доступен по ссылке"))
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
         raise ValueError(tr("Удаление ссылок и специальных файлов недоступно"))
     return Video(path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
 

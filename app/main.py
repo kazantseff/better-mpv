@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Start the Qt Quick control center from F9 or the desktop launcher."""
+
 from __future__ import annotations
 
 import argparse
@@ -28,17 +29,17 @@ try:
 except (AttributeError, OSError):
     pass
 
-from PySide6.QtCore import QDir, QLockFile, QLibraryInfo, QLocale, QTimer, QTranslator, QUrl, Qt  # noqa: E402
+from PySide6.QtCore import QDir, QLibraryInfo, QLocale, QLockFile, Qt, QTimer, QTranslator, QUrl  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuick import QQuickWindow  # noqa: E402
 from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
 
-import i18n
-from i18n import tr
-from config import default_state_dir
+import i18n  # noqa: E402
 from bridge import ControlBridge  # noqa: E402
+from config import default_state_dir  # noqa: E402
+from i18n import tr  # noqa: E402
 from player import EXTERNAL_IPC_PIPE  # noqa: E402
 
 SERVER_NAME = "better_mpv_control_center_native_v1"
@@ -74,10 +75,19 @@ def load_window_icon() -> QIcon:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=tr("BetterMPV — центр управления"))
-    parser.add_argument("--config-dir", default=None, help=tr("папка конфигурации mpv (по умолчанию %%APPDATA%%\\mpv)"))
-    parser.add_argument("--state-dir", default=None, help=tr("папка состояния mpv (по умолчанию %%LOCALAPPDATA%%\\mpv)"))
+    parser.add_argument(
+        "--config-dir", default=None, help=tr("папка конфигурации mpv (по умолчанию %%APPDATA%%\\mpv)")
+    )
+    parser.add_argument(
+        "--state-dir", default=None, help=tr("папка состояния mpv (по умолчанию %%LOCALAPPDATA%%\\mpv)")
+    )
     parser.add_argument("--mpv-exe", default=None, help=tr("путь к mpv.exe"))
-    parser.add_argument("--mpv-arg", action="append", default=[], help=tr("дополнительный аргумент запуска mpv (можно несколько)"))
+    parser.add_argument(
+        "--mpv-arg",
+        action="append",
+        default=[],
+        help=tr("дополнительный аргумент запуска mpv (можно несколько)"),
+    )
     return parser.parse_args(argv)
 
 
@@ -201,6 +211,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
     window = roots[0]
     if isinstance(window, QQuickWindow):
         try:
+
             def update_app_name():
                 QLocale.setDefault(QLocale(bridge.languageId))
                 app.setApplicationDisplayName(tr(APP_DISPLAY_NAME))
@@ -214,6 +225,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
             pass
         if sys.platform == "win32" and app.platformName() == "windows":
             from video_host import VideoHost
+
             video = VideoHost(window)
             bridge.player_manager.video_handle = video.handle
         bridge.logger.info("QML window created: %sx%s", window.width(), window.height())
@@ -303,9 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         # left by an earlier crash.
         QLocalServer.removeServer(SERVER_NAME)
         if not local_server.listen(SERVER_NAME):
-            sys.stderr.write(
-                f"cannot listen on local server {SERVER_NAME}: {local_server.errorString()}\n"
-            )
+            sys.stderr.write(f"cannot listen on local server {SERVER_NAME}: {local_server.errorString()}\n")
             return 1
         return _run_center(app, args, local_server)
     finally:

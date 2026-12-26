@@ -27,7 +27,7 @@ class Pick(TypedDict):
 
 
 def genre_names(values):
-    names = {}
+    names: dict[str, str] = {}
     if isinstance(values, list):
         for value in values:
             name = value.get("name") if isinstance(value, dict) else value
@@ -90,33 +90,37 @@ def _pick_match(card, tmdb, token):
     """Search the international title, with an original-language or English retry."""
     titles = list(dict.fromkeys(filter(None, (card["title"], card.get("originalTitle")))))
     queries = [(titles[0], tmdb.locale), (titles[-1], "en-US")]
-    candidates = {}
+    candidates: dict[int, tuple[tuple[bool, bool, float], dict]] = {}
     for term, language in dict.fromkeys(queries):
         query = urlencode(dict(query=term, language=language, include_adult="false"))
         data = http_json(
             f"{TMDB_BASE}/search/{card['format']}?{query}", {"Authorization": "Bearer " + token}, timeout=4
         )
-        for hit in data.get("results", []):
-            date = hit.get("release_date") or hit.get("first_air_date") or ""
-            if not date[:4].isdigit() or not hit.get("id"):
+        for candidate in data.get("results", []):
+            date = candidate.get("release_date") or candidate.get("first_air_date") or ""
+            if not date[:4].isdigit() or not candidate.get("id"):
                 continue
             distance = abs(int(date[:4]) - card["year"])
-            names = [hit.get(k) for k in ("title", "original_title", "name", "original_name") if hit.get(k)]
+            names = [
+                candidate.get(k)
+                for k in ("title", "original_title", "name", "original_name")
+                if candidate.get(k)
+            ]
             scores = [title_score(title, names) for title in titles]
             exact = max(scores) == 1
             if distance > 1 or (distance and not exact) or max(scores) < 0.85:
                 continue
             rank = (not distance, exact, sum(scores))
-            if hit["id"] not in candidates or rank > candidates[hit["id"]][0]:
-                candidates[hit["id"]] = rank, hit
+            if candidate["id"] not in candidates or rank > candidates[candidate["id"]][0]:
+                candidates[candidate["id"]] = rank, candidate
         if any(rank[:2] == (True, True) for rank, _ in candidates.values()):
             break
     ordered = sorted(candidates.values(), key=lambda pair: pair[0], reverse=True)
     if not ordered or (len(ordered) > 1 and ordered[0][0] == ordered[1][0]):
         return None, False
-    rank, hit = ordered[0]
+    rank, candidate = ordered[0]
     # Festival and theatrical years may differ. Only exact releases can become library links.
-    return hit, all(rank[:2])
+    return candidate, all(rank[:2])
 
 
 def enrich(card, tmdb):
@@ -131,23 +135,23 @@ def enrich(card, tmdb):
         ref = card.get("tmdbRef", "")
         if ref and re.fullmatch(category + r":[1-9]\d*", ref):
             number = int(ref.split(":")[1])
-            hit = tmdb._fetch_details(number, token, category)
+            candidate = tmdb._fetch_details(number, token, category)
         elif card.get("year"):
-            hit, exact = _pick_match(card, tmdb, token)
-            if not hit:
+            candidate, exact = _pick_match(card, tmdb, token)
+            if not candidate:
                 return
-            number = int(hit["id"])
+            number = int(candidate["id"])
             if exact and (card["kind"] == "anime" or (card["kind"] == "movie") == (category == "movie")):
                 card["tmdbRef"] = f"{category}:{number}"
         else:
             return
-        if not hit:
+        if not candidate:
             return
         card["url"] = f"https://www.themoviedb.org/{category}/{number}"
-        if hit.get("vote_average"):
-            card["rating"] = f"★ {float(hit['vote_average']):.1f}"
-        path = hit.get("poster_path") or ""
-        genres = genre_names(hit.get("genres"))
+        if candidate.get("vote_average"):
+            card["rating"] = f"★ {float(candidate['vote_average']):.1f}"
+        path = candidate.get("poster_path") or ""
+        genres = genre_names(candidate.get("genres"))
         if not ref and (not path or not genres):
             details = tmdb._fetch_details(number, token, category)
             if isinstance(details, dict):

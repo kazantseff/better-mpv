@@ -1,4 +1,5 @@
 """One native mpv child surface for the lifetime of the Qt Quick window."""
+
 import ctypes
 from ctypes import wintypes
 

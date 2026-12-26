@@ -628,12 +628,8 @@ class EpisodeMetadata(MetadataCache, ABC):
                     )
                 if entry:
                     episodes[episode_key] = entry
-            for number, filename in stills.items():
-                entry = episodes.get(str(number))
-                if not isinstance(entry, dict):
-                    entry = {}
-                    episodes[str(number)] = entry
-                entry["still"] = filename
+            for episode_key, filename in stills.items():
+                episodes.setdefault(episode_key, {})["still"] = filename
             return {
                 "updated": int(time.time()),
                 "episodes": episodes,
@@ -644,19 +640,19 @@ class EpisodeMetadata(MetadataCache, ABC):
             }
         if tmdb_loaded:
             episodes = {}
-            for number, item in tmdb_eps.items():
+            for episode_key, item in tmdb_eps.items():
                 if not isinstance(item, dict):
                     continue
-                entry: dict[str, Any] = {}
+                fallback: dict[str, Any] = {}
                 title = _clean_title(item.get("title"))
                 if title:
-                    entry["title"] = title
+                    fallback["title"] = title
                 if item.get("rating"):
-                    entry.update(rating=item["rating"], votes=int(item.get("votes") or 0), source="TMDB")
-                if number in stills:
-                    entry["still"] = stills[number]
-                if entry:
-                    episodes[str(number)] = entry
+                    fallback.update(rating=item["rating"], votes=int(item.get("votes") or 0), source="TMDB")
+                if episode_key in stills:
+                    fallback["still"] = stills[episode_key]
+                if fallback:
+                    episodes[str(episode_key)] = fallback
             if episodes:
                 return {
                     "updated": int(time.time()),
