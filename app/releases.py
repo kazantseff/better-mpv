@@ -87,7 +87,8 @@ class ReleaseCalendar(QObject):
                 results[series] = dict(episodes=episodes, updated=time.time())
             except ProviderError as exc:
                 errors[series] = str(exc)
-            except Exception:
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                self.app.logger.exception("Invalid release schedule response")
                 errors[series] = "network"
         if not self.app._closing:
             self._finished.emit(results, errors)

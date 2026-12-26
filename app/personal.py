@@ -299,7 +299,8 @@ class PersonalBridge(QObject):
                 try:
                     title = str(tmdb.episode_title(
                         hit["show"], target.get("season"), target.get("episode")) or "")
-                except Exception:  # noqa: BLE001
+                except (KeyError, AttributeError, TypeError, ValueError):
+                    self.logger.exception("Invalid episode title in cache")
                     title = ""
             if title and title != label:
                 label = f"{label} · {title}" if label else title

@@ -1174,7 +1174,8 @@ class ControlBridge(PlaybackController):
                     results = self.tmdb.suggest_titles(kind, query, cancelled)
                 except ProviderError as exc:
                     error = "token" if str(exc) == "no_token" else "network"
-                except Exception:
+                except (OSError, KeyError, TypeError, ValueError, AttributeError):
+                    self.logger.exception("Invalid title search response")
                     error = "network"
                 if not cancelled():
                     self.titleSuggestions.emit(seq, results, error)
@@ -1354,7 +1355,7 @@ class ControlBridge(PlaybackController):
     def _open_tracker_url(self, url: str) -> bool:
         try:
             opened = links.open_url(url)
-        except Exception:  # noqa: BLE001
+        except (OSError, RuntimeError, TypeError):
             self.logger.exception("cannot open tracker search in browser")
             opened = False
         if not opened:
@@ -1454,7 +1455,7 @@ class ControlBridge(PlaybackController):
         removed = []
         try:
             removed = self._remove_cache_files(target)
-        except Exception:
+        except (OSError, ValueError, sqlite3.Error):
             self.logger.exception("cache cleanup failed")
             error = tr("Не удалось очистить кэш. Проверьте права доступа и занятость файлов.")
         if not self._closing:
@@ -1602,7 +1603,7 @@ class ControlBridge(PlaybackController):
             self._media_title_pending = None
         try:
             self.journal.flush()
-        except Exception:
+        except (OSError, sqlite3.Error):
             self.logger.exception("Cannot save session")
         self._pending_commands.clear()
         if self._reload_timer is not None:

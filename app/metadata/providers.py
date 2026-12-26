@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from network_io import read_json
 
@@ -99,7 +99,6 @@ def _download_file(url: str, destination: Path, timeout: float = 12.0) -> bool:
         return False
 
 
-from typing import Protocol
 
 
 class TokenSource(Protocol):
@@ -208,7 +207,7 @@ def probe_providers(service: TokenSource | None) -> dict[str, Any]:
         for name, future in futures.items():
             try:
                 providers[name] = future.result(timeout=PROBE_TIMEOUT + 3)
-            except Exception as exc:  # noqa: BLE001
+            except (OSError, ValueError, RuntimeError, ProviderError) as exc:
                 providers[name] = {
                     "ok": False,
                     "label": "Нет соединения",

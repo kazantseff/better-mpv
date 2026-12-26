@@ -120,11 +120,8 @@ class PlaybackController(PersonalBridge):
         try:
             if not self._closing and self.player_manager.try_reconnect():
                 self.logger.info("reconnected to existing mpv")
-        except Exception as exc:  # noqa: BLE001
-            try:
-                self.logger.debug("reconnect probe: %s", type(exc).__name__)
-            except (RuntimeError, OSError):
-                pass
+        except (PlayerError, RuntimeError, OSError, ValueError):
+            self.logger.debug("Reconnect probe failed", exc_info=True)
         finally:
             self._reconnect_running = False
 
@@ -269,7 +266,8 @@ class PlaybackController(PersonalBridge):
                     return
             try:
                 ok = self.player_manager.set_media_title(path, title)
-            except Exception:  # noqa: BLE001
+            except (PlayerError, RuntimeError, OSError):
+                self.logger.debug("Could not update mpv title", exc_info=True)
                 ok = False
             with self._media_title_lock:
                 if self._closing or seq != self._media_title_seq:
