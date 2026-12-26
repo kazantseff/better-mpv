@@ -40,6 +40,21 @@ class LibraryTests(unittest.TestCase):
         self.history.write_text(json.dumps({"entries": {"a": entry}}), encoding="utf-8")
 
     @unittest.skipUnless(os.name == "nt", "Windows paths")
+    def test_custom_script_paths_and_empty_overrides_keep_their_own_roots(self):
+        config, state = self.root / "cfg", self.root / "state"
+        options = config / "script-opts"
+        options.mkdir(parents=True)
+        (options / "intro_skip.conf").write_text(
+            "cache_file=\ntoken_file=~~/private/settings\nhelper_path=~~state/helper.py\n", encoding="utf-8"
+        )
+        (options / "resume_last.conf").write_text("state_file=~~state/progress.json\n", encoding="utf-8")
+        settings = load_settings(config, state)
+        self.assertEqual(settings["intro_cache_file"], str(state / "intro_skip_cache.json"))
+        self.assertEqual(settings["intro_token_file"], str(config / "private" / "settings"))
+        self.assertEqual(settings["intro_helper_file"], str(state / "helper.py"))
+        self.assertEqual(settings["resume_state_file"], str(state / "progress.json"))
+        self.assertIsNone(settings["resume_legacy_state_file"])
+
     def test_drive_root_and_network_share_round_trip_without_scanning(self):
         paths = ["X:\\", r"\\sample-server\shows\Подборка #2"]
         rows = [self.app.selectedFolder(self.app.folderUrl(p)) for p in paths]

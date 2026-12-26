@@ -85,6 +85,8 @@ Use typed dictionaries for records shared with existing dictionary consumers and
 
 Limit provider reads before decoding. Log operation names, exception types and numeric status codes. Keep raw errors, URLs, credentials, titles, filenames and personal paths out of diagnostics. Catch expected failures locally. At worker boundaries, make sure failure still clears busy state and reports the outcome to the GUI.
 
+Keep script defaults in `config.py`. Use mpv’s `~~/` and `~~state/` aliases for paths relative to the configuration and state directories.
+
 ## Optional development checks
 
 After setup, install the development tools into the project environment from the repository root.

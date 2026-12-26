@@ -155,29 +155,15 @@ def _parse_conf(raw: str) -> dict[str, str]:
     return values
 
 
-def with_defaults(defaults: dict[str, str], values: dict[str, str]) -> dict[str, str]:
-    merged = dict(defaults)
-    merged.update(values)
-    return merged
-
-
 def expand_mpv_path(value: str, config_dir: Path, state_dir: Path) -> str:
     text = str(value or "").strip().strip('"').strip("'")
     if not text:
         return ""
-    config_str = str(Path(config_dir))
-    state_str = str(Path(state_dir))
-
-    if text == "~~state" or text.startswith("~~state/") or text.startswith("~~state\\"):
-        rest = text[len("~~state") :].lstrip("/\\")
-        text = os.path.join(state_str, rest.replace("/", os.sep)) if rest else state_str
-    elif text == "~~" or text.startswith("~~/") or text.startswith("~~\\"):
-        rest = text[2:].lstrip("/\\")
-        text = os.path.join(config_str, rest.replace("/", os.sep)) if rest else config_str
-    else:
-        text = os.path.expandvars(text)
-        text = os.path.expanduser(text)
-    return os.path.normpath(text)
+    for alias, base in (("~~state", state_dir), ("~~", config_dir)):
+        if text == alias or text.startswith((alias + "/", alias + "\\")):
+            rest = text[len(alias) :].lstrip("/\\").replace("/", os.sep)
+            return os.path.normpath(os.path.join(base, rest))
+    return os.path.normpath(os.path.expanduser(os.path.expandvars(text)))
 
 
 def parse_roots(value: str, config_dir: Path, state_dir: Path) -> list[str]:
@@ -240,7 +226,7 @@ def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]
     except FileNotFoundError:
         original = b""
     raw = original.decode("utf-8-sig")
-    current = with_defaults(RESUME_DEFAULTS, _parse_conf(raw))
+    current = RESUME_DEFAULTS | _parse_conf(raw)
     if any(current.get(key) != settings["resume"].get(key) for key in ("library_roots", _KINDS_COMMENT)):
         raise ValueError(tr("Папки изменены вне приложения. Перезапустите центр управления."))
 
@@ -271,62 +257,21 @@ def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]
     settings["library_kinds"] = kinds
 
 
-def _resolve_option(value: str, default_path: Path, config_dir: Path, state_dir: Path) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return os.path.normpath(str(default_path))
-    return expand_mpv_path(text, config_dir, state_dir)
-
-
 def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -> dict[str, Any]:
     config_path = Path(config_dir).expanduser().resolve()
     state_path = Path(state_dir).expanduser().resolve()
 
-    resume = with_defaults(RESUME_DEFAULTS, read_script_conf(config_path, "resume_last"))
-    intro = with_defaults(INTRO_DEFAULTS, read_script_conf(config_path, "intro_skip"))
-    comfort = with_defaults(COMFORT_DEFAULTS, read_script_conf(config_path, "comfort"))
-    censor = with_defaults(CENSOR_DEFAULTS, read_script_conf(config_path, "censor_blur"))
-    watch_time = with_defaults(WATCH_TIME_DEFAULTS, read_script_conf(config_path, "watch_time"))
-    open_gui = with_defaults(
-        {"enabled": "yes", "key": "F9", "python_exe": "pythonw", "server_script": "~~/gui/server.py"},
-        read_script_conf(config_path, "open_gui"),
-    )
+    def option(value: str, fallback: str) -> str:
+        return expand_mpv_path(value.strip() or fallback, config_path, state_path)
 
-    resume_state_raw = str(resume.get("state_file") or "").strip()
-    state_file = _resolve_option(
-        resume_state_raw, state_path / "watch_progress.json", config_path, state_path
-    )
-
-    legacy_raw = str(resume.get("legacy_state_file") or "").strip()
-    if legacy_raw:
-        legacy_state_file: str | None = expand_mpv_path(legacy_raw, config_path, state_path)
-    elif not resume_state_raw:
-        legacy_state_file = os.path.normpath(str(state_path / "last_watched.json"))
-    else:
-        legacy_state_file = None
-
-    history_file = _resolve_option(
-        resume.get("history_file") or "", state_path / "watch_history.jsonl", config_path, state_path
-    )
-
-    intro_cache_file = _resolve_option(
-        intro.get("cache_file") or "", state_path / "intro_skip_cache.json", config_path, state_path
-    )
-    intro_mappings_file = _resolve_option(
-        intro.get("mappings_file") or "",
-        config_path / "intro_skip" / "mappings.json",
-        config_path,
-        state_path,
-    )
-    intro_token_file = _resolve_option(
-        intro.get("token_file") or "", config_path / "intro_skip" / ".env", config_path, state_path
-    )
-    intro_helper_file = _resolve_option(
-        intro.get("helper_path") or "",
-        config_path / "intro_skip" / "intro_skip_helper.py",
-        config_path,
-        state_path,
-    )
+    resume = RESUME_DEFAULTS | read_script_conf(config_path, "resume_last")
+    intro = INTRO_DEFAULTS | read_script_conf(config_path, "intro_skip")
+    watch_time = WATCH_TIME_DEFAULTS | read_script_conf(config_path, "watch_time")
+    open_gui = {"enabled": "yes", "key": "F9", "python_exe": "pythonw", "server_script": "~~/gui/server.py"}
+    state_file = resume["state_file"].strip()
+    legacy = resume["legacy_state_file"].strip()
+    if not legacy and not state_file:
+        legacy = "~~state/last_watched.json"
 
     roots = parse_roots(resume.get("library_roots") or "", config_path, state_path)
     try:
@@ -341,26 +286,24 @@ def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -
         "cache_dir": str(state_path / "control_center" / "cache"),
         "resume": resume,
         "intro": intro,
-        "comfort": comfort,
-        "censor": censor,
-        "open_gui": open_gui,
+        "comfort": COMFORT_DEFAULTS | read_script_conf(config_path, "comfort"),
+        "censor": CENSOR_DEFAULTS | read_script_conf(config_path, "censor_blur"),
+        "open_gui": open_gui | read_script_conf(config_path, "open_gui"),
         "library_roots": roots,
         "library_kinds": {
             folder_path: kinds[folder_path]
             for folder_path in roots
             if isinstance(kinds, dict) and kinds.get(folder_path) in ("series", "anime", "movie")
         },
-        "resume_state_file": state_file,
-        "resume_legacy_state_file": legacy_state_file,
-        "resume_history_file": history_file,
+        "resume_state_file": option(state_file, "~~state/watch_progress.json"),
+        "resume_legacy_state_file": expand_mpv_path(legacy, config_path, state_path) if legacy else None,
+        "resume_history_file": option(resume["history_file"], "~~state/watch_history.jsonl"),
         "watch_time": watch_time,
-        "watch_time_file": _resolve_option(
-            watch_time.get("ledger_file") or "", state_path / "watch_time.jsonl", config_path, state_path
-        ),
-        "intro_cache_file": intro_cache_file,
-        "intro_mappings_file": intro_mappings_file,
-        "intro_token_file": intro_token_file,
-        "intro_helper_file": intro_helper_file,
+        "watch_time_file": option(watch_time["ledger_file"], "~~state/watch_time.jsonl"),
+        "intro_cache_file": option(intro["cache_file"], INTRO_DEFAULTS["cache_file"]),
+        "intro_mappings_file": option(intro["mappings_file"], INTRO_DEFAULTS["mappings_file"]),
+        "intro_token_file": option(intro["token_file"], INTRO_DEFAULTS["token_file"]),
+        "intro_helper_file": option(intro["helper_path"], INTRO_DEFAULTS["helper_path"]),
         "end_threshold_seconds": max(0.0, parse_float(resume.get("end_threshold_seconds"), 5.0)),
         "max_entries": max(10, parse_int(resume.get("max_entries"), 300)),
     }
