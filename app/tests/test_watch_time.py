@@ -356,6 +356,23 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(self.session_seconds(), {today: 30.0})
         self.assertIsNone(self.progress_row(self.paths[1]))
 
+    def test_excluded_time_stays_excluded_if_title_is_added_after_playback(self):
+        day = date.today().isoformat()
+        now = time.time()
+        app = self.app
+        path = self.root / "Media" / "New" / "New.S01E01.mkv"
+        event = self.event("later", str(path), {day: 60}, started=now-60, at=now)
+        app.setFeature("record", False)
+        self.append_ledger([event])
+        app.setFeature("record", True)
+        path.parent.mkdir()
+        path.touch()
+        app._reload_library(True)
+        self.assertIn(normalize_key(path), app._episode_index)
+        self.append_ledger([event, dict(event, days={day: 65}, at=now+5)])
+        app._ingest_watch_time()
+        self.assertEqual(self.session_seconds(), {day: 5})
+
     def test_switch_consumes_every_pending_batch_before_enabling_recording(self):
         day = date.today().isoformat()
         now = time.time()

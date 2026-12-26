@@ -48,7 +48,7 @@ class WatchEvent:
     finished: bool
 
 
-def _parse(event, resolve, moved_paths, threshold, now):
+def _counters(event) -> tuple[str, str, dict[str, float]] | None:
     session_id = str(event.get("id") or "").strip()
     raw_path = str(event.get("path") or "").strip()
     if not _SESSION_ID.match(session_id) or not raw_path:
@@ -66,6 +66,11 @@ def _parse(event, resolve, moved_paths, threshold, now):
         clean_days[day_text] = min(seconds, 86400.0)
     if not clean_days or sum(clean_days.values()) < 1.0:
         return None
+    return session_id, raw_path, clean_days
+
+
+def _parse(event, counters, resolve, moved_paths, threshold, now):
+    session_id, raw_path, clean_days = counters
     path_key = normalize_key(raw_path)
     path_key = moved_paths.get(path_key, path_key)
     info = resolve(path_key, event)
@@ -193,12 +198,23 @@ def apply_events(db, events, resolve, record, progress, moved_paths, settings):
     threshold = end_threshold(settings)
     changed = False
     for raw in events:
-        event = _parse(raw, resolve, moved_paths, threshold, now)
+        counters = _counters(raw)
+        if counters is None:
+            continue
+        if not record:
+            # Even an unknown path may become a library file before a replay.
+            # Only retain the opaque session/day counters for excluded time.
+            session_id, _, totals = counters
+            _recordable_days(db, session_id, totals, False)
+            if not progress:
+                continue
+        event = _parse(raw, counters, resolve, moved_paths, threshold, now)
         if event is None or event.started <= cleared.get(event.series, 0):
             continue
-        days = _recordable_days(db, event.session_id, event.days, record)
-        if days:
-            changed |= _store_segments(db, event, days)
+        if record:
+            days = _recordable_days(db, event.session_id, event.days, True)
+            if days:
+                changed |= _store_segments(db, event, days)
         if progress:
             changed |= _store_progress(db, event)
     return changed
