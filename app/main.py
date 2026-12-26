@@ -143,6 +143,28 @@ class InstanceGuard:
             self._lock = None
         self.primary = False
 
+def _connect_activation(local_server: QLocalServer, window: object, bridge: ControlBridge) -> None:
+    # Repeated F9 requests activate the existing window.
+    def on_new_connection() -> None:
+        while local_server.hasPendingConnections():
+            conn = local_server.nextPendingConnection()
+            # Connecting is sufficient to signal activation.
+            conn.disconnectFromServer()
+            conn.deleteLater()
+        with suppress(*PLATFORM_ERRORS):
+            if isinstance(window, QQuickWindow):
+                if window.visibility() == QQuickWindow.Visibility.Minimized:
+                    window.showNormal()
+                window.raise_()
+                window.requestActivate()
+        QTimer.singleShot(1700, bridge.clearMpvOsd)
+
+    local_server.newConnection.connect(on_new_connection)
+    if local_server.hasPendingConnections():
+        QTimer.singleShot(0, on_new_connection)
+    # Older launch scripts may leave a long-lived message on screen.
+    QTimer.singleShot(1700, bridge.clearMpvOsd)
+
 def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QLocalServer) -> int:
     translations = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     if os.path.isdir(translations):
@@ -168,8 +190,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
         engine.warnings.connect(on_warnings)
         engine.setOutputWarningsToStandardError(False)
 
-    main_qml = QML_DIR / "Main.qml"
-    engine.load(QUrl.fromLocalFile(str(main_qml)))
+    engine.load(QUrl.fromLocalFile(str(QML_DIR / "Main.qml")))
     roots = engine.rootObjects()
     if not roots:
         bridge.logger.error("failed to load Main.qml")
@@ -197,26 +218,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
 
     bridge.initialize()
 
-    # Repeated F9 requests activate the existing window.
-    def on_new_connection() -> None:
-        while local_server.hasPendingConnections():
-            conn = local_server.nextPendingConnection()
-            # Connecting is sufficient to signal activation.
-            conn.disconnectFromServer()
-            conn.deleteLater()
-        with suppress(*PLATFORM_ERRORS):
-            if isinstance(window, QQuickWindow):
-                if window.visibility() == QQuickWindow.Visibility.Minimized:
-                    window.showNormal()
-                window.raise_()
-                window.requestActivate()
-        QTimer.singleShot(1700, bridge.clearMpvOsd)
-
-    local_server.newConnection.connect(on_new_connection)
-    if local_server.hasPendingConnections():
-        QTimer.singleShot(0, on_new_connection)
-    # Older launch scripts may leave a long-lived message on screen.
-    QTimer.singleShot(1700, bridge.clearMpvOsd)
+    _connect_activation(local_server, window, bridge)
 
     started = time.time()
 
