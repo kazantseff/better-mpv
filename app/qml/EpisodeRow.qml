@@ -117,8 +117,10 @@ Rectangle {
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                visible: root.partial || root.isCurrent
-                text: root.isCurrent ? (root.paused ? T.t('Воспроизведение приостановлено') : T.t('Воспроизводится сейчас')) : String(root.ep.progressText || '')
+                visible: root.partial || root.isCurrent || !!root.ep.playCount
+                text: [root.ep.playCount ? T.t('Полных просмотров') + ' · ' + root.ep.playCount : '',
+                       root.isCurrent ? (root.paused ? T.t('Воспроизведение приостановлено') : T.t('Воспроизводится сейчас'))
+                                      : root.partial ? root.ep.progressText : ''].filter(Boolean).join('   ')
                 color: T.muted
                 font.family: T.family
                 font.pixelSize: 12

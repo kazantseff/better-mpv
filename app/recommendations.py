@@ -73,6 +73,12 @@ release year), original_title (in its original language), kind (movie, series or
 format (movie or tv), genres (an array of one to three short genre names in the requested
 language), synopsis and why (short, personal, spoiler-free sentences in the requested language).
 Prioritize the current request.
+The optional conversation field contains the active dialogue, ordered oldest to newest.
+Use previous_requests only as background taste history. If conversation is absent, start fresh.
+For follow-ups, carry forward compatible constraints and apply the latest changes.
+Resolve references and numbered choices against the last turn's picks unless the viewer
+specifies an earlier turn. If those picks have been seen, replace them while keeping the
+requested style. Always return fresh titles absent from all turns in conversation.
 For similar picks, exclude the reference itself and explain how each pick meets the selected
 criteria and the viewer’s own description of what they liked. Respect same-director requests.
 Use relevant genres and progress as evidence of familiarity, not proof of preference. Prefer
@@ -249,6 +255,18 @@ def request_history(profile):
     return list(zip(prompts, picks))
 
 
+def conversation_data(turns):
+    """Keep displayed order without sharing artwork, links or personalized explanations."""
+    return [
+        dict(request=prompt, picks=[
+            dict(number=i, title=card["title"], year=card["year"], kind=card["kind"],
+                 format=card["format"], genres=card.get("genres", []))
+            for i, card in enumerate(cards, 1)
+        ])
+        for prompt, cards in turns
+    ]
+
+
 class Recommendations(QObject):
     changed = Signal()
     resultsChanged = Signal()
@@ -274,6 +292,8 @@ class Recommendations(QObject):
         self.status = dict(busy="", error="", http=0, signed=False, email="", notes="", votes={},
                            count=0, requests=[], requestPicks=[], feedback=[], accounts=[], includeHistory=False)
         self.cards = []
+        self._turns = []
+        self._conversation_id = 0
         self.client = ""
         self.models = {}
         self.status.update(modelNames=[], modelIndex=-1, modelReady=False)
@@ -354,6 +374,31 @@ class Recommendations(QObject):
     @Property("QVariantList", notify=resultsChanged)
     def results(self):
         return self.cards
+
+    @Property(str, notify=resultsChanged)
+    def lastPrompt(self):
+        return self._turns[-1][0] if self._turns else ""
+
+    def _set_turns(self, turns):
+        self._conversation_id += 1
+        self._turns = turns
+        self.cards = turns[-1][1] if turns else []
+        self.resultsChanged.emit()
+
+    @Slot()
+    def newConversation(self):
+        if self.status["error"] == "repeated":
+            self.status.update(error="")
+            self.changed.emit()
+        self._set_turns([])
+
+    @Slot(int)
+    def continueRequest(self, index):
+        if self.status["busy"] or not 0 <= index < len(self.status["requests"]):
+            return
+        cards = self.status["requestPicks"][index]
+        if cards:
+            self._set_turns([(self.status["requests"][index], cards)])
 
     @Property("QVariantList", notify=backlogChanged)
     def backlog(self):
@@ -515,6 +560,15 @@ class Recommendations(QObject):
             if self.client != client:
                 self.models = {}
                 self.client = client
+                self.newConversation()
+            # A removed or expired request must not be sent again, even if another
+            # window edited the shared profile. Losing the visible turn ends the chat.
+            saved = request_history(profile)
+            if self._turns:
+                if self._turns[-1] not in saved:
+                    self.newConversation()
+                else:
+                    self._turns = [turn for turn in self._turns if turn in saved]
             preferred = profile.get("model_choices", {}).get(client)
             choices = list(PRESETS) if client else []
             if not preferred:
@@ -531,7 +585,7 @@ class Recommendations(QObject):
                                titleNotes=profile.get("title_notes", {}),
                                notes=profile.get("notes", ""), count=len(profile.get("requests", [])),
                                requests=profile.get("requests", []), feedback=profile.get("feedback", []),
-                               requestPicks=[cards for _, cards in request_history(profile)],
+                               requestPicks=[cards for _, cards in saved],
                                votes={v["key"]: v["vote"] for v in profile.get("feedback", [])})
         except Exception:
             self.status.update(error="storage")
@@ -676,16 +730,23 @@ class Recommendations(QObject):
         bridge = self.bridge
         views = bridge._by_id.copy() if history else {}
         language = bridge.languageId
+        turns = self._turns
+        conversation_id = self._conversation_id
 
         def work():
             result = {}
             try:
                 if action in ("ask", "preview"):
                     profile = self.profile.read()
+                    saved = request_history(profile)
+                    if any(turn not in saved for turn in turns):
+                        raise Failure("changed")
                     data = dict(request=prompt, language=language, preferences=profile.get("notes", ""),
                                 previous_requests=profile.get("requests", []),
                                 feedback=[{k: v[k] for k in ("title", "year", "vote")}
                                           for v in profile.get("feedback", [])])
+                    if turns:
+                        data["conversation"] = conversation_data(turns)
                     if history:
                         data["viewing"] = viewing(bridge.journal, views)
                 if action == "preview":
@@ -694,9 +755,13 @@ class Recommendations(QObject):
                     payload = dict(model=model, instructions=INSTRUCTIONS,
                                    input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))])
                     cards = parse_cards(self.plan.run(action, self.cancel, payload))
+                    shown = {card["key"] for _, picks in turns for card in picks}
+                    cards = [card for card in cards if card["key"] not in shown]
+                    if not cards:
+                        raise Failure("repeated")
                     with ThreadPoolExecutor(max_workers=3) as pool:
                         list(pool.map(lambda card: enrich(card, bridge.tmdb), cards))
-                    result = dict(cards=cards, prompt=prompt)
+                    result = dict(cards=cards, prompt=prompt, conversation_id=conversation_id)
                 elif action == "login":
                     result = self.plan.run(action, self.cancel, registration)
                 else:
@@ -722,7 +787,8 @@ class Recommendations(QObject):
         if action == "preview":
             self.status.update(busy="")
             if "preview" not in result:
-                self.status.update(error="storage", http=0)
+                self.status.update(error=result.get("error", "storage"), http=0)
+                self.load()
             self.changed.emit()
             if "preview" in result:
                 self.previewReady.emit(result["preview"])
@@ -733,16 +799,24 @@ class Recommendations(QObject):
         if result.get("error") in ("model", "unavailable"):
             self.models = {}
         if "cards" in result:
-            self.cards = result["cards"]
-            self.resultsChanged.emit()
+            turn = (result["prompt"], result["cards"])
+            # Find similar can start a fresh draft while a request is running.
+            active = result.get("conversation_id", self._conversation_id) == self._conversation_id
+            client = self.client
             try:
                 recent = request_history(self.profile.read())
-                self._save_history(recent + [(result["prompt"], self.cards)])
+                self._save_history(recent + [turn])
             except Exception:
                 self.status.update(error="storage")
+            if active and client == self.client:
+                if self.status["error"] == "storage":
+                    self._turns = []
+                    self.cards = result["cards"]
+                    self.resultsChanged.emit()
+                else:
+                    self._set_turns((self._turns + [turn])[-5:])
         elif action == "logout":
-            self.cards = []
-            self.resultsChanged.emit()
+            self.newConversation()
         self.load()
         if action == "login" and not result.get("error"):
             self.refreshModels()

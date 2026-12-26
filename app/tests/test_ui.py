@@ -225,20 +225,24 @@ class WindowTests(unittest.TestCase):
             self.click(self.find("objectName", "entry-add"))
             self.find("objectName", "entry-title").setProperty("text", title)
             self.click(self.find("objectName", "entry-watched"))
+            self.find("objectName", "entry-watches").setProperty("value", 3)
             self.click(self.find("objectName", "score-10"))
             self.click(self.find("objectName", "entry-save"))
             self.wait_for(lambda: not app.scanActive)
             self.assertEqual(app.librarySize, 1)
             card = app.libraryCard(0)
             self.assertEqual(card["personalRating"], 10)
+            self.assertEqual(card["playCount"], 3)
             self.assertEqual(card["kind"], "anime")
             app.openShow(card["id"])
             QTest.qWait(60)
+            self.assertEqual(self.find("objectName", "full-watches").property("text"), "Полных просмотров · 3")
             self.click(self.find("objectName", "score-3"))
             self.wait_for(lambda: not app.scanActive)
             self.assertEqual(app.selectedOverview["personalRating"], 3)
             self.click(self.find("objectName", "show-more"))
             self.click(self.find("objectName", "entry-edit"))
+            self.assertEqual(self.find("objectName", "entry-watches").property("value"), 3)
             self.click(self.find("text", "Удалить"))
             self.click(self.find("text", "Подтвердить удаление"))
             self.wait_for(lambda: not app.scanActive)
@@ -385,6 +389,99 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(api.profile.read()["feedback"], [])
         self.assertEqual(api.profile.read()["requests"], ["А", "Б"])
 
+    def test_conversational_picks_preview_retries_and_fresh_start(self):
+        from chatgpt import PRESETS
+        api = self.app.recommendations
+        api.plan.store.save(dict(client_id="sample", tokens={"test": True}))
+        requests, previews = [], []
+        api.previewReady.connect(previews.append)
+        title = "Необыкновенно длинное название вымышленного фильма " * 3
+
+        def fake(action, cancel, payload=None):
+            if action == "models":
+                return {"client": "sample", "models": list(PRESETS)}
+            requests.append(json.loads(payload["input"][0]["content"]))
+            # Third response is entirely repeats, fourth has one new pick.
+            order = [(1, 2), (3, 4), (2, 4), (3, 5), (1, 2)][len(requests) - 1]
+            return json.dumps([dict(title=title + str(i), year=2015, kind="movie", format="movie",
+                                    synopsis="Сюжет", why="Личная причина") for i in order])
+
+        api.plan.run = fake
+        api.setHistory(False)
+        self.click(self.find("objectName", "recommendations-open"))
+        self.wait_for(lambda: not api.state["busy"])
+        prompt = self.find("objectName", "recommendation-prompt")
+
+        def send(text):
+            prompt.setProperty("text", text)
+            self.click(self.find("text", "Уточнить" if api.lastPrompt else "Подобрать"))
+            self.wait_for(lambda: not api.state["busy"])
+
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            self.find("text", "Пять рекомендаций для вас")
+        send("Кино про путешествия")
+        self.assertNotIn("conversation", requests[0])
+        self.assertEqual(prompt.property("text"), "")
+        for width, height in ((1400, 900), (1020, 700)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.find("text", "#1")
+            label = self.find("text", title + "1")
+            self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
+            self.assertGreater(self.find("objectName", "recommendation-results").height(), 200)
+        api.preview("Похожее на второй вариант", False)
+        self.wait_for(lambda: bool(previews))
+        send("Похожее на второй вариант")
+        self.assertEqual(json.loads(previews[0]), requests[-1])
+        self.assertNotIn("viewing", requests[-1])
+        turn, = requests[-1]["conversation"]
+        self.assertEqual(turn["request"], requests[0]["request"])
+        self.assertEqual([(p["number"], p["title"]) for p in turn["picks"]], [(1, title + "1"), (2, title + "2")])
+        self.assertEqual(set(turn["picks"][0]), {"title", "year", "number", "kind", "format", "genres"})
+        send("Это уже смотрел")
+        self.assertEqual(api.state["error"], "repeated")
+        self.assertEqual(prompt.property("text"), "Это уже смотрел")
+        self.assertEqual(api.results[1]["title"], title + "4")
+        send("Что-нибудь мрачнее")
+        self.assertEqual(len(requests[-1]["conversation"]), 2)
+        self.assertEqual([p["title"] for p in api.results], [title + "5"])
+        self.assertEqual(api.state["count"], 3)
+        self.click(self.find("text", "Новая подборка"))
+        send("Новая тема")
+        self.assertNotIn("conversation", requests[-1])
+        self.click(self.find("text", "Мои вкусы"))
+        self.click(self.find("objectName", "taste-request-2"))
+        self.click(self.find("text", "Продолжить подборку"))
+        self.assertEqual(api.lastPrompt, "Похожее на второй вариант")
+        self.assertEqual(api.results[1]["title"], title + "4")
+        api.removeRequest(1)
+        self.assertFalse(api.lastPrompt or api.results)
+
+    def test_follow_up_context_expires_and_respects_profile_changes(self):
+        from recommendations import parse_cards
+        api = self.app.recommendations
+        previews = []
+        api.previewReady.connect(previews.append)
+        for i in range(7):
+            cards = parse_cards(json.dumps([dict(title=f"Film {i}", year=2012, kind="movie",
+                format="movie", synopsis="Story", why="Reason")]))
+            api._finish(dict(prompt=str(i), cards=cards))
+        api.preview("Next", False)
+        self.wait_for(lambda: len(previews) == 1)
+        self.assertEqual([turn["request"] for turn in json.loads(previews[0])["conversation"]], list("23456"))
+        api.removeRequest(2)
+        api.preview("Next", False)
+        self.wait_for(lambda: len(previews) == 2)
+        self.assertEqual([turn["request"] for turn in json.loads(previews[1])["conversation"]], list("2356"))
+        api.profile.save({})
+        api.preview("Next", False)
+        self.wait_for(lambda: not api.state["busy"])
+        self.assertEqual(len(previews), 2)
+        self.assertEqual(api.state["error"], "changed")
+        self.assertFalse(api.lastPrompt or api.results)
+
     def test_recommendations_local_profile_history_and_cards(self):
         from recommendations import Recommendations
         api = self.app.recommendations
@@ -444,6 +541,8 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "entry-watched"))
         self.click(self.find("objectName", "score-8"))
         self.click(self.find("objectName", "entry-save"))
+        self.click(self.find("text", "Новая подборка"))
+        self.find("objectName", "recommendation-prompt").setProperty("text", "Сериал")
         self.click(self.find("text", "Подобрать"))
         self.wait_for(lambda: not api.state["busy"])
         self.assertEqual(requests[-1]["viewing"]["personal_ratings"][0]["score"], 8)
@@ -456,6 +555,8 @@ class WindowTests(unittest.TestCase):
             self.assertGreater(self.find("objectName", "recommendation-results").height(), 200)
         self.click(self.find("text", "Больше похожего"))
         self.click(self.find("text", "Учитывать историю просмотров"))
+        self.click(self.find("text", "Новая подборка"))
+        self.find("objectName", "recommendation-prompt").setProperty("text", "Сериал")
         self.click(self.find("text", "Подобрать"))
         self.wait_for(lambda: not api.state["busy"])
         self.assertNotIn("viewing", requests[-1])
@@ -755,6 +856,37 @@ class WindowTests(unittest.TestCase):
         app.navigate("stats")
         QTest.qWait(50)
         self.find("text", "7 с")
+
+    def test_delete_history_outside_library(self):
+        app = self.app
+        title = "Очень длинное название вымышленного фильма " * 4
+        app.navigate("history")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.find("text", "История пока пуста")
+            with app.journal.db() as db:
+                db.executemany("""INSERT INTO sessions
+                    (path,series,title,label,started,seconds,day,finished)
+                    VALUES('gone.mkv','missing',?,'Фильм',?,60,?,1)""",
+                    [(title, 100+i, day) for i, day in enumerate(["2024-01-01", "2024-01-02", "2024-01-02"])])
+            app.activityChanged.emit()
+            QTest.qWait(70)
+            self.click(self.find("objectName", "history-delete-0"))
+            self.find("text", "Вся история этого фильма")
+            self.click(self.find("objectName", "history-all"))
+            self.click(self.find("text", "Отмена"))
+            self.assertEqual(len(app.history["rows"]), 2)
+            self.click(self.find("objectName", "history-delete-0"))
+            self.assertFalse(self.find("objectName", "history-all").property("checked"))
+            self.click(self.find("objectName", "history-confirm"))
+            self.assertEqual([r["day"] for r in app.history["rows"]], ["01.01.2024"])
+            self.assertEqual(app.statistics["days"], 1)
+            self.click(self.find("objectName", "history-delete-0"))
+            self.click(self.find("objectName", "history-all"))
+            self.click(self.find("objectName", "history-confirm"))
+            self.assertFalse(app.history["rows"])
+            self.assertEqual(app.statistics["days"], 0)
 
     def test_daily_history_expands_and_keeps_the_same_file_open(self):
         from datetime import datetime

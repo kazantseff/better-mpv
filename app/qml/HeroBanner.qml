@@ -141,6 +141,12 @@ Rectangle {
             spacing: 8
 
             Tag {
+                objectName: 'full-watches'
+                visible: root.detail && !!root.show?.playCount
+                text: T.t('Полных просмотров') + ' · ' + (root.show?.playCount || 0)
+                ink: T.green
+            }
+            Tag {
                 visible: root.preview && !!root.show?.personalRating
                 text: T.t('Моя оценка') + ' ' + (root.show?.personalRating || 0) + '/10'
                 ink: T.green

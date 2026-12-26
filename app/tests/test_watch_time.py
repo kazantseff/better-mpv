@@ -117,6 +117,81 @@ class WatchTimeTests(unittest.TestCase):
         self.assertFalse(self.ingest())
         self.assertEqual(self.session_seconds(), {yesterday.isoformat(): 165.5, today.isoformat(): 20.0})
 
+    def test_full_watches_count_sessions_across_days_and_episode_replays(self):
+        app = self.app
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        now = time.time()
+        days = {today.isoformat(): 15}
+        first = self.event("split", self.paths[0], {**days, yesterday.isoformat(): 60},
+                           started=datetime.combine(yesterday, dtime(23, 59)).timestamp(), at=now, finished=True)
+        replay = self.event("again", self.paths[0], days, started=now, at=now, finished=True)
+        partial = self.event("partial", self.paths[1], days, started=now, at=now, position=100)
+        self.append_ledger([first, replay, partial, first, replay])
+        self.assertTrue(self.ingest())
+        app._reload_library()
+        key = app.libraryCard(0)["id"]
+        app.openShow(key)
+        self.assertEqual(app.selectedEpisode(0, 0)["playCount"], 2)
+        self.assertEqual(app.selectedOverview["playCount"], 0)
+        app.markProgress(key, "", -1, True)
+        self.assertEqual(app.selectedOverview["playCount"], 0)
+        for i in (1, 2):
+            self.append_ledger([dict(partial, id=f"finish-{i}", finished=True)])
+            self.assertTrue(app.journal.ingest_ledger(app._resolve_watch_time, progress=False))
+            app._reload_library()
+            self.assertEqual(app.selectedOverview["playCount"], i)
+        app.markProgress(key, "", -1, False)
+        self.assertEqual(self.open().libraryCard(0)["playCount"], 2)
+
+    def test_history_removal_preserves_progress_and_blocks_ledger_replay(self):
+        app = self.app
+        now = time.time()
+        events = [self.event(str(i), path, {"2024-05-01": 40, "2024-05-02": 10},
+                             started=now-60, at=now, finished=True) for i, path in enumerate(self.paths)]
+        self.append_ledger(events)
+        self.ingest()
+        app._reload_library()
+        self.assertEqual(app.libraryCard(0)["playCount"], 1)
+        row = app.history["rows"][0]
+        self.assertFalse(app.journal.remove_history(row["key"], "wrong", True))
+        app.removeHistory(row["key"], row["historySeries"], False)
+        self.assertEqual(len(app.history["rows"]), 3)
+        self.append_ledger(events)
+        self.ingest()
+        self.assertEqual(len(app.history["rows"]), 3)
+        progress = self.progress_row(self.paths[0])
+        with app.journal.db() as db:
+            db.execute("INSERT INTO sessions(path,series,title,day,started,seconds) VALUES(?,?,?,?,?,?)",
+                       ("other", "unrelated", row["title"], "2024-04-01", now, 10))
+        row = app.history["rows"][0]
+        app.removeHistory(row["key"], row["historySeries"], True)
+        self.assertEqual(app.libraryCard(0)["playCount"], 0)
+        self.assertEqual(self.progress_row(self.paths[0]), progress)
+        self.append_ledger(events)
+        self.ingest()
+        self.assertEqual([r["series"] for r in app.history["rows"]], ["unrelated"])
+        self.append_ledger([dict(events[0], id="fresh")])
+        self.ingest()
+        self.assertEqual(len(app.history["rows"]), 3)
+
+    def test_movie_watches_from_local_samples_survive_relink(self):
+        app = self.app
+        video = self.root / "Films" / "Example.mkv"
+        video.parent.mkdir()
+        video.write_bytes(b"synthetic footage")
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")]), "")
+        hit = app._episode_index[normalize_key(video)]
+        raw = dict(default_state(), path=str(video), connected=True, idle=False, duration=500, paused=False)
+        for start in (100, 495, 495):
+            for t in range(4):
+                app.journal.sample(dict(raw, position=start + t), hit, "Example", now=t)
+                app.journal.flush()
+            app.journal.sample(default_state(), None, "", now=4)
+        video.rename(video.with_name("Moved.mkv"))
+        app._reload_library(True)
+        self.assertEqual(app.libraryCard(0)["playCount"], 2)
+
     def test_late_ledger_and_saved_picks_survive_an_episode_move(self):
         from recommendations import parse_cards
         app = self.app
@@ -352,7 +427,7 @@ class WatchTimeTests(unittest.TestCase):
             result = subprocess.run(
                 [mpv, "--no-config", "--no-video", "--ao=null", f"--script={script}",
                  f"--script-opts=watch_time-ledger_file={ledger},watch_time-flush_interval=1",
-                 str(media)],
+                 str(media), str(media)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=15,
@@ -364,6 +439,10 @@ class WatchTimeTests(unittest.TestCase):
             self.assertTrue(events)
             self.assertEqual(events[-1]["path"], str(media))
             self.assertGreater(events[-1]["total"], 1.0)
+            from journal import Journal
+            journal = Journal(root, ledger)
+            journal.ingest_ledger(lambda *_: dict(series="sample"))
+            self.assertEqual(journal.play_counts()[normalize_key(media)], 2)
             self.assertGreater(events[-1]["days"].get(date.today().isoformat(), 0), 1.0)
 
 

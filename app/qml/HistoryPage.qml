@@ -31,6 +31,67 @@ ListView {
         expanded = next
     }
 
+    Popup {
+        id: removal
+        property var row: ({})
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(560, parent.width - 48)
+        padding: 24
+        modal: true
+        focus: true
+        onOpened: cancel.forceActiveFocus()
+        background: Rectangle { radius: T.radiusLg; color: T.panel; border.color: T.line }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                text: T.t('Удалить из истории')
+                color: T.ink; font.family: T.family; font.pixelSize: 22; font.bold: true
+            }
+            Text {
+                Layout.fillWidth: true
+                text: [removal.row.title, removal.row.label].filter(Boolean).join(' · ')
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 4
+                elide: Text.ElideRight
+                color: T.ink; font.family: T.family; font.pixelSize: 16
+            }
+            RadioButton {
+                id: daily
+                text: T.t('Сеансы за этот день') + ' · ' + (removal.row.day || '')
+                font.family: T.family; font.pixelSize: 15
+            }
+            RadioButton {
+                id: whole
+                objectName: 'history-all'
+                text: removal.row.movie ? T.t('Вся история этого фильма') :
+                                          T.t('Вся история этого названия, включая все серии')
+                font.family: T.family; font.pixelSize: 15
+            }
+            Text {
+                Layout.fillWidth: true
+                text: T.t('История будет удалена навсегда. Файлы и прогресс просмотра сохранятся.')
+                wrapMode: Text.Wrap
+                color: T.muted; font.family: T.family; font.pixelSize: 15
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                UiButton { id: cancel; text: T.t('Отмена'); onClicked: removal.close() }
+                UiButton {
+                    objectName: 'history-confirm'
+                    text: T.t('Удалить')
+                    ink: T.danger
+                    onClicked: {
+                        const row = removal.row
+                        removal.close()
+                        app.removeHistory(row.key, row.historySeries, whole.checked)
+                    }
+                }
+            }
+        }
+    }
+
     delegate: Item {
         id: entry
         required property int index
@@ -160,6 +221,17 @@ ListView {
                             font.family: T.family; font.pixelSize: 14; font.weight: Font.DemiBold
                         }
                         UiIcon { glyph: entry.opened ? 'expand_less' : 'expand_more'; color: T.accent }
+                    }
+                }
+                IconButton {
+                    objectName: 'history-delete-' + entry.index
+                    flatStyle: true; glyph: 'delete_outline'
+                    ink: hovered ? T.danger : T.muted
+                    hint: T.t('Удалить из истории')
+                    onClicked: {
+                        removal.row = entry.modelData
+                        daily.checked = true
+                        removal.open()
                     }
                 }
                 IconButton {
