@@ -62,6 +62,13 @@ class PlayerTests(unittest.TestCase):
             self.ipc.get_properties(("path", "duration"))
         self.assertFalse(self.ipc._pending)
 
+    def test_mute_and_unknown_action_routing(self):
+        ipc = Mock()
+        self.player._dispatch(ipc, "mute_toggle", {})
+        ipc.command.assert_called_once_with(["cycle", "mute"])
+        with self.assertRaises(PlayerError):
+            self.player._dispatch(ipc, "unknown", {})
+
     def test_temporary_speed_restores_actual_rate(self):
         ipc = Mock()
         ipc.get_property.return_value = 1.375
