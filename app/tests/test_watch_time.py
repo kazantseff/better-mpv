@@ -144,6 +144,37 @@ class WatchTimeTests(unittest.TestCase):
         app.markProgress(key, "", -1, False)
         self.assertEqual(self.open().libraryCard(0)["playCount"], 2)
 
+    def test_history_removal_preserves_progress_and_blocks_ledger_replay(self):
+        app = self.app
+        now = time.time()
+        events = [self.event(str(i), path, {"2024-05-01": 40, "2024-05-02": 10},
+                             started=now-60, at=now, finished=True) for i, path in enumerate(self.paths)]
+        self.append_ledger(events)
+        self.ingest()
+        app._reload_library()
+        self.assertEqual(app.libraryCard(0)["playCount"], 1)
+        row = app.history["rows"][0]
+        self.assertFalse(app.journal.remove_history(row["key"], "wrong", True))
+        app.removeHistory(row["key"], row["historySeries"], False)
+        self.assertEqual(len(app.history["rows"]), 3)
+        self.append_ledger(events)
+        self.ingest()
+        self.assertEqual(len(app.history["rows"]), 3)
+        progress = self.progress_row(self.paths[0])
+        with app.journal.db() as db:
+            db.execute("INSERT INTO sessions(path,series,title,day,started,seconds) VALUES(?,?,?,?,?,?)",
+                       ("other", "unrelated", row["title"], "2024-04-01", now, 10))
+        row = app.history["rows"][0]
+        app.removeHistory(row["key"], row["historySeries"], True)
+        self.assertEqual(app.libraryCard(0)["playCount"], 0)
+        self.assertEqual(self.progress_row(self.paths[0]), progress)
+        self.append_ledger(events)
+        self.ingest()
+        self.assertEqual([r["series"] for r in app.history["rows"]], ["unrelated"])
+        self.append_ledger([dict(events[0], id="fresh")])
+        self.ingest()
+        self.assertEqual(len(app.history["rows"]), 3)
+
     def test_movie_watches_from_local_samples_survive_relink(self):
         app = self.app
         video = self.root / "Films" / "Example.mkv"

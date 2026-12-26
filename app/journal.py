@@ -124,6 +124,7 @@ class Journal:
                     title TEXT, label TEXT, started REAL, seconds REAL, day TEXT, finished INT,
                     source_id TEXT);
                 CREATE INDEX IF NOT EXISTS calendar ON sessions(day);
+                CREATE TABLE IF NOT EXISTS removed_sessions (source_id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS ledger_state (path TEXT PRIMARY KEY, offset INTEGER,
                     size INTEGER, mtime REAL, ino INTEGER, tail BLOB);
             """)
@@ -523,6 +524,8 @@ class Journal:
                 start_day = datetime.fromtimestamp(started).date().isoformat()
                 for day_text, seconds in clean_days.items():
                     source_id = f"lua:{session_id}|{day_text}"
+                    if db.execute("SELECT 1 FROM removed_sessions WHERE source_id=?", (source_id,)).fetchone():
+                        continue
                     if day_text == start_day:
                         seg_started = started
                     else:
@@ -576,6 +579,34 @@ class Journal:
                     changed = True
         return changed
 
+    def remove_history(self, key, series, all_days):
+        """Delete a displayed file/day or the recorded title, including off-screen days."""
+        day, _, path = key.partition("|")
+        if not path or not _parse_day(day):
+            return False
+        with self.db() as db:
+            db.create_function("file_key", 1, normalize_key)
+            db.execute("BEGIN IMMEDIATE")
+            # Recheck the selected row in case the library changed during confirmation.
+            if not db.execute("""SELECT 1 FROM sessions WHERE day=? AND file_key(path)=?
+                                 AND coalesce(series,'')=?""", (day, path, series)).fetchone():
+                return False
+            if all_days and series:
+                where, args = "series=?", (series,)
+            elif all_days:
+                where, args = "file_key(path)=? AND coalesce(series,'')=''", (path,)
+            else:
+                where, args = "day=? AND file_key(path)=?", (day, path)
+            # The external ledger can be rotated or replayed. Keep only the IDs
+            # of erased daily segments so later watches of the same file still count.
+            db.execute(f"""INSERT OR IGNORE INTO removed_sessions
+                           SELECT source_id FROM sessions WHERE {where} AND source_id LIKE 'lua:%'""", args)
+            removed = db.execute(f"DELETE FROM sessions WHERE {where} RETURNING id", args).fetchall()
+        if self.current and (self.current["id"],) in removed:
+            # Start a new sample instead of rewriting the erased cumulative row.
+            self.current = self.last = None
+        return True
+
     def history(self, views, limit, episode_display=None):
         """One card per file and recorded local day, newest activity first."""
         views = views or {}
@@ -608,7 +639,8 @@ class Journal:
                     last_day = day
                     view, ep = library.get(file_key, (views.get(series, {}), {}))
                     # Old sessions store the localized movie label at playback time.
-                    if view.get("kind") == "movie" or label in ("Фильм", ENGLISH["Фильм"]):
+                    movie = view.get("kind") == "movie" or label in ("Фильм", ENGLISH["Фильм"])
+                    if movie:
                         label = tr("Фильм")
                     else:
                         label = ep.get("label") or label or ""
@@ -619,6 +651,7 @@ class Journal:
                         label = f"{label} · {episode_title}" if label else episode_title
                     groups[key] = dict(
                         key=f"{day}|{file_key}", series=view.get("id", series),
+                        historySeries=series or "", movie=movie,
                         title=view.get("displayTitle") or title, label=label,
                         day=(_parse_day(day) or datetime.fromtimestamp(started).date()).strftime("%d.%m.%Y"),
                         poster=view.get("posterUrl", ""), available=bool(view),

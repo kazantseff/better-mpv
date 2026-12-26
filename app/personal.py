@@ -387,6 +387,19 @@ class PersonalBridge(QObject):
         self._history_limit += 100
         self.activityChanged.emit()
 
+    @Slot(str, str, bool)
+    def removeHistory(self, key, series, all_days):
+        try:
+            removed = self.journal.remove_history(key, series, all_days)
+        except sqlite3.Error:
+            self.logger.exception("Cannot remove history")
+            removed = False
+        self.activityChanged.emit()
+        if removed:
+            self._reload_library()
+        else:
+            self.toast.emit(tr("Не удалось удалить запись из истории"), "error")
+
     @Property("QVariantMap", notify=activityChanged)
     def statistics(self):
         return self.journal.stats(self._by_id)

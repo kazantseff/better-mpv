@@ -36,6 +36,8 @@ Use the speed button on the playback bar for 0.5× to 3× playback. Enter a cust
 
 In **History**, each movie or episode appears once per day. The row shows the first start time and total time watched. Select the session count to see each start time and duration. The arrow at the right opens the title in your library.
 
+Use the trash icon on any History row, including **Outside library** entries. Choose the selected movie or episode’s sessions for that day, or all days for the entire title (including all episodes). Confirm with **Delete**. This permanently removes those sessions from BetterMPV and updates watch counts and statistics. Files, resume progress, manual watch marks and the external mpv log stay unchanged.
+
 **Full watches** on a title page counts completed playback sessions in your recorded history, including the first watch. Two finishes on the same day count twice. A session crossing midnight counts once. Partial plays and manual watch status changes do not add watches. Turning off history recording stops new counts. Resetting progress keeps them.
 
 For series and anime, each episode shows its own count. The title count is the number of times you finished every listed episode, including retained episodes. Adding new episodes can lower it until you catch up. Zero counts are hidden. For a title without files, check **Watched** in its editor and enter the count yourself.

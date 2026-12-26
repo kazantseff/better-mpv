@@ -857,6 +857,37 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(50)
         self.find("text", "7 с")
 
+    def test_delete_history_outside_library(self):
+        app = self.app
+        title = "Очень длинное название вымышленного фильма " * 4
+        app.navigate("history")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.find("text", "История пока пуста")
+            with app.journal.db() as db:
+                db.executemany("""INSERT INTO sessions
+                    (path,series,title,label,started,seconds,day,finished)
+                    VALUES('gone.mkv','missing',?,'Фильм',?,60,?,1)""",
+                    [(title, 100+i, day) for i, day in enumerate(["2024-01-01", "2024-01-02", "2024-01-02"])])
+            app.activityChanged.emit()
+            QTest.qWait(70)
+            self.click(self.find("objectName", "history-delete-0"))
+            self.find("text", "Вся история этого фильма")
+            self.click(self.find("objectName", "history-all"))
+            self.click(self.find("text", "Отмена"))
+            self.assertEqual(len(app.history["rows"]), 2)
+            self.click(self.find("objectName", "history-delete-0"))
+            self.assertFalse(self.find("objectName", "history-all").property("checked"))
+            self.click(self.find("objectName", "history-confirm"))
+            self.assertEqual([r["day"] for r in app.history["rows"]], ["01.01.2024"])
+            self.assertEqual(app.statistics["days"], 1)
+            self.click(self.find("objectName", "history-delete-0"))
+            self.click(self.find("objectName", "history-all"))
+            self.click(self.find("objectName", "history-confirm"))
+            self.assertFalse(app.history["rows"])
+            self.assertEqual(app.statistics["days"], 0)
+
     def test_daily_history_expands_and_keeps_the_same_file_open(self):
         from datetime import datetime
         import i18n
