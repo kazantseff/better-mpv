@@ -409,6 +409,16 @@ class WatchTimeTests(unittest.TestCase):
         self.assertIsNotNone(app.journal.current)
         self.assertEqual(app.journal.current["path"], normalize_key(self.paths[0]))
 
+    def test_playback_index_covers_legacy_segments_and_exact_ids(self):
+        journal = self.app.journal
+        with journal.db() as db:
+            db.executemany("INSERT INTO sessions(source_id,finished) VALUES(?,0)",
+                           [("lua:ab|2024-01-01",), ("lua:a|2024-01-01",), ("lua:a|2024-01-02",)])
+            sql = "UPDATE sessions SET finished=1 WHERE finished=0 AND playback_id=?"
+            plan = db.execute("EXPLAIN QUERY PLAN " + sql, ("lua:a",)).fetchall()
+            self.assertIn("sessions_playback", str(plan))
+            self.assertEqual(db.execute(sql, ("lua:a",)).rowcount, 2)
+
     def test_existing_journal_schema_migrates_to_ledger(self):
         import sqlite3
         from journal import Journal

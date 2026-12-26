@@ -137,6 +137,13 @@ class Journal:
             columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
             if "source_id" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN source_id TEXT")
+            # A generated column covers existing databases and both recording paths.
+            # SQLite stores the generated keys in the index, including pre-migration rows.
+            if "playback_id" not in {row[1] for row in db.execute("PRAGMA table_xinfo(sessions)")}:
+                db.execute("""ALTER TABLE sessions ADD COLUMN playback_id TEXT AS (
+                    CASE WHEN instr(source_id, '|') > 0
+                    THEN substr(source_id, 1, instr(source_id, '|') - 1) END) VIRTUAL""")
+            db.execute("CREATE INDEX IF NOT EXISTS sessions_playback ON sessions(playback_id)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_source ON sessions(source_id)")
             db.execute("CREATE INDEX IF NOT EXISTS completed_sessions ON sessions(path, source_id) "
                        "WHERE finished=1 AND seconds>0")
@@ -263,8 +270,7 @@ class Journal:
         counts = Counter()
         with self.db() as db:
             for path, count in db.execute("""
-                SELECT path, COUNT(DISTINCT CASE WHEN instr(source_id, '|') > 0
-                    THEN substr(source_id, 1, instr(source_id, '|') - 1) ELSE id END)
+                SELECT path, COUNT(DISTINCT coalesce(playback_id, id))
                 FROM sessions WHERE finished=1 AND seconds>0 GROUP BY path
             """):
                 counts[normalize_key(path)] += count
@@ -592,10 +598,9 @@ class Journal:
                             )
                             changed = True
                 if finished:
-                    prefix = f"lua:{session_id}|"
                     cur = db.execute(
-                        "UPDATE sessions SET finished=1 WHERE finished=0 AND substr(source_id, 1, ?)=?",
-                        (len(prefix), prefix),
+                        "UPDATE sessions SET finished=1 WHERE finished=0 AND playback_id=?",
+                        (f"lua:{session_id}",),
                     )
                     if cur.rowcount > 0:
                         changed = True
