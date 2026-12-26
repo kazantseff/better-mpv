@@ -19,6 +19,11 @@ from views.models import PlayerView
 from views.shows import EMPTY_EPISODE
 
 
+def playing_path(state: PlayerState) -> str:
+    path = state.get("path")
+    return path if state.get("running") and not state.get("idle") and isinstance(path, str) else ""
+
+
 @dataclass(eq=False)
 class MediaTitles:
     window: WindowContext
@@ -34,13 +39,13 @@ class MediaTitles:
 
     def desired(self) -> tuple[str, str]:
         """Build the mpv title from the series, episode code and episode title."""
-        path = self.playing_path()
-        if not path:
-            return "", ""
+        path = playing_path(self.session.raw)
         current = self.session.view.get("current")
-        if not isinstance(current, dict) or not current.get("inLibrary"):
+        if not path or "://" in path or not current or not current.get("inLibrary"):
             return "", ""
-        if not self.same_path(path, str(current.get("path") or "")):
+        if not current.get("path") or os.path.normcase(os.path.normpath(path)) != os.path.normcase(
+            os.path.normpath(current["path"])
+        ):
             return "", ""
         show_title = str(current.get("showTitle") or "").strip()
         if not show_title:
@@ -51,14 +56,9 @@ class MediaTitles:
             if year and year not in title:
                 title = f"{title} ({year})"
             return path, title
-        parts = [show_title]
         label = str(current.get("label") or "").strip()
-        if label:
-            parts.append(label)
-        episode_title = str(current.get("episodeTitle") or "").strip()
-        if episode_title:
-            parts.append(episode_title)
-        return path, " · ".join(parts)
+        episode = str(current.get("episodeTitle") or "").strip()
+        return path, " · ".join(filter(None, (show_title, label, episode)))
 
     def sync(self, force: bool = False) -> None:
         if self.window.lifetime.closing:
@@ -106,23 +106,6 @@ class MediaTitles:
                         self.window.logger.debug("media title was not applied")
                     except (RuntimeError, OSError):
                         pass
-
-    @staticmethod
-    def same_path(first: str, second: str) -> bool:
-        first = str(first or "")
-        second = str(second or "")
-        if not first or not second:
-            return first == second
-        return os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(second))
-
-    def playing_path(self) -> str:
-        raw = self.session.raw
-        if not raw.get("running") or raw.get("idle"):
-            return ""
-        path = raw.get("path")
-        if not isinstance(path, str) or not path or "://" in path:
-            return ""
-        return path
 
     def cancel(self) -> None:
         with self.media_title_lock:
@@ -204,10 +187,6 @@ class PlayerPresenter:
             if key not in ("tracks", "position", "positionText", "remainingText")
         }
 
-    @property
-    def player_indicator(self) -> dict[str, Any]:
-        return self.playback_summary
-
     def notify_panel(self) -> None:
         # Position updates can reuse artwork, menus and tracks.
         if self.panel_source is not self.state.session.view:
@@ -248,28 +227,22 @@ class PlayerPresenter:
         if self.update_time_only(raw):
             return
         previous = session.raw
-        old_playing_path = (
-            previous.get("path") if (previous.get("running") and not previous.get("idle")) else ""
-        )
-        old_idle = previous.get("idle")
-        old_paused = previous.get("paused")
-        old_running = bool(previous.get("running"))
+        old_path = playing_path(previous)
+        running = bool(raw.get("running"))
+        running_changed = running != bool(previous.get("running"))
         session.raw = raw
         session.view = self.player_snapshot()
         self.window.events.player_changed.emit()
         self.views.headings.refresh()
         self.views.lookups.request_current_episode_ratings(raw)
-        new_playing_path = raw.get("path") if (raw.get("running") and not raw.get("idle")) else ""
-        playing_changed = old_playing_path != new_playing_path or old_running != bool(raw.get("running"))
-        if playing_changed:
+        changed = running_changed or old_path != playing_path(raw)
+        if changed:
             self.controls.cancel_hold()
-        self.titles.sync(force=playing_changed)
-        if playing_changed:
-            self.controls.commands.playback_changed(bool(raw.get("running")), bool(old_playing_path))
+        self.titles.sync(force=changed)
+        if changed:
+            self.controls.commands.playback_changed(running, bool(old_path))
             self.state.scan.schedule(600)
         if self.state.location.page == "status" and (
-            old_running != bool(raw.get("running"))
-            or old_idle != raw.get("idle")
-            or old_paused != raw.get("paused")
+            running_changed or any(previous.get(k) != raw.get(k) for k in ("idle", "paused"))
         ):
             self.status_page.refresh()

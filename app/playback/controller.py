@@ -54,28 +54,25 @@ class PlaybackController:
         return actual, position, episode_match["show"]["id"]
 
     def start_play(self, actual_path: str, position: float, show_id: str) -> None:
-        session = self.state.session
-        if session.busy:
-            return
-        session.busy = True
-        session.style_path = session.level_path = ""
-        session.busy_text = tr("Открываю видео…")
-        self.window.events.busy_changed.emit()
-        self.views.pages.leave_show()
-        self.views.pages.change_page("player")
-        self.views.headings.refresh()
-        self._open_player(actual_path, self.views.preferences.resume_start(position))
+        self._open_player(actual_path, position)
 
     def launch_player(self) -> None:
-        session = self.state.session
-        if session.busy:
-            return
-        session.busy = True
-        session.busy_text = tr("Запускаю mpv…")
-        self.window.events.busy_changed.emit()
         self._open_player()
 
     def _open_player(self, path: str | None = None, position: float = 0.0) -> None:
+        session = self.state.session
+        if session.busy:
+            return
+        session.busy = True
+        if path is not None:
+            session.style_path = session.level_path = ""
+        session.busy_text = tr("Запускаю mpv…") if path is None else tr("Открываю видео…")
+        self.window.events.busy_changed.emit()
+        if path is not None:
+            self.views.pages.leave_show()
+            self.views.pages.change_page("player")
+            self.views.headings.refresh()
+            position = self.views.preferences.resume_start(position)
         action = "launch" if path is None else "play"
 
         def run() -> None:

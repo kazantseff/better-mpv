@@ -30,6 +30,19 @@ FILE_ACTIONS = frozenset(
 )
 
 
+SIMPLE_COMMANDS = {
+    "play_pause": ("cycle", "pause"),
+    "mute_toggle": ("cycle", "mute"),
+    "subtitles_toggle": ("cycle", "sub-visibility"),
+    "blur": ("script-binding", "censor-blur-toggle"),
+    "night": ("script-binding", "comfort-night-mode"),
+    "sleep": ("script-binding", "comfort-sleep-timer"),
+    "skip_accept": ("script-message", "intro-skip-accept"),
+    "skip_cancel": ("script-message", "intro-skip-cancel"),
+    "next_episode": ("script-message", "next-episode"),
+}
+
+
 class PlayerCommands:
     def __init__(self, settings: dict[str, Any]):
         self.settings = settings
@@ -67,13 +80,13 @@ class PlayerCommands:
             self.send_language(ipc)
         elif action == "keypress":
             ipc.command(["keypress", params["key"]])
-        elif action == "play_pause":
-            ipc.command(["cycle", "pause"])
+        elif action in SIMPLE_COMMANDS:
+            ipc.command(list(SIMPLE_COMMANDS[action]))
         elif action == "pause":
             ipc.command(["set_property", "pause", bool(params.get("paused"))])
         elif action in {"speed", "boost", "end_boost"}:
             self._change_speed(ipc, action, params)
-        elif action in {"seek", "seek_by", "volume", "volume_by", "mute_toggle", "audio", "subtitle"}:
+        elif action in {"seek", "seek_by", "volume", "volume_by", "audio", "subtitle"}:
             self._change_media(ipc, action, params)
         else:
             self._script_or_style(ipc, action, params)
@@ -107,22 +120,19 @@ class PlayerCommands:
         elif action == "volume_by":
             # Apply repeats against mpv's current volume, even between UI updates.
             ipc.command(["add", "volume", number(params.get("delta"), 0.0)])
-        elif action == "mute_toggle":
-            ipc.command(["cycle", "mute"])
-        elif action == "audio":
-            track_id = int(number(params.get("id"), 0))
-            if track_id <= 0:
-                raise PlayerError(tr("Некорректная аудиодорожка"))
-            ipc.command(["set_property", "aid", track_id])
-        elif action == "subtitle":
+        else:
+            subtitle = action == "subtitle"
             raw_id = params.get("id")
-            if raw_id in (None, "", 0, "0", "no", "off", False):
+            if subtitle and raw_id in (None, "", 0, "0", "no", "off", False):
                 ipc.command(["set_property", "sid", "no"])
-            else:
-                track_id = int(number(raw_id, 0))
-                if track_id <= 0:
-                    raise PlayerError(tr("Некорректная дорожка субтитров"))
-                ipc.command(["set_property", "sid", track_id])
+                return
+            track_id = int(number(raw_id))
+            if track_id <= 0:
+                raise PlayerError(
+                    tr("Некорректная дорожка субтитров") if subtitle else tr("Некорректная аудиодорожка")
+                )
+            ipc.command(["set_property", "sid" if subtitle else "aid", track_id])
+            if subtitle:
                 ipc.command(["set_property", "sub-visibility", True])
 
     def _script_or_style(self, ipc, action, params):
@@ -141,10 +151,6 @@ class PlayerCommands:
             ipc.command(["script-message", action])
         elif action == "visibility":
             ipc.command(["set_property", "sub-visibility", params["visible"]])
-        elif action == "subtitles_toggle":
-            ipc.command(["cycle", "sub-visibility"])
-        elif action == "blur":
-            ipc.command(["script-binding", "censor-blur-toggle"])
         elif action == "levels":
             filters = ipc.get_property("af")
             enable = params["enabled"]
@@ -162,16 +168,6 @@ class PlayerCommands:
             ipc.command(["set_property", "file-local-options/sub-delay", str(params["delay"])])
         elif action == "sub_style":
             self._apply_subtitles(ipc, params["style"])
-        elif action == "night":
-            ipc.command(["script-binding", "comfort-night-mode"])
-        elif action == "sleep":
-            ipc.command(["script-binding", "comfort-sleep-timer"])
-        elif action == "skip_accept":
-            ipc.command(["script-message", "intro-skip-accept"])
-        elif action == "skip_cancel":
-            ipc.command(["script-message", "intro-skip-cancel"])
-        elif action == "next_episode":
-            ipc.command(["script-message", "next-episode"])
         else:
             raise PlayerError(tr("Неизвестное действие: {}").format(action))
 

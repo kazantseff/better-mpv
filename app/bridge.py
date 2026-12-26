@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from functools import partial
 from typing import Any, Concatenate
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
@@ -28,6 +29,10 @@ def action[R, **P](
     invoke.__name__ = name
     Slot(*args, result=result)(invoke)
     return invoke
+
+
+def command(name: str, action_name: str) -> Callable[[ControlBridge], None]:
+    return action(name, lambda app: partial(app.commands.send, action_name))
 
 
 class ControlBridge(QObject):
@@ -146,7 +151,7 @@ class ControlBridge(QObject):
     playbackSummary = view(QVARIANT_MAP, lambda app: app.now_playing.playback_summary, playerChanged)
     playerTime = view(QVARIANT_MAP, lambda app: app.now_playing.player_time, playerChanged)
     playerPanel = view(QVARIANT_MAP, lambda app: app.now_playing.player_panel, playerPanelChanged)
-    playerIndicator = view(QVARIANT_MAP, lambda app: app.now_playing.player_indicator, playerPanelChanged)
+    playerIndicator = view(QVARIANT_MAP, lambda app: app.now_playing.playback_summary, playerPanelChanged)
     embeddedVideo = view(bool, lambda app: app.controls.embedded_video, playerPanelChanged)
     following = view(QSTRING_LIST, lambda app: app.preferences.following, optionsChanged)
     languageId = view(str, lambda app: app.preferences.language_id, languageChanged)
@@ -281,18 +286,31 @@ class ControlBridge(QObject):
     setSpeed = action("setSpeed", lambda app: app.controls.set_speed, float)
     fastForward = action("fastForward", lambda app: app.controls.fast_forward, bool)
     bindPlaybackKeys = action("bindPlaybackKeys", lambda app: app.controls.bind_playback_keys, QObject)
-    togglePause = action("togglePause", lambda app: app.controls.toggle_pause)
-    seek = action("seek", lambda app: app.controls.seek, float)
-    seekBy = action("seekBy", lambda app: app.controls.seek_by, float)
-    setVolume = action("setVolume", lambda app: app.controls.set_volume, float)
-    adjustVolume = action("adjustVolume", lambda app: app.controls.adjust_volume, float)
-    toggleMute = action("toggleMute", lambda app: app.controls.toggle_mute)
+    togglePause = command("togglePause", "play_pause")
+
+    @Slot(float)
+    def seek(self, position: float) -> None:
+        self.components.commands.send("seek", {"position": float(position)})
+
+    @Slot(float)
+    def seekBy(self, delta: float) -> None:
+        self.components.commands.send("seek_by", {"delta": float(delta)})
+
+    @Slot(float)
+    def setVolume(self, value: float) -> None:
+        self.components.commands.send("volume", {"value": float(value)})
+
+    @Slot(float)
+    def adjustVolume(self, delta: float) -> None:
+        self.components.commands.send("volume_by", {"delta": delta})
+
+    toggleMute = command("toggleMute", "mute_toggle")
     selectAudio = action("selectAudio", lambda app: app.controls.select_audio, int)
     selectSubtitle = action("selectSubtitle", lambda app: app.controls.select_subtitle, str)
-    toggleSubtitles = action("toggleSubtitles", lambda app: app.controls.toggle_subtitles)
+    toggleSubtitles = command("toggleSubtitles", "subtitles_toggle")
     playerAction = action("playerAction", lambda app: app.controls.player_action, str)
-    skipAccept = action("skipAccept", lambda app: app.controls.skip_accept)
-    skipCancel = action("skipCancel", lambda app: app.controls.skip_cancel)
+    skipAccept = command("skipAccept", "skip_accept")
+    skipCancel = command("skipCancel", "skip_cancel")
     nextEpisode = action("nextEpisode", lambda app: app.controls.next_episode)
     followReleases = action("followReleases", lambda app: app.preferences.follow_releases, str, bool)
     setLanguage = action("setLanguage", lambda app: app.options.set_language, str)

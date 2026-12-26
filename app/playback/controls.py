@@ -84,9 +84,13 @@ class CommandDispatcher:
         self.request_sync.emit()
         if error and action in ("seek", "volume"):
             self.window.events.sliders_reset.emit()
-        if not error and action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):
-            self.scan_state.schedule(500 if action == "next_episode" else 900)
+        if not error:
+            self._schedule_scan(action)
         self.run_next_command()
+
+    def _schedule_scan(self, action: str) -> None:
+        if action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):
+            self.scan_state.schedule(500 if action == "next_episode" else 900)
 
     def send(self, action: str, params: dict[str, Any] | None = None) -> None:
         if self.session.busy:
@@ -97,16 +101,13 @@ class CommandDispatcher:
             return
         try:
             self.player_manager.command(action, params or {}, expected_path=self.command_path(action))
-        except PlayerError as exc:
-            self.window.events.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
-            return
-        except Exception as exc:  # noqa: BLE001
-            self.window.logger.exception("player command failed: %s", action)
+        except Exception as exc:
+            if not isinstance(exc, PlayerError):
+                self.window.logger.exception("player command failed: %s", action)
             self.window.events.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
             return
         self.request_sync.emit()
-        if action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):
-            self.scan_state.schedule(900 if action != "next_episode" else 500)
+        self._schedule_scan(action)
 
     def clear(self) -> None:
         self.pending.clear()
@@ -143,12 +144,8 @@ class PlaybackControls(QObject):
 
     @property
     def embedded_video(self):
-        return bool(
-            self.session.raw.get("embedded")
-            and self.session.raw.get("path")
-            and not self.session.raw.get("idle")
-            and self.session.raw.get("running")
-        )
+        raw = self.session.raw
+        return bool(raw.get("embedded") and raw.get("path") and not raw.get("idle") and raw.get("running"))
 
     def video_key(self, key: str) -> None:
         if self.embedded_video and key in VIDEO_KEYS:
@@ -186,7 +183,7 @@ class PlaybackControls(QObject):
                     tap = self.space_timer.isActive()
                     self.cancel_hold()
                     if tap and source.property("spaceEnabled"):
-                        self.toggle_pause()
+                        self.commands.send("play_pause")
                 return True
             if (
                 event.type() == QEvent.Type.KeyPress
@@ -198,24 +195,6 @@ class PlaybackControls(QObject):
                 self.space_timer.start(350)
                 return True
         return False
-
-    def toggle_pause(self) -> None:
-        self.commands.send("play_pause")
-
-    def seek(self, position: float) -> None:
-        self.commands.send("seek", {"position": float(position)})
-
-    def seek_by(self, delta: float) -> None:
-        self.commands.send("seek_by", {"delta": float(delta)})
-
-    def set_volume(self, value: float) -> None:
-        self.commands.send("volume", {"value": float(value)})
-
-    def adjust_volume(self, delta: float) -> None:
-        self.commands.send("volume_by", {"delta": delta})
-
-    def toggle_mute(self) -> None:
-        self.commands.send("mute_toggle")
 
     def select_audio(self, track_id: int) -> None:
         self.tracks.remember_selected("audio", track_id)
@@ -233,18 +212,9 @@ class PlaybackControls(QObject):
                 return
             self.commands.send("subtitle", {"id": track_id})
 
-    def toggle_subtitles(self) -> None:
-        self.commands.send("subtitles_toggle")
-
     def player_action(self, command: str) -> None:
         if command in ("blur", "night", "sleep"):
             self.commands.send(command)
-
-    def skip_accept(self) -> None:
-        self.commands.send("skip_accept")
-
-    def skip_cancel(self) -> None:
-        self.commands.send("skip_cancel")
 
     def next_episode(self) -> None:
         self.commands.send("next_episode")
