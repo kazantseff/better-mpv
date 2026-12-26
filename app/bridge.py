@@ -18,10 +18,7 @@ from typing import Any
 
 from PySide6.QtCore import (
     Property,
-    QAbstractListModel,
-    QModelIndex,
     QObject,
-    Qt,
     QTimer,
     QUrl,
     Signal,
@@ -33,7 +30,10 @@ import storage_delete
 import viewmodel as vm
 from config import APP_VERSION, load_settings, save_library_folders
 from diagnostics import setup_logger
+from headers import player_header, show_header
 from i18n import tr
+from library.index import CatalogIndex
+from library.rows import LibraryRows, card_at
 from media import (
     MediaLibrary,
     clear_intro_skip_cache,
@@ -59,42 +59,6 @@ NAV_PAGES = LIST_PAGES + (
     "calendar",
 )
 VALID_PAGES = NAV_PAGES + ("show",)
-
-
-class _LibraryRows(QAbstractListModel):
-    """Стабильная модель позиций сетки. Qt запрашивает карточки по мере показа."""
-
-    CardRole = int(Qt.ItemDataRole.UserRole) + 1
-
-    def __init__(self, parent: QObject):
-        super().__init__(parent)
-        self._rows: list[dict[str, Any]] = []
-
-    def roleNames(self):
-        return {self.CardRole: b"showCard"}
-
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self._rows)
-
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if role == self.CardRole and index.isValid():
-            return ControlBridge._card_at(self._rows, index.row())
-        return None
-
-    def update_rows(self, rows: list[dict[str, Any]]) -> None:
-        before, after = len(self._rows), len(rows)
-        changed = [i for i, (a, b) in enumerate(zip(self._rows, rows)) if a is not b]
-        if after < before:
-            self.beginRemoveRows(QModelIndex(), after, before - 1)
-        elif after > before:
-            self.beginInsertRows(QModelIndex(), before, after - 1)
-        self._rows = rows
-        if after < before:
-            self.endRemoveRows()
-        elif after > before:
-            self.endInsertRows()
-        if changed:
-            self.dataChanged.emit(self.index(changed[0]), self.index(changed[-1]), [self.CardRole])
 
 
 class ControlBridge(PlaybackController):
@@ -170,13 +134,13 @@ class ControlBridge(PlaybackController):
 
     def _init_catalog(self):
         self._built: dict[str, Any] | None = None
-        self._library_snapshot = self._storage_snapshot = self._index_revision = None
-        self._built_by_id: dict[str, dict[str, Any]] = {}
+        self._library_snapshot = self._storage_snapshot = None
+        self._catalog_index = CatalogIndex()
         self._all_views: list[dict[str, Any]] = []
         self._by_id: dict[str, dict[str, Any]] = {}
         self._continue_views: list[dict[str, Any]] = []
         self._library_views: list[dict[str, Any]] = []
-        self._library_rows = _LibraryRows(self)
+        self._library_rows = LibraryRows(self)
         self._selected_view: dict[str, Any] = {}
         self._counts: dict[str, Any] = {
             "continue": 0,
@@ -186,8 +150,6 @@ class ControlBridge(PlaybackController):
             "all": 0,
             "missing": {},
         }
-        self._retained_episodes: dict[str, tuple[str, str]] = {}
-        self._episode_index: dict[str, dict[str, Any]] = {}
         self._status: dict[str, Any] = {}
 
     def _init_workers(self):
@@ -282,14 +244,6 @@ class ControlBridge(PlaybackController):
     libraryShows = Property("QVariantList", _get_library_shows, notify=libraryShowsChanged)
 
     # Проекции для видимых строк. Полные модели доступны через прежние свойства.
-    @staticmethod
-    def _card_at(views: list[dict[str, Any]], index: int) -> dict[str, Any]:
-        if not 0 <= index < len(views):
-            return {}
-        card = views[index].copy()
-        card.pop("seasons", None)
-        return card
-
     @Property(QObject, constant=True)
     def recommendations(self):
         return self._recommendations
@@ -304,15 +258,15 @@ class ControlBridge(PlaybackController):
 
     @Slot(int, result="QVariantMap")
     def libraryCard(self, index: int) -> dict[str, Any]:
-        return self._card_at(self._library_views, index)
+        return card_at(self._library_views, index)
 
     @Property("QVariantMap", notify=continueShowsChanged)
     def latestCard(self) -> dict[str, Any]:
-        return self._card_at(self._continue_views, 0)
+        return card_at(self._continue_views, 0)
 
     @Slot(int, result="QVariantMap")
     def continueCard(self, index: int) -> dict[str, Any]:
-        return self._card_at(self._continue_views, index)
+        return card_at(self._continue_views, index)
 
     @Property("QVariantMap", notify=selectedShowChanged)
     def selectedOverview(self) -> dict[str, Any]:
@@ -622,61 +576,17 @@ class ControlBridge(PlaybackController):
                     stamps.append(None)
         return tuple(stamps)
 
-    def _build_episode_index(self, built: dict[str, Any]) -> None:
-        if self._built_by_id:
-            self._set_episode_index(*self._updated_indices(built))
-            return
-        self._set_episode_index(*self._index_shows(built))
+    @property
+    def _built_by_id(self):
+        return self._catalog_index.shows
 
-    @staticmethod
-    def _index_shows(built: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-        index: dict[str, dict[str, Any]] = {}
-        by_id: dict[str, dict[str, Any]] = {}
-        for show in built.get("shows") or []:
-            by_id[show["id"]] = show
-            if show.get("missing"):
-                continue
-            episodes = [ep for ep in show["episodes"] if not ep.get("missing")]
-            for i, ep in enumerate(episodes):
-                index[normalize_key(ep["path"])] = {
-                    "show": show,
-                    "episode": ep,
-                    "next": episodes[i + 1] if i + 1 < len(episodes) else None,
-                }
-        return by_id, index
+    @property
+    def _episode_index(self):
+        return self._catalog_index.playable
 
-    def _set_episode_index(self, by_id: dict[str, Any], index: dict[str, Any]) -> None:
-        if self._index_revision != self._library_snapshot:
-            self._retained_episodes = {
-                normalize_key(episode["path"]): (show["id"], episode["label"])
-                for show in by_id.values()
-                for episode in show["episodes"]
-                if episode.get("missing")
-            }
-        self._index_revision = self._library_snapshot
-        self._built_by_id = by_id
-        self._episode_index = index
-
-    def _updated_indices(self, built: dict[str, Any]) -> tuple[dict, dict]:
-        # Fileless entries can survive a scan unchanged. A union would keep old
-        # paths after a rename, so only patch progress within one catalog revision.
-        if self._index_revision != built["catalog_revision"]:
-            return self._index_shows(built)
-        shows = built["shows"]
-        before = self._built_by_id
-        changed = [s for s in shows if before.get(s["id"]) is not s]
-        if (
-            len(before) != len(shows)
-            or len(changed) == len(shows)
-            or any(
-                s["id"] not in before or s.get("missing") != before[s["id"]].get("missing") for s in changed
-            )
-        ):
-            return self._index_shows(built)
-        if not changed:
-            return before, self._episode_index
-        by_id, index = self._index_shows({"shows": changed})
-        return before | by_id, self._episode_index | index
+    @property
+    def _retained_episodes(self):
+        return self._catalog_index.retained
 
     def _updated_views(self, built: dict[str, Any], generation: int) -> list[dict[str, Any]]:
         # Фоновый проход читает предыдущий опубликованный снимок целиком.
@@ -741,14 +651,8 @@ class ControlBridge(PlaybackController):
                 if shows or reasons != {"folders"}:
                     self.tmdb.prefetch(shows, expected_epoch=epoch)
             generation = self.tmdb.generation
-            if self._view_sources:
-                updated = self._updated_views(built, generation)
-                result = built, updated, mtime, generation, self._updated_indices(built)
-                if not self._closing:
-                    self._scanFinished.emit(reasons, result, "")
-                return
-            views = [vm.build_show_view(show, self.tmdb) for show in built["shows"]]
-            result = built, views, mtime, generation, self._index_shows(built)
+            views = self._updated_views(built, generation)
+            result = built, views, mtime, generation, self._catalog_index.update(built)
         except Exception as exc:
             self.logger.exception("library scan failed")
             error = str(exc) or tr("Ошибка загрузки библиотеки")
@@ -766,7 +670,7 @@ class ControlBridge(PlaybackController):
         else:
             built, views, mtime, generation, indices = result
             self._install_library(built)
-            self._set_episode_index(*indices)
+            self._catalog_index = indices
             self._request_current_episode_ratings(self._player_raw)
             self._prefetch_metadata(built)
             # Во время сканирования могли записать новый прогресс или постер.
@@ -831,7 +735,7 @@ class ControlBridge(PlaybackController):
         self.libraryErrorChanged.emit()
 
     def _finish_synchronous_scan(self, built: dict[str, Any], initial: bool) -> None:
-        self._build_episode_index(built)
+        self._catalog_index = self._catalog_index.update(built)
         self._request_current_episode_ratings(self._player_raw)
         self._prefetch_metadata(built)
         self._finish_library_reload(initial)
@@ -1155,27 +1059,15 @@ class ControlBridge(PlaybackController):
             else:
                 n = len(self._continue_views)
                 subtitle = tr("Начато: {} · В библиотеке: {}").format(n, total)
-        elif self._page == "series":
-            title = tr("Сериалы")
+        elif self._page in ("series", "anime"):
+            title = tr("Сериалы") if self._page == "series" else tr("Аниме")
             query = self._search.strip()
             if query:
                 subtitle = tr("Поиск «{}» · найдено {}").format(query, len(self._library_views))
             else:
                 subtitle = tr("{} {} · {} {} в библиотеке").format(
-                    self._counts["series"],
-                    vm.plural(self._counts["series"], tr("сериал"), tr("сериала"), tr("сериалов")),
-                    episodes,
-                    vm.plural(episodes, tr("серия"), tr("серии"), tr("серий")),
-                )
-        elif self._page == "anime":
-            title = tr("Аниме")
-            query = self._search.strip()
-            if query:
-                subtitle = tr("Поиск «{}» · найдено {}").format(query, len(self._library_views))
-            else:
-                subtitle = tr("{} {} · {} {} в библиотеке").format(
-                    self._counts["anime"],
-                    vm.plural(self._counts["anime"], tr("сериал"), tr("сериала"), tr("сериалов")),
+                    self._counts[self._page],
+                    vm.plural(self._counts[self._page], tr("сериал"), tr("сериала"), tr("сериалов")),
                     episodes,
                     vm.plural(episodes, tr("серия"), tr("серии"), tr("серий")),
                 )
@@ -1201,34 +1093,9 @@ class ControlBridge(PlaybackController):
         elif self._page == "stats":
             title, subtitle = tr("Статистика"), tr("Время просмотра без пауз и перемоток")
         elif self._page == "show":
-            selected = self._selected_view
-            if selected:
-                title = selected.get("displayTitle") or selected.get("folder") or tr("Сериал")
-                parts = [selected.get("kindLabel") or tr("Сериал")]
-                original = str(selected.get("originalTitle") or "").strip()
-                if original and original != title:
-                    parts.append(original)
-                year = str(selected.get("yearText") or "").strip()
-                if year:
-                    parts.append(year)
-                subtitle = " · ".join(p for p in parts if p)
-            else:
-                title = tr("Сериал")
-                subtitle = ""
+            title, subtitle = show_header(self._selected_view)
         elif self._page == "player":
-            title = tr("Сейчас в плеере")
-            p = self._player_view
-            current = p.get("current")
-            if p.get("playerState") == "playing" and current:
-                show = str(current.get("showTitle") or "").strip()
-                sub = str(current.get("subtitle") or "").strip()
-                if not sub:
-                    sub = str(current.get("filename") or "").strip()
-                subtitle = f"{show} · {sub}".strip(" ·") if sub and sub != show else show
-            elif p.get("running"):
-                subtitle = tr("mpv запущен, файл не открыт")
-            else:
-                subtitle = tr("mpv не запущен")
+            title, subtitle = player_header(self._player_view)
         elif self._page == "status":
             title = tr("Статус и кэш")
             subtitle = tr("Библиотека, доступность API, постеры и таймкоды Intro Skip")

@@ -1,0 +1,49 @@
+"""Lazy QML grid projection without per-card episode lists."""
+
+from typing import Any
+
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, Qt
+
+
+def card_at(views: list[dict[str, Any]], index: int) -> dict[str, Any]:
+    if not 0 <= index < len(views):
+        return {}
+    card = views[index].copy()
+    card.pop("seasons", None)
+    return card
+
+
+class LibraryRows(QAbstractListModel):
+    """Стабильная модель позиций сетки. Qt запрашивает карточки по мере показа."""
+
+    CardRole = int(Qt.ItemDataRole.UserRole) + 1
+
+    def __init__(self, parent: QObject):
+        super().__init__(parent)
+        self._rows: list[dict[str, Any]] = []
+
+    def roleNames(self):
+        return {self.CardRole: b"showCard"}
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self._rows)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if role == self.CardRole and index.isValid():
+            return card_at(self._rows, index.row())
+        return None
+
+    def update_rows(self, rows: list[dict[str, Any]]) -> None:
+        before, after = len(self._rows), len(rows)
+        changed = [i for i, (a, b) in enumerate(zip(self._rows, rows)) if a is not b]
+        if after < before:
+            self.beginRemoveRows(QModelIndex(), after, before - 1)
+        elif after > before:
+            self.beginInsertRows(QModelIndex(), before, after - 1)
+        self._rows = rows
+        if after < before:
+            self.endRemoveRows()
+        elif after > before:
+            self.endInsertRows()
+        if changed:
+            self.dataChanged.emit(self.index(changed[0]), self.index(changed[-1]), [self.CardRole])
