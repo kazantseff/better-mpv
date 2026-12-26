@@ -1117,7 +1117,9 @@ class MetadataService:
                 ref = f"{media}:{number}"
                 weight = score + (0.25 if year and year == released else 0)
                 candidates.setdefault(ref, (weight, dict(title=name, original=original,
-                                                           year=released, media=media, ref=ref)))
+                                                           year=released, media=media, ref=ref,
+                                                           rating=parse_float(hit.get("vote_average"), 0),
+                                                           posterPath=hit.get("poster_path") or "")))
             if candidates and max(s for s, _ in candidates.values()) >= 0.8:
                 break
         return [item for _, item in sorted(candidates.values(), key=lambda pair: -pair[0])[:5]]

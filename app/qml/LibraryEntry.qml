@@ -11,6 +11,8 @@ Popup {
     focus: true
     modal: true
     closePolicy: Popup.CloseOnEscape
+    property bool backlogMode: false
+    property var selectedHit: ({})
     property bool correcting: false
     property bool hasOverride: false
     property string key
@@ -25,7 +27,7 @@ Popup {
 
     function beginPick(pick) {
         const linked = !!pick.tmdbRef
-        begin(pick.kind, pick.title + (linked ? ' (' + pick.year + ')' : ''), {tmdbRef: pick.tmdbRef})
+        begin(pick.kind, pick.title + (linked && pick.year ? ' (' + pick.year + ')' : ''), {tmdbRef: pick.tmdbRef})
     }
 
     function dismiss() {
@@ -49,6 +51,7 @@ Popup {
         if (!hit) return
         const suffix = hit.year ? ' (' + hit.year + ')' : ''
         field.text = hit.title.slice(0, field.maximumLength - suffix.length) + suffix
+        selectedHit = hit
         reference = hit.ref
         dismiss()
         field.forceActiveFocus()
@@ -96,7 +99,8 @@ Popup {
             if (reference) applyMatch(reference)
             return
         }
-        error = app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0, reference)
+        error = backlogMode ? app.recommendations.addManual(kind, field.text, reference ? selectedHit : {}) :
+                app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0, reference)
         if (!error) {
             close()
             saved()
@@ -114,7 +118,7 @@ Popup {
         RowLayout {
             Text {
                 Layout.fillWidth: true
-                text: editor.correcting ? T.t('Исправить совпадение') : editor.key ? T.t('Изменить запись') : T.t('Добавить без файла')
+                text: editor.backlogMode ? T.t('Добавить на потом') : editor.correcting ? T.t('Исправить совпадение') : editor.key ? T.t('Изменить запись') : T.t('Добавить без файла')
                 color: T.ink
                 font.family: T.display
                 font.pixelSize: 26
@@ -269,7 +273,7 @@ Popup {
         }
         CheckBox {
             id: watched
-            visible: !editor.correcting
+            visible: !editor.backlogMode && !editor.correcting
             objectName: 'entry-watched'
             enabled: !editor.removing
             text: T.t('Просмотрено')
@@ -284,7 +288,8 @@ Popup {
         }
         Text {
             Layout.fillWidth: true
-            text: editor.correcting ? (editor.error || (app.features.online ? T.t('Выберите совпадение в TMDB') : T.t('Включите загрузку TMDB в настройках.'))) :
+            text: editor.backlogMode ? (editor.error || T.t('Выберите совпадение или введите название вручную. Год можно указать в скобках.')) :
+                  editor.correcting ? (editor.error || (app.features.online ? T.t('Выберите совпадение в TMDB') : T.t('Включите загрузку TMDB в настройках.'))) :
                   editor.removing ? T.t('Удалить запись и личную оценку из библиотеки?') :
                   editor.error || (rating.score && !watched.checked ? T.t('При сохранении оценка будет снята.') :
                   T.t('Запись сохранится без видеофайла. Время просмотра не изменится.'))

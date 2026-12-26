@@ -215,24 +215,62 @@ class Recommendations(QObject):
         card = next((item for item in self._cards_for(request) if item["key"] == key), None)
         if save and not card:
             return
+        self._change_backlog(lambda saved: saved.setdefault(key, card) if save else saved.pop(key, None))
+
+    @Slot(str, str, "QVariantMap", result=str)
+    def addManual(self, kind, title, hit):
+        title = title.strip()
+        ref = hit.get("ref", "")
+        if kind not in ("movie", "series", "anime") or not 0 < len(title) <= 200:
+            return tr("Проверьте название и оценку")
+        if ref and (not re.fullmatch(r"(movie|tv):[1-9]\d{0,9}", ref)
+                    or (kind != "anime" and ref.startswith("movie:") != (kind == "movie"))):
+            return tr("Проверьте название и оценку")
+        media = ref.split(":")[0] if ref else ("movie" if kind == "movie" else "tv")
+        match = re.fullmatch(r"(.+?)\s+\(((?:18|19|20|21)\d\d)\)", title)
+        name, year = match.groups() if match else (title, "")
+        key = f"{name.casefold()}|{year}|{media}"
+        card = dict(key=key, title=name, year=int(year) if year else "", kind=kind, format=media,
+                    synopsis="", why="", poster="", rating="", url="", tmdbRef=ref)
+        if ref:
+            card["url"] = "https://www.themoviedb.org/" + ref.replace(":", "/")
+            score = hit.get("rating")
+            if isinstance(score, (float, int)) and 0 < score <= 10:
+                card["rating"] = f"★ {score:.1f}"
+            path = hit.get("posterPath", "")
+            if re.fullmatch(r"/[\w-]+\.\w+", path):
+                card["poster"] = IMAGE_BASE + "/w342" + path
+
+        def add(saved):
+            if key in saved or (ref and any(c.get("tmdbRef") == ref for c in saved.values())):
+                return tr("Уже в списке на потом")
+            saved[key] = card
+            return ""
+
+        return self._change_backlog(add)
+
+    def _change_backlog(self, change):
         lock = QLockFile(str(self.saved.path) + ".lock")
         try:
             if not lock.tryLock(100):
                 raise OSError
             saved = self.saved.read()
-            if save:
-                saved = {key: card, **saved}
-            else:
-                saved.pop(key, None)
+            previous = set(saved)
+            result = change(saved)
+            if isinstance(result, str) and result:
+                return result
+            # Keep newest first, preserving order and notes when a card is saved twice.
+            saved = dict(sorted(saved.items(), key=lambda item: item[0] in previous))
             self.saved.save(saved)
         except Exception:
             self.bridge.toast.emit(tr("Не удалось обновить список на потом"), "error")
-            return
+            return tr("Не удалось обновить список на потом")
         finally:
             if lock.isLocked():
                 lock.unlock()
         self._backlog = saved
         self.backlogChanged.emit()
+        return ""
 
     @Slot()
     def load(self):

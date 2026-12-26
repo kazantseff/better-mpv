@@ -1380,7 +1380,7 @@ class ControlBridge(PersonalBridge):
         elif self._page == "calendar":
             title, subtitle = tr("Календарь релизов"), tr("Даты выхода серий по данным TMDB")
         elif self._page == "backlog":
-            title, subtitle = tr("На потом"), tr("Сохранённые рекомендации ChatGPT")
+            title, subtitle = tr("На потом"), tr("Сохранённые фильмы, сериалы и аниме")
         elif self._page == "history":
             title, subtitle = tr("История просмотра"), tr("По дням · первый запуск и общее время просмотра")
         elif self._page == "stats":

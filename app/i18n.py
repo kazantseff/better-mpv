@@ -45,6 +45,10 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Уже в списке на потом": "Already in Backlog",
+    "Добавить на потом": "Add to Backlog",
+    "Выберите совпадение или введите название вручную. Год можно указать в скобках.": "Choose a match or enter a title manually. You can include a year in parentheses.",
+    "Добавьте фильм, сериал или аниме вручную или сохраните рекомендацию ChatGPT.": "Enter a movie, TV show or anime yourself, or save a ChatGPT recommendation.",
     "Найти похожее": "Find similar",
     "Подбери другие произведения, похожие на «%1».": "Recommend other titles similar to “%1”.",
     "Мне понравилось": "What I liked",
@@ -110,7 +114,7 @@ ENGLISH = {
     "Совпадения в TMDB  ·  ↑ ↓ и Enter для выбора": "TMDB matches  ·  Use ↑ ↓ and Enter to select",
     "Перенести в библиотеку": "Move to library",
     "На потом": "Backlog",
-    "Сохранённые рекомендации ChatGPT": "Saved ChatGPT recommendations",
+    "Сохранённые фильмы, сериалы и аниме": "Saved movies, TV shows and anime",
     "Список пока пуст": "Your backlog is empty",
     "Сохраните рекомендацию ChatGPT на потом. Она останется здесь после закрытия приложения.": "Save a ChatGPT pick for later. It will still be here when you reopen the app.",
     "Сохранено": "Saved",

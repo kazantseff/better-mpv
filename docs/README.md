@@ -125,3 +125,9 @@ Open any title and choose **Find similar**. Save what you liked as a private not
 combine any of the seven optional criteria and review the editable prompt. The note
 is stored with your taste profile. Only the selected title's note is inserted into
 the prompt. Sending a request also saves that prompt to the usual request history.
+
+### Backlog
+
+Use **Add to Backlog** for a movie, TV show or anime. Pick a TMDB suggestion for
+a specific release and its rating, or enter a title offline with an optional year
+in parentheses. Saving an existing pick again keeps its original explanation.

@@ -138,6 +138,23 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "entry-save"))
         self.assertEqual(app.selectedOverview["tmdbRef"], "")
 
+    def test_manual_backlog_offline_and_tmdb(self):
+        app = self.app
+        api = app.recommendations
+        app.navigate("backlog")
+        QTest.qWait(50)
+        self.click(self.find("objectName", "backlog-add"))
+        self.find("objectName", "entry-title").setProperty("text", "Clouds (2018)")
+        self.click(self.find("objectName", "entry-save"))
+        self.assertEqual(api.backlog[0]["year"], 2018)
+        self.assertTrue(api.addManual("movie", "Clouds (2018)", {}))
+        self.assertFalse(api.addManual("series", "Plain title", {}))
+        self.assertFalse(api.addManual("anime", "Sea (2020)", dict(ref="movie:18", rating=8.2)))
+        self.assertEqual(api.backlog[0]["rating"], "★ 8.2")
+        self.assertEqual(api.backlog[0]["tmdbRef"], "movie:18")
+        self.assertEqual(len(api.saved.read()), 3)
+        self.assertFalse(any(v["fileless"] for v in app._by_id.values()))
+
     def test_backlog_persistence_and_move_to_library(self):
         from recommendations import Recommendations, parse_cards
         api = self.app.recommendations

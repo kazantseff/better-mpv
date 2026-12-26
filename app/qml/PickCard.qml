@@ -48,11 +48,11 @@ Rectangle {
         Copy {
             text: (card.modelData.kind === 'movie' ? T.t('Фильм') :
                    card.modelData.kind === 'anime' ? T.t('Аниме') : T.t('Сериал')) +
-                  '  ·  ' + card.modelData.year + '     ' + card.modelData.rating
+                  (card.modelData.year ? '  ·  ' + card.modelData.year : '') + '     ' + card.modelData.rating
             font.weight: Font.Bold
         }
-        Copy { text: card.modelData.synopsis; color: T.ink2 }
-        Copy { text: card.modelData.why; color: T.ink; font.weight: Font.DemiBold }
+        Copy { visible: !!text; text: card.modelData.synopsis; color: T.ink2 }
+        Copy { visible: !!text; text: card.modelData.why; color: T.ink; font.weight: Font.DemiBold }
         RowLayout {
             UiButton {
                 visible: !card.inBacklog
