@@ -160,7 +160,7 @@ class CurrentFileView(EpisodeFields, ArtworkView):
     next: NextEpisodeView | None
     subtitle: str
 
-class PlaybackControls(TypedDict):
+class PlayerDisplay(TypedDict):
     playerState: str
     hasCurrent: bool
     current: CurrentFileView | None
@@ -189,5 +189,5 @@ class PlaybackControls(TypedDict):
     remainingText: str
     durationText: str
 
-class PlayerView(PlayerState, PlaybackControls):
+class PlayerView(PlayerState, PlayerDisplay):
     pass

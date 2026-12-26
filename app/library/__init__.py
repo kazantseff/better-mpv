@@ -56,17 +56,19 @@ class Season(TypedDict):
     completed_episode_count: int
     started_count: int
 
-class ScannedShow(TypedDict):
+class ShowFiles(TypedDict):
     id: str
     folder: str
-    show_dir: str
-    root: str
     kind: str
     episode_count: int
     seasons: list[Season]
     episodes: list[Episode]
-    added: NotRequired[float]
     missing: NotRequired[bool]
+
+class ScannedShow(ShowFiles):
+    show_dir: str
+    root: str
+    added: NotRequired[float]
 
 class ProgressSummary(TypedDict):
     active_path: str
@@ -87,24 +89,17 @@ class ProgressSummary(TypedDict):
     remaining: float
     finished_count: int
 
-class LibraryShow(TypedDict):
-    id: str
-    folder: str
-    kind: str
+class LibraryShow(ShowFiles):
     added: float
     updated: float
     show_dir: NotRequired[str]
     root: NotRequired[str]
-    seasons: list[Season]
-    episodes: list[Episode]
-    episode_count: int
     available_count: int
     watch_count: int
     completed_episode_count: NotRequired[int]
     started_count: NotRequired[int]
     is_watched: NotRequired[bool]
     fileless: NotRequired[bool]
-    missing: NotRequired[bool]
     personal_rating: NotRequired[int]
     tmdb_ref: NotRequired[str]
     can_continue: bool

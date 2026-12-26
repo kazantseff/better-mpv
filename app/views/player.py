@@ -6,7 +6,7 @@ from library.scanner import episode_label, file_basename, is_url, normalize_key,
 from media import PlaybackLink
 from metadata import CachedMetadata, MetadataReader
 from playback import PlayerState
-from views import CurrentFileView, NextEpisodeView, PlaybackControls, PlayerView, TrackView
+from views import CurrentFileView, NextEpisodeView, PlayerDisplay, PlayerView, TrackView
 from views.formatting import fmt_time, hue_for, initials, kind_label, lang_label, local_file_url
 from views.shows import EMPTY_EPISODE, category_label, episode_fields, episode_title
 
@@ -57,7 +57,7 @@ def _player_controls(raw: PlayerState) -> PlayerView:
     skip_kind = str(raw.get("intro_skip_kind") or "")
     skip_text = tr("Найден фрагмент: {} — пропустить?").format(kind_label(skip_kind)) if skip_active else ""
     subs_selected = any(track["selected"] for track in subtitle_tracks)
-    controls = PlaybackControls(
+    controls = PlayerDisplay(
         playerState="playing" if playing else ("idle" if running else "stopped"), hasCurrent=playing, current=None,
         audioTracks=audio_tracks, subTracks=subtitle_tracks, subsAnySelected=subs_selected,
         subVisibility=bool(raw.get("sub_visibility")), playlistCount=int(raw.get("playlist_count") or 0),
