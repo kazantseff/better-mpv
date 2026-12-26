@@ -16,7 +16,9 @@ Popup {
     readonly property var api: app.recommendations
     readonly property var stateData: api.state
     readonly property bool idle: stateData.busy === ''
+    readonly property bool followingUp: !!api.lastPrompt
     function review(text) {
+        api.newConversation()
         editing = false
         prompt.text = text
         prompt.cursorPosition = 0
@@ -64,7 +66,13 @@ Popup {
             root.welcomePending = true
             if (root.visible) welcome.open()
         }
-        function onResultsChanged() { results.positionViewAtBeginning() }
+        function onResultsChanged() {
+            results.positionViewAtBeginning()
+            if (root.api.lastPrompt) {
+                prompt.clear()
+                if (root.visible && !root.editing) prompt.forceActiveFocus()
+            }
+        }
         function onPreviewReady(data) {
             if (!root.visible || !root.editing) return
             previewText.text = data
@@ -100,6 +108,18 @@ Popup {
                     font.bold: true
                     maximumLineCount: 2
                     elide: Text.ElideRight
+                }
+                UiButton {
+                    visible: root.stateData.signed
+                    enabled: root.idle
+                    text: T.t('Продолжить подборку')
+                    glyph: 'chat'
+                    onClicked: {
+                        root.api.continueRequest(past.requestIndex)
+                        past.close()
+                        root.editing = false
+                        prompt.forceActiveFocus()
+                    }
                 }
             }
             ListView {
@@ -251,6 +271,8 @@ Popup {
                 case 'timeout': return T.t('Время входа истекло. Попробуйте снова.')
                 case 'network': return T.t('Проверьте соединение и повторите попытку.')
                 case 'storage': return T.t('Не удалось прочитать или сохранить локальный профиль.')
+                case 'changed': return T.t('История запросов изменилась. Проверьте подборку и повторите запрос.')
+                case 'repeated': return T.t('Все варианты уже были в подборке. Попробуйте уточнить запрос.')
                 case 'setup': return T.t('Запустите setup.bat для установки зависимостей.')
                 case 'invalid':
                 case 'incomplete': return T.t('Ответ прерван или имеет неверный формат. Попробуйте ещё раз.')
@@ -431,7 +453,8 @@ Popup {
                         font.pixelSize: 15
                         color: T.ink
                         placeholderTextColor: T.muted
-                        placeholderText: T.t('Что хочется посмотреть сегодня?')
+                        placeholderText: root.followingUp ? T.t('Уточните настроение или укажите номер варианта') :
+                                                           T.t('Что хочется посмотреть сегодня?')
                         enabled: root.idle || root.stateData.busy === 'models'
                         onTextChanged: if (length > 1500) remove(1500, length)
                         Keys.onReturnPressed: if (ask.enabled && ask.visible) ask.click()
@@ -442,7 +465,8 @@ Popup {
                 UiButton {
                     id: ask
                     visible: root.stateData.signed && root.stateData.error !== 'auth' && root.stateData.busy !== 'login'
-                    text: root.stateData.busy === 'ask' ? T.t('Подбираем варианты…') : T.t('Подобрать')
+                    text: root.stateData.busy === 'ask' ? T.t('Подбираем варианты…') :
+                          root.followingUp ? T.t('Уточнить') : T.t('Подобрать')
                     primary: true
                     spinning: root.stateData.busy === 'ask'
                     glyph: spinning ? 'autorenew' : 'auto_awesome'
@@ -450,15 +474,42 @@ Popup {
                     onClicked: root.api.ask(prompt.text, history.checked)
                 }
             }
-            CheckBox {
-                id: history
-                text: T.t('Учитывать историю просмотров')
-                checked: root.stateData.includeHistory
-                onToggled: root.api.setHistory(checked)
-                enabled: root.idle
-                font.family: T.family
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                CheckBox {
+                    id: history
+                    text: T.t('Учитывать историю просмотров')
+                    checked: root.stateData.includeHistory
+                    onToggled: root.api.setHistory(checked)
+                    enabled: root.idle
+                    font.family: T.family
+                }
+                Copy {
+                    text: root.api.lastPrompt
+                    color: T.ink2
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    Layout.minimumWidth: 0
+                }
+                UiButton {
+                    visible: root.followingUp
+                    text: T.t('Новая подборка')
+                    flatStyle: true
+                    glyph: 'add'
+                    enabled: root.idle
+                    onClicked: {
+                        root.api.newConversation()
+                        prompt.clear()
+                        prompt.forceActiveFocus()
+                    }
+                }
             }
-            Copy { text: history.checked ? T.t('В ChatGPT отправятся запрос, профиль вкусов, до 80 названий из истории, 100 записей без файла и 150 личных оценок.') : T.t('В ChatGPT отправятся только запрос и профиль вкусов.') }
+            Copy {
+                text: (history.checked ? T.t('В ChatGPT отправятся запрос, профиль вкусов, до 80 названий из истории, 100 записей без файла и 150 личных оценок.') :
+                                         T.t('В ChatGPT отправятся запрос и профиль вкусов.')) +
+                      (root.followingUp ? ' ' + T.t('Уточнения также отправляют предыдущие варианты этой подборки.') : '')
+            }
             Rectangle { Layout.fillWidth: true; height: 1; color: T.line }
             ColumnLayout {
                 visible: !root.stateData.signed || root.stateData.error === 'auth' || root.stateData.busy === 'login'

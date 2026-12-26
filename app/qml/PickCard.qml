@@ -57,6 +57,15 @@ Rectangle {
         width: parent.width - x - 16
         spacing: 6
         RowLayout {
+            Text {
+                visible: !card.inBacklog
+                Layout.alignment: Qt.AlignTop
+                text: '#' + (card.index + 1)
+                color: T.accent
+                font.family: T.mono
+                font.pixelSize: 18
+                font.bold: true
+            }
             Copy {
                 text: card.modelData.title
                 color: T.ink
