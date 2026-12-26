@@ -11,7 +11,8 @@ from tmdb import IMAGE_BASE, normalize_title
 
 def library_matches(cards, views):
     """Match only playable, unambiguous releases. Explicitly conflicting IDs always win over names."""
-    by_ref, by_name = {}, {}
+    by_ref: dict[str, set[str]] = {}
+    by_name: dict[tuple[str, str], list[tuple[str, int, str]]] = {}
     for view in views:
         if view.get("missing") or view.get("fileless"):
             continue

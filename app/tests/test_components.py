@@ -124,3 +124,29 @@ class SessionSamplerTests(unittest.TestCase):
         self.assertIsNone(sampler.last)
         persist.assert_called_once()
         self.assertEqual(persist.call_args.args[0]["seconds"], 2)
+
+
+class RecommendationWorkerTests(unittest.TestCase):
+    def test_preview_and_submission_share_the_exact_allowlisted_payload(self):
+        import json
+        from threading import Event
+        from chatgpt import Failure
+        from recommendations.jobs import RecommendationWorker, RecommendationJob
+
+        profile = Mock()
+        profile.read.return_value = {"notes": "Synthetic", "private": "do not export"}
+        plan = Mock()
+        worker = RecommendationWorker(
+            plan=plan, profile=profile, journal=Mock(), tmdb=Mock(),
+            cancel=Event(), logger=Mock(), completed=Mock(),
+        )
+        request = dict(prompt="Synthetic", language="en")
+        preview = worker.execute(RecommendationJob(action="preview", **request))
+        plan.run.assert_not_called()
+        plan.run.side_effect = Failure("network")
+        worker.run(RecommendationJob(action="ask", **request))
+        payload = plan.run.call_args.args[2]
+        submitted = json.loads(payload["input"][0]["content"])
+        self.assertNotIn("private", submitted)
+        self.assertEqual(json.loads(preview["preview"]), submitted)
+        worker.completed.emit.assert_called_once_with({"error": "network", "http": 0})

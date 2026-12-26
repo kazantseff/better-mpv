@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from typing import Any
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from config import APP_VERSION
 from desktop.application import Desktop
 from desktop.events import WindowEvents
-
-# Qt accepts type names for container types. Its Python stubs only describe classes.
-QVARIANT_MAP = cast(type, "QVariantMap")
-QVARIANT_LIST = cast(type, "QVariantList")
-QSTRING_LIST = cast(type, "QStringList")
+from desktop.qt_types import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP
 
 
 class ControlBridge(QObject):

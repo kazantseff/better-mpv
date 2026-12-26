@@ -6,6 +6,7 @@ from datetime import date
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from desktop.qt_types import QVARIANT_LIST
 from i18n import tr
 from tmdb import ProviderError
 
@@ -41,7 +42,7 @@ class ReleaseCalendar(QObject):
     def busy(self):
         return self._busy
 
-    @Property("QVariantList", notify=changed)
+    @Property(QVARIANT_LIST, notify=changed)
     def rows(self):
         today = date.today().isoformat()
         cache = self.journal.options.get("air_dates", {})

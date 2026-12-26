@@ -29,7 +29,7 @@ files = [
     "app/desktop",
     "app/bridge.py",
     "app/personal.py",
-    "app/recommendations/profile.py",
-    "app/recommendations/cards.py",
+    "app/recommendations",
+    "app/releases.py",
     "app/views",
 ]
