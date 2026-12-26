@@ -45,6 +45,19 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Без названия": "Untitled",
+    "Обзор": "Overview",
+    "Итоги года": "Year in review",
+    "Предыдущий год": "Previous year",
+    "Следующий год": "Next year",
+    "Время просмотра": "Watch time",
+    "Дней подряд": "Longest streak in days",
+    "Фильмов и серий досмотрено": "Movies and episodes finished",
+    "По месяцам": "Watch time by month",
+    "Самый активный месяц": "Busiest month",
+    "Самый активный день": "Busiest day",
+    "Всего названий": "Titles watched",
+    "Главные жанры": "Top genres",
     "Почему ChatGPT рекомендовал это": "Why ChatGPT recommended this",
     "Сначала новые": "Newest first",
     "Рейтинг TMDB": "TMDB rating",

@@ -392,7 +392,7 @@ ApplicationWindow {
     Component { id: calendarPage; ReleaseCalendar {} }
     Component { id: backlog; BacklogPage { onDiscover: picks.open() } }
     Component { id: history; HistoryPage {} }
-    Component { id: stats; ScrollingPage { page: Component { StatsPage {} } } }
+    Component { id: stats; ScrollingPage { page: Component { Statistics {} } } }
     Component { id: home; ScrollingPage { page: Component { ContinuePage { onFoldersRequested: win.openLibraryFolders() } } } }
     Component { id: library; LibraryPage { onFoldersRequested: win.openLibraryFolders() } }
     Component { id: show; ShowPage {} }

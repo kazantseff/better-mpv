@@ -617,6 +617,56 @@ class Journal:
             group["duration"] = _history_duration(group.pop("seconds"))
         return dict(rows=list(groups.values()), more=more)
 
+    def recorded_years(self):
+        with self.db() as db:
+            return [int(year) for year, in db.execute("""
+                SELECT DISTINCT substr(day,1,4) FROM sessions
+                WHERE seconds > 0 AND day GLOB '[0-9][0-9][0-9][0-9]-??-??' ORDER BY 1 DESC
+            """)]
+
+    def annual_report(self, views, year):
+        days, titles, months, genres = Counter(), Counter(), Counter(), Counter()
+        names, finished = {}, set()
+        with self.db() as db:
+            rows = db.execute("""
+                SELECT day,series,title,path,seconds,finished FROM sessions
+                WHERE day >= ? AND day < ? AND seconds > 0 ORDER BY day,started,id
+            """, (f"{year:04}-01-01", f"{year:04}-13-01"))
+            for day, key, title, path, seconds, done in rows:
+                date_seen = _parse_day(day)
+                if not date_seen:
+                    continue
+                view = views.get(key, {})
+                key = key or title or path
+                names[key] = view.get("displayTitle") or title or tr("Без названия")
+                titles[key] += seconds
+                days[date_seen] += seconds
+                months[date_seen.month] += seconds
+                for genre in set(view.get("genres", [])):
+                    genres[genre] += seconds
+                if done and path:
+                    finished.add(normalize_key(path))
+        if not days:
+            return {}
+        streak = longest = 0
+        previous = None
+        for day in days:
+            streak = streak + 1 if previous and (day - previous).days == 1 else 1
+            longest = max(streak, longest)
+            previous = day
+        peak, duration = days.most_common(1)[0]
+        best, maximum = months.most_common(1)[0]
+        top = [dict(key=key, title=names[key], duration=elapsed(value),
+                    poster=views.get(key, {}).get("posterUrl", ""), available=key in views)
+               for key, value in titles.most_common(5)]
+        return dict(total=elapsed(sum(days.values())), days=len(days), streak=longest,
+                    completed=len(finished), count=len(titles), top=top,
+                    peak=peak.strftime("%d.%m.%Y"), peakTime=elapsed(duration),
+                    bestMonth=best, bestTime=elapsed(maximum),
+                    genres=[name for name, _ in sorted(genres.items(), key=lambda p: (-p[1], p[0]))[:3]],
+                    months=[dict(time=elapsed(months[i]), fraction=months[i] / maximum)
+                            for i in range(1, 13)])
+
     def stats(self, views, today=None):
         today = today or date.today()
         days, titles = Counter(), Counter()

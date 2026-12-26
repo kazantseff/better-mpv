@@ -391,6 +391,14 @@ class PersonalBridge(QObject):
     def statistics(self):
         return self.journal.stats(self._by_id)
 
+    @Property("QVariantList", notify=activityChanged)
+    def recordedYears(self):
+        return self.journal.recorded_years()
+
+    @Slot(int, result="QVariantMap")
+    def annualReport(self, year):
+        return self.journal.annual_report(self._by_id, year)
+
     @Slot(str, str, int, bool)
     def markProgress(self, key, path, season, watched):
         show = self._built_by_id.get(key)

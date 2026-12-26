@@ -142,3 +142,11 @@ Scanning your media folders automatically removes a Backlog pick once a unique
 playable release matches. The matcher uses TMDB IDs first, then a matching title
 and category, requiring the same year if the pick specifies one. Missing files,
 manual library records and ambiguous matches stay out of automatic matching.
+
+### Year in review
+
+In **Statistics**, open **Year in review** and switch between years with recorded
+playback. Scroll for monthly totals, your longest streak, busiest day, most watched
+titles and leading genres. Each finished file counts once per year. Time is summed
+across sessions and grouped by the local viewing day. Genres use available library
+metadata, so a title may contribute to several genres.

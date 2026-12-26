@@ -618,6 +618,27 @@ class WindowTests(unittest.TestCase):
                     if roots:
                         self.find("title", app.libraryCard(0)["displayTitle"])
 
+    def test_annual_review_empty_populated_and_year_navigation(self):
+        app = self.app
+        app.navigate("stats")
+        QTest.qWait(60)
+        self.click(self.find("objectName", "year-review"))
+        self.find("text", "Запустите видео из библиотеки, чтобы увидеть статистику.")
+        with app.journal.db() as db:
+            db.executemany("INSERT INTO sessions(day,series,title,path,seconds) VALUES (?,?,?,?,?)",
+                           [(f"{year}-03-15", "test", "Очень длинное название " * 9, "a", duration)
+                            for year, duration in [(2021, 25), (2022, 45)]])
+        app.activityChanged.emit()
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(80)
+            self.assertEqual(self.find("objectName", "report-year").property("text"), "2022")
+            self.assertEqual(self.find("objectName", "annual-total").property("text"), "45 с")
+            for m in range(12):
+                self.assertFalse(self.find("objectName", "month-" + str(m)).property("truncated"))
+        self.click(self.find("objectName", "previous-year"))
+        self.assertEqual(self.find("objectName", "annual-total").property("text"), "25 с")
+
     def test_viewing_calendar_labels_align_with_alternate_rows(self):
         import i18n
         self.addCleanup(i18n.set_language, "ru")
