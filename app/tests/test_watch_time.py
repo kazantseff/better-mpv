@@ -234,7 +234,8 @@ class WatchTimeTests(unittest.TestCase):
         app.settings["end_threshold_seconds"] = 0
         event = self.event("partial", path, {day: 98}, started=now-98, at=now,
                            position=98, duration=100)
-        self.append_ledger([event, dict(event, id="lua", finished=True, eof=False)])
+        self.append_ledger([event, dict(event, id="lua", finished=True, eof=False),
+                            dict(event, id="legacy", finished=True)])
         self.ingest()
         app._reload_library()
         self.assertEqual(app._resume_target(path)[0], 98)

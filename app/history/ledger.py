@@ -1,6 +1,7 @@
 """Validate and apply cumulative mpv events within the cursor transaction."""
 
 import json
+import math
 import os
 import re
 import time
@@ -22,7 +23,7 @@ def _finite(value, default=0.0):
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return default
-    return number if number == number and abs(number) != float("inf") else default
+    return number if math.isfinite(number) else default
 
 
 def _epoch(value, default):
@@ -74,7 +75,11 @@ def _parse(event, resolve, moved_paths, threshold, now):
     started = _epoch(event.get("started"), at)
     position = max(0.0, _finite(event.get("position")))
     duration = max(0.0, _finite(event.get("duration")))
-    eof = event.get("eof", event.get("finished", False))
+    eof = event.get("eof") is True
+    if "eof" not in event and event.get("finished") is True:
+        # Legacy Lua combines actual EOF and a five-second estimate. If the
+        # estimate explains the flag, defer to the configured threshold.
+        eof = not completed_watch(position, duration, 5.0)
     return WatchEvent(
         session_id,
         path_key,
