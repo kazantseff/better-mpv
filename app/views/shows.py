@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from functools import lru_cache
 
 from i18n import tr
@@ -16,9 +17,9 @@ from views.formatting import (
     plural,
 )
 from views.models import (
+    EpisodeFields,
     EpisodeView,
     ProgressView,
-    RatingFields,
     SeasonView,
     ShowActions,
     ShowMetadataView,
@@ -26,57 +27,51 @@ from views.models import (
 )
 from views.progress import build_progress_model
 
+EMPTY_EPISODE: EpisodeFields = {
+    "hasRating": False,
+    "rating": 0.0,
+    "ratingText": "",
+    "ratingVotes": 0,
+    "ratingSource": "",
+    "stillUrl": "",
+    "episodeTitle": "",
+}
+_CACHE_ERRORS = (AttributeError, OSError, TypeError, ValueError, KeyError)
 
-def _episode_title(
+
+def episode_title(
     tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None
 ) -> str:
-    """Get the episode title from the local metadata cache."""
-    if tmdb is None or not isinstance(show, dict) or not show:
-        return ""
+    if tmdb is not None and show:
+        with suppress(*_CACHE_ERRORS):
+            return str(tmdb.episode_title(show, season, episode) or "")
+    return ""
+
+
+def episode_fields(
+    tmdb: MetadataReader | None, show: LibraryShow, season: int, episode: int
+) -> EpisodeFields:
+    """Keep title, still and rating independent when a cache read fails."""
+    fields = EMPTY_EPISODE.copy()
+    if tmdb is None or not show:
+        return fields
+    if show.get("kind") != "movie":
+        fields["episodeTitle"] = episode_title(tmdb, show, season, episode)
+    with suppress(*_CACHE_ERRORS):
+        fields["stillUrl"] = local_file_url(tmdb.still_file(show, season, episode))
     try:
-        return str(tmdb.episode_title(show, season, episode) or "")
-    except (AttributeError, OSError, TypeError, ValueError, KeyError):
-        return ""
-
-
-def _episode_still_url(
-    tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None
-) -> str:
-    """Return the URL of a downloaded episode still when available."""
-    if tmdb is None or not isinstance(show, dict) or not show:
-        return ""
-    try:
-        path = tmdb.still_file(show, season, episode)
-    except (AttributeError, OSError, TypeError, ValueError, KeyError):
-        path = None
-    return local_file_url(path) if path is not None else ""
-
-
-def _episode_rating_fields(
-    tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None
-) -> RatingFields:
-    """Project the cached rating without network access."""
-    info = None
-    if tmdb is not None and isinstance(show, dict) and show:
-        try:
-            info = tmdb.episode_rating(show, season, episode)
-        except (AttributeError, OSError, TypeError, ValueError, KeyError):
-            info = None
-    if not isinstance(info, dict):
-        return {"hasRating": False, "rating": 0.0, "ratingText": "", "ratingVotes": 0, "ratingSource": ""}
-    rating = info.get("rating")
-    if isinstance(rating, bool) or not isinstance(rating, (int, float)) or not (0 < float(rating) <= 10):
-        return {"hasRating": False, "rating": 0.0, "ratingText": "", "ratingVotes": 0, "ratingSource": ""}
-    votes = max(0, int(info.get("votes") or 0))
-    source = str(info.get("source") or "TMDB").strip() or "TMDB"
-    value = round(float(rating), 1)
-    return {
-        "hasRating": True,
-        "rating": value,
-        "ratingText": f"{value:.1f}",
-        "ratingVotes": votes,
-        "ratingSource": source,
-    }
+        info = tmdb.episode_rating(show, season, episode)
+    except _CACHE_ERRORS:
+        return fields
+    rating = info.get("rating") if isinstance(info, dict) else None
+    if not info or isinstance(rating, bool) or not isinstance(rating, (int, float)) or not 0 < rating <= 10:
+        return fields
+    fields["rating"] = round(float(rating), 1)
+    fields["ratingText"] = f"{fields['rating']:.1f}"
+    fields["ratingVotes"] = max(0, int(info.get("votes") or 0))
+    fields["ratingSource"] = str(info.get("source") or "TMDB").strip() or "TMDB"
+    fields["hasRating"] = True
+    return fields
 
 
 def build_episode_view(episode: Episode, index: int) -> EpisodeView:
@@ -89,31 +84,15 @@ def build_episode_view(episode: Episode, index: int) -> EpisodeView:
     position = float(progress.get("position") or 0) if progress else 0.0
     duration = float(progress.get("duration") or 0) if progress else 0.0
 
-    if finished:
-        state = "done"
-        state_label = tr("Просмотрено")
-        button_label = tr("Смотреть")
-        action_restart = True
-        progress_percent = 100
-        progress_text = tr("Просмотрено")
-    elif partial:
+    if partial:
         percent_int = min(percent_int, 99)
-        state = "partial"
-        state_label = f"{percent_int}%"
-        button_label = tr("Продолжить")
-        action_restart = False
-        progress_percent = percent_int
-        progress_text = f"{fmt_time(position)} / {fmt_time(duration)}" if duration > 0 else ""
-        if duration <= 0:
-            progress_text = fmt_time(position)
-            state_label = tr("Начато")
+        state_label = f"{percent_int}%" if duration > 0 else tr("Начато")
+        progress_text = fmt_time(position)
+        if duration > 0:
+            progress_text += f" / {fmt_time(duration)}"
     else:
-        state = "idle"
-        state_label = tr("Не начато")
-        button_label = tr("Смотреть")
-        action_restart = True
-        progress_percent = 0
-        progress_text = ""
+        state_label = tr("Просмотрено") if finished else tr("Не начато")
+        progress_text = state_label if finished else ""
 
     return {
         "id": episode["id"],
@@ -129,20 +108,14 @@ def build_episode_view(episode: Episode, index: int) -> EpisodeView:
         "finished": finished,
         "partial": partial,
         "percentInt": percent_int,
-        "state": state,
+        "state": "done" if finished else "partial" if partial else "idle",
         "stateLabel": state_label,
-        "buttonLabel": button_label,
-        "actionRestart": action_restart,
-        "progressPercent": progress_percent,
+        "buttonLabel": tr("Продолжить") if partial else tr("Смотреть"),
+        "actionRestart": not partial,
+        "progressPercent": 100 if finished else percent_int if partial else 0,
         "progressText": progress_text,
         "green": finished,
-        "hasRating": False,
-        "rating": 0.0,
-        "ratingText": "",
-        "ratingVotes": 0,
-        "ratingSource": "",
-        "stillUrl": "",
-        "episodeTitle": "",
+        **EMPTY_EPISODE,
     }
 
 
@@ -161,13 +134,9 @@ def _build_seasons(
 ) -> tuple[list[SeasonView], EpisodeView | None]:
     by_season: dict[int, list[EpisodeView]] = {}
     first_playable = None
-    is_movie = show.get("kind") == "movie"
     for index, episode in enumerate(show.get("episodes") or []):
         view = build_episode_view(episode, index)
-        view.update(_episode_rating_fields(tmdb, show, view["season"], view["episode"]))
-        view["stillUrl"] = _episode_still_url(tmdb, show, view["season"], view["episode"])
-        if not is_movie:
-            view["episodeTitle"] = _episode_title(tmdb, show, view["season"], view["episode"])
+        view.update(episode_fields(tmdb, show, view["season"], view["episode"]))
         by_season.setdefault(view["season"], []).append(view)
         if first_playable is None and not view["missing"]:
             first_playable = view
@@ -175,13 +144,15 @@ def _build_seasons(
     for season_info in show.get("seasons") or []:
         season_number = int(season_info.get("season") or 0)
         episodes = by_season.get(season_number, [])
+        count = int(season_info.get("episode_count") or len(episodes))
+        watched = int(season_info.get("completed_episode_count") or 0)
         seasons.append(
             {
                 "season": season_number,
                 "label": season_info.get("label") or tr("Сезон {}").format(season_number),
-                "episodeCount": int(season_info.get("episode_count") or len(episodes)),
-                "watchedCount": int(season_info.get("completed_episode_count") or 0),
-                "progressText": f"{int(season_info.get('completed_episode_count') or 0)}/{int(season_info.get('episode_count') or len(episodes))}",
+                "episodeCount": count,
+                "watchedCount": watched,
+                "progressText": f"{watched}/{count}",
                 "episodes": episodes,
             }
         )

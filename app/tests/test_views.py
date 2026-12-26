@@ -4,6 +4,24 @@ from viewmodel import build_player_view, build_progress_model, build_show_view
 
 
 class ViewTests(unittest.TestCase):
+    def test_library_and_player_keep_the_same_fields_when_one_cache_read_fails(self):
+        from unittest.mock import Mock
+
+        reader = Mock()
+        reader.cached.return_value = reader.poster_file.return_value = reader.backdrop_file.return_value = None
+        reader.episode_title.return_value = "First"
+        reader.still_file.side_effect = OSError()
+        reader.episode_rating.return_value = dict(rating=8.1, votes=12)
+        episode = dict(id="1", path="test", season=1, episode=1, label="E01", filename="test")
+        show = dict(id="demo", folder="Demo", episodes=[episode], seasons=[dict(season=1)])
+        index = {"test": dict(show=show, episode=episode)}
+        view = build_show_view(show, reader)["seasons"][0]["episodes"][0]
+        current = build_player_view(dict(path="test", running=True), index, reader)["current"]
+        for item in (view, current):
+            self.assertEqual(item["episodeTitle"], "First")
+            self.assertEqual(item["stillUrl"], "")
+            self.assertEqual((item["ratingText"], item["ratingVotes"]), ("8.1", 12))
+
     def test_skip_prompt_during_playback(self):
         raw = dict(running=True, path="sample.mkv", intro_skip_active=True, intro_skip_kind="opening")
         player = build_player_view(raw, {}, None)

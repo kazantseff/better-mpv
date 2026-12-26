@@ -22,11 +22,7 @@ from views.formatting import (
     local_file_url,
 )
 from views.models import CurrentFileView, NextEpisodeView, PlayerView, TrackView
-from views.shows import (
-    _episode_rating_fields,
-    _episode_still_url,
-    _episode_title,
-)
+from views.shows import EMPTY_EPISODE, episode_fields, episode_title
 
 
 def _track_view(track: dict[str, Any], index: int) -> TrackView:
@@ -149,13 +145,7 @@ def _current_file(raw: PlayerState, path: str) -> CurrentFileView:
         "hue": hue_for(path),
         "initials": "",
         "next": None,
-        "hasRating": False,
-        "rating": 0.0,
-        "ratingText": "",
-        "ratingVotes": 0,
-        "ratingSource": "",
-        "stillUrl": "",
-        "episodeTitle": "",
+        **EMPTY_EPISODE,
         "originalTitle": "",
         "yearText": "",
         "hasYear": False,
@@ -170,7 +160,7 @@ def _next_episode(
     next_info: NextEpisodeView | None = None
     next_full = ""
     if following:
-        next_title = _episode_title(tmdb, show, following.get("season"), following.get("episode"))
+        next_title = episode_title(tmdb, show, following.get("season"), following.get("episode"))
         next_code = str(following.get("label") or "")
         next_full = f"{next_code} · {next_title}" if next_title and next_code else (next_title or next_code)
         next_info = {
@@ -199,20 +189,15 @@ def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Metada
         year_text = str(int(raw_year))
     elif isinstance(raw_year, str) and raw_year.strip().isdigit():
         year_text = raw_year.strip()
+    season = int(episode.get("season") or 0)
+    number = int(episode.get("episode") or 0)
+    fields = episode_fields(tmdb, show, season, number)
     filename = str(current["filename"])
-    episode_title = "" if movie else _episode_title(tmdb, show, episode.get("season"), episode.get("episode"))
     if movie:
-        if entry:
-            subtitle = f"{category_label} · {year_text}" if year_text else category_label
-        else:
-            subtitle = f"{category_label} · {filename}" if filename else category_label
+        parts = (category_label, year_text if entry else filename)
     else:
-        parts = [str(episode.get("label") or "")]
-        if episode_title:
-            parts.append(episode_title)
-        elif filename:
-            parts.append(filename)
-        subtitle = " · ".join(part for part in parts if part)
+        parts = (episode.get("label") or "", fields["episodeTitle"] or filename)
+    subtitle = " · ".join(part for part in parts if part)
     poster_url = local_file_url(tmdb.poster_file(show)) if tmdb is not None else ""
     backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""
     next_info, next_full = _next_episode(show, following, tmdb)
@@ -224,35 +209,21 @@ def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Metada
             "kind": kind,
             "kindLabel": category_label,
             "label": episode["label"],
-            "season": int(episode.get("season") or 0),
-            "episodeNumber": int(episode.get("episode") or 0),
+            "season": season,
+            "episodeNumber": number,
             "inLibrary": True,
             "posterUrl": poster_url,
             "backdropUrl": backdrop_url,
             "hue": hue_for(show["id"]),
             "initials": initials(title),
             "next": next_info,
-            "episodeTitle": episode_title,
+            **fields,
             "originalTitle": original_title,
             "yearText": year_text,
             "hasYear": bool(year_text),
             "metaAvailable": bool(entry),
             "subtitle": subtitle,
         }
-    )
-    current.update(
-        _episode_rating_fields(
-            tmdb,
-            show,
-            int(episode.get("season") or 0),
-            int(episode.get("episode") or 0),
-        )
-    )
-    current["stillUrl"] = _episode_still_url(
-        tmdb,
-        show,
-        int(episode.get("season") or 0),
-        int(episode.get("episode") or 0),
     )
     return next_full
 

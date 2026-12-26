@@ -5,7 +5,9 @@ from typing import NotRequired, TypedDict
 from playback.state import PlayerState
 
 
-class RatingFields(TypedDict):
+class EpisodeFields(TypedDict):
+    stillUrl: str
+    episodeTitle: str
     hasRating: bool
     rating: float
     ratingText: str
@@ -13,7 +15,7 @@ class RatingFields(TypedDict):
     ratingSource: str
 
 
-class EpisodeView(RatingFields):
+class EpisodeView(EpisodeFields):
     id: str
     playCount: int
     path: str
@@ -34,8 +36,6 @@ class EpisodeView(RatingFields):
     progressPercent: int
     progressText: str
     green: bool
-    stillUrl: str
-    episodeTitle: str
     concealed: NotRequired[bool]
     revealed: NotRequired[bool]
 
@@ -153,7 +153,7 @@ class NextEpisodeView(TypedDict):
     filename: str
 
 
-class CurrentFileView(RatingFields):
+class CurrentFileView(EpisodeFields):
     path: str
     filename: str
     showId: str
@@ -170,8 +170,6 @@ class CurrentFileView(RatingFields):
     hue: int
     initials: str
     next: NextEpisodeView | None
-    stillUrl: str
-    episodeTitle: str
     originalTitle: str
     yearText: str
     hasYear: bool
