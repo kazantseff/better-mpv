@@ -1,7 +1,5 @@
 """Normalize an mpv property batch into one consistent playback snapshot."""
 
-from __future__ import annotations
-
 from typing import Any, NotRequired, TypedDict
 
 from config import number as number

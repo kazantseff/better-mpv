@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Start the Qt Quick control center from F9 or the desktop launcher."""
 
-from __future__ import annotations
-
 import argparse
 import ctypes
 import os

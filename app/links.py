@@ -1,7 +1,5 @@
 """Build HTTPS search URLs and open them in the system browser."""
 
-from __future__ import annotations
-
 from urllib.parse import urlencode
 
 from PySide6.QtCore import QUrl

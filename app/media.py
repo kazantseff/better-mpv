@@ -1,7 +1,5 @@
 """Public media API and intro skip cache management."""
 
-from __future__ import annotations
-
 import os
 import re
 from typing import Any

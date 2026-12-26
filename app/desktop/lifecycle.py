@@ -1,7 +1,5 @@
 """Manage periodic updates, startup and timers."""
 
-from __future__ import annotations
-
 import threading
 from dataclasses import dataclass
 

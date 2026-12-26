@@ -1,7 +1,5 @@
 """Launch options and persisted connection details for mpv."""
 
-from __future__ import annotations
-
 import json
 import time
 from contextlib import suppress

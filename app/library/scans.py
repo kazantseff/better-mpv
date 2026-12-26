@@ -1,7 +1,5 @@
 """Coalesce scan requests and publish worker results on the Qt thread."""
 
-from __future__ import annotations
-
 import os
 import threading
 import time

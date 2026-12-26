@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from functools import partial
-from typing import Any, Concatenate
+from typing import Any, Concatenate, ParamSpec, TypeVar
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
@@ -18,7 +18,11 @@ def view(kind: type, read: Callable[[Desktop], Any], notify: Signal) -> Property
     return Property(kind, lambda bridge: read(bridge.components), notify=notify)
 
 
-def action[R, **P](
+R = TypeVar("R")
+P = ParamSpec("P")
+
+
+def action(
     name: str, target: Callable[[Desktop], Callable[P, R]], *args: type, result: type | None = None
 ) -> Callable[Concatenate[ControlBridge, P], R]:
     """Expose a controller method as a Qt slot on this window's bridge."""

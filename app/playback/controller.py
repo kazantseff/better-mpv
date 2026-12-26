@@ -1,7 +1,5 @@
 """Launch, reconnect, play, advance and stop mpv."""
 
-from __future__ import annotations
-
 import threading
 import time
 from dataclasses import dataclass

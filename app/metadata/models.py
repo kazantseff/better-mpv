@@ -1,7 +1,5 @@
 """Metadata records and the read-only interface used by views."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, TypedDict

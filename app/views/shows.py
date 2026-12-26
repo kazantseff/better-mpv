@@ -1,7 +1,5 @@
 """Project shows, seasons and episodes for QML."""
 
-from __future__ import annotations
-
 import re
 from contextlib import suppress
 from functools import lru_cache

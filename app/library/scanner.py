@@ -1,7 +1,5 @@
 """Read-only local video discovery, episode numbering and natural ordering."""
 
-from __future__ import annotations
-
 import hashlib
 import os
 import re

@@ -1,7 +1,5 @@
 """Provider search and release details without any worker or queue state."""
 
-from __future__ import annotations
-
 import re
 import urllib.error
 import urllib.parse

@@ -1,7 +1,5 @@
 """Read mpv script options and persist library folders in resume_last.conf."""
 
-from __future__ import annotations
-
 import json
 import math
 import os

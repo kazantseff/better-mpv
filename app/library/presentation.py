@@ -1,7 +1,5 @@
 """Build, filter and publish library cards and Qt rows."""
 
-from __future__ import annotations
-
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any

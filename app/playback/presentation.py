@@ -1,7 +1,5 @@
 """Publish player snapshots and synchronize media titles."""
 
-from __future__ import annotations
-
 import os
 import threading
 from dataclasses import dataclass

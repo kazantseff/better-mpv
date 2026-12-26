@@ -2,8 +2,6 @@
 playback. Independently opened F9 sessions keep their own window and lifetime.
 """
 
-from __future__ import annotations
-
 import copy
 import os
 import secrets

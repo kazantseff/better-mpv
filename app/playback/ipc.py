@@ -1,7 +1,5 @@
 """Thread-safe JSON requests and named pipe lifetime for mpv."""
 
-from __future__ import annotations
-
 import ctypes
 import json
 import os

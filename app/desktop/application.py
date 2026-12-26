@@ -1,7 +1,5 @@
 """Compose window services once. Each controller receives only its declared dependencies."""
 
-from __future__ import annotations
-
 import logging
 import os
 import sqlite3

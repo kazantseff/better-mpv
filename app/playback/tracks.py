@@ -1,7 +1,5 @@
 """Match and apply audio and subtitle preferences for the current file."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 

@@ -1,7 +1,5 @@
 """Refresh show details and artwork in the background."""
 
-from __future__ import annotations
-
 import os
 import re
 import tempfile

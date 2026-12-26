@@ -1,7 +1,5 @@
 """Coordinate metadata requests for the selected title, player and release calendar."""
 
-from __future__ import annotations
-
 import os
 import threading
 import time

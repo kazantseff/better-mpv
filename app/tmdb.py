@@ -1,7 +1,5 @@
 """Coordinate title lookup, artwork downloads and background metadata refreshes."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 

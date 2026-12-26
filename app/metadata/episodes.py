@@ -1,7 +1,5 @@
 """Manage pending, prioritized and in-flight season requests."""
 
-from __future__ import annotations
-
 import threading
 import time
 from collections import OrderedDict
