@@ -411,13 +411,33 @@ Popup {
             spacing: 10
             RowLayout {
                 spacing: 10
-                Field {
-                    id: prompt
-                    objectName: 'recommendation-prompt'
-                    maximumLength: 1500
-                    placeholderText: T.t('Что хочется посмотреть сегодня?')
-                    enabled: root.idle || root.stateData.busy === 'models'
-                    onAccepted: if (ask.enabled && ask.visible) ask.click()
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.max(48, Math.min(108, prompt.contentHeight + 24))
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    background: Rectangle {
+                        color: T.panel
+                        radius: T.radius
+                        border.color: prompt.activeFocus ? T.accent : T.line
+                    }
+                    TextArea {
+                        id: prompt
+                        objectName: 'recommendation-prompt'
+                        padding: 12
+                        rightPadding: 20
+                        wrapMode: TextEdit.Wrap
+                        textFormat: TextEdit.PlainText
+                        font.family: T.family
+                        font.pixelSize: 15
+                        color: T.ink
+                        placeholderTextColor: T.muted
+                        placeholderText: T.t('Что хочется посмотреть сегодня?')
+                        enabled: root.idle || root.stateData.busy === 'models'
+                        onTextChanged: if (length > 1500) remove(1500, length)
+                        Keys.onReturnPressed: if (ask.enabled && ask.visible) ask.click()
+                        Keys.onEnterPressed: if (ask.enabled && ask.visible) ask.click()
+                        background: null
+                    }
                 }
                 UiButton {
                     id: ask

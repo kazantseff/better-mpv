@@ -303,7 +303,11 @@ class WindowTests(unittest.TestCase):
             for i in (0, 4, 6):
                 self.click(self.find("objectName", "criterion-" + str(i)))
             self.click(self.find("objectName", "review-similar"))
-            prompt = self.find("objectName", "recommendation-prompt").property("text")
+            field = self.find("objectName", "recommendation-prompt")
+            prompt = field.property("text")
+            self.assertGreater(field.property("lineCount"), 1)
+            self.assertNotIn("S01E01", prompt)
+            self.assertNotIn("S02E01", prompt)
             for expected in ("Sample 00", "Slow build", "Тот же режиссёр", "Менее предсказуемо"):
                 self.assertIn(expected, prompt)
             self.assertNotIn("Похожий сюжет", prompt)
