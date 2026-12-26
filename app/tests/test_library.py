@@ -321,6 +321,17 @@ class LibraryTests(unittest.TestCase):
         app._reload_library(True)
         self.assertEqual(app._resume_target(str(new))[0], 25)
 
+    def test_relink_replaces_playable_index_with_fileless_entries(self):
+        old = self.add()
+        old.write_bytes(b"synthetic footage")
+        self.app.journal.save_entry("", "movie", "Synthetic", 0, 0)
+        self.app._reload_library(True)
+        new = old.with_name("Renamed.S01E01.mkv")
+        old.rename(new)
+        self.app._reload_library(True)
+        self.assertEqual(list(self.app._episode_index), [media.normalize_key(new)])
+        self.assertIsNone(self.app._validate_play(str(old), media.show_id_for(old.parent)))
+
     def test_relink_round_trip_restores_progress(self):
         app = self.app
         video = self.add()

@@ -188,7 +188,7 @@ class ControlBridge(PersonalBridge):
 
         # Данные
         self._built: dict[str, Any] | None = None
-        self._library_snapshot = self._storage_snapshot = None
+        self._library_snapshot = self._storage_snapshot = self._index_revision = None
         self._built_by_id: dict[str, dict[str, Any]] = {}
         self._all_views: list[dict[str, Any]] = []
         self._by_id: dict[str, dict[str, Any]] = {}
@@ -750,12 +750,15 @@ class ControlBridge(PersonalBridge):
         return by_id, index
 
     def _set_episode_index(self, by_id: dict[str, Any], index: dict[str, Any]) -> None:
+        self._index_revision = self._library_snapshot
         self._built_by_id = by_id
         self._episode_index = index
 
     def _updated_indices(self, built: dict[str, Any]) -> tuple[dict, dict]:
-        # MediaLibrary заменяет все снимки при обходе диска. Между обходами
-        # пути неизменны, а новые объекты получают только шоу с новым прогрессом.
+        # Fileless entries can survive a scan unchanged. A union would keep old
+        # paths after a rename, so only patch progress within one catalog revision.
+        if self._index_revision != built["catalog_revision"]:
+            return self._index_shows(built)
         shows = built["shows"]
         before = self._built_by_id
         changed = [s for s in shows if before.get(s["id"]) is not s]
