@@ -543,7 +543,7 @@ class Journal:
                     changed = True
         return changed
 
-    def history(self, views, limit):
+    def history(self, views, limit, episode_display=None):
         """One card per file and recorded local day, newest activity first."""
         views = views or {}
         library = {}
@@ -579,6 +579,8 @@ class Journal:
                         label = tr("Фильм")
                     else:
                         label = ep.get("label") or label or ""
+                    if ep and episode_display and view.get("kind") != "movie":
+                        ep = episode_display(ep)
                     episode_title = str(ep.get("episodeTitle") or "").strip()
                     if episode_title and episode_title != label:
                         label = f"{label} · {episode_title}" if label else episode_title

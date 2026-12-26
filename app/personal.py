@@ -30,7 +30,7 @@ class PersonalBridge(QObject):
         self._ledger_poll = 0.0
         self._level_path = ""
         self._defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True, online=True,
-                              filters=True, collections=True, marks=True, movie=True,
+                              spoilers=False, filters=True, collections=True, marks=True, movie=True,
                               recent=True, history=True, stats=True, storage=True, resume=True,
                               levels=False, custom=bool(self.journal.options.get("sub_style")),
                               intro=parse_bool(self.settings["intro"].get("enabled"), True),
@@ -116,6 +116,12 @@ class PersonalBridge(QObject):
             return
         self.settings["features"] = values
         self.optionsChanged.emit()
+        if key == "spoilers":
+            self._revealed.clear()
+            self._reload_library()
+            self._update_plan()
+            self.selectedShowChanged.emit()
+            self._refresh_player_view()
         if key == "filters" and not enabled:
             self.setFilter("", "")
         if key == "collections" and not enabled:
@@ -261,7 +267,7 @@ class PersonalBridge(QObject):
         target = target or {}
         dest = target.get("path", "")
         label = target.get("label", "")
-        if target:
+        if target and (not self.features.get("spoilers") or (target.get("progress") or {}).get("finished")):
             title = ""
             tmdb = getattr(self, "tmdb", None)
             if tmdb is not None and hit is not None:
@@ -358,7 +364,7 @@ class PersonalBridge(QObject):
 
     @Property("QVariantMap", notify=activityChanged)
     def history(self):
-        return self.journal.history(self._by_id, self._history_limit)
+        return self.journal.history(self._by_id, self._history_limit, self._episode_display)
 
     @Slot()
     def moreHistory(self):

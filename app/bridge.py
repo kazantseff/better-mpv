@@ -157,6 +157,7 @@ class ControlBridge(PersonalBridge):
         self.logger = logger or setup_logger(self.settings["control_dir"])
         self.library = MediaLibrary(self.settings)
         self._init_personal()
+        self._revealed = set()
         self.tmdb = MetadataService(self.settings)
         self._suggestion_seq = 0
         self._suggestion_slots = threading.BoundedSemaphore(2)
@@ -407,7 +408,41 @@ class ControlBridge(PersonalBridge):
         if not 0 <= season_index < len(seasons):
             return {}
         episodes = seasons[season_index]["episodes"]
-        return episodes[index] if 0 <= index < len(episodes) else {}
+        return self._episode_display(episodes[index]) if 0 <= index < len(episodes) else {}
+
+    def _episode_display(self, episode):
+        if not self.features["spoilers"] or episode.get("finished"):
+            return episode
+        if normalize_key(episode["path"]) in self._revealed:
+            return dict(episode, revealed=True)
+        return dict(episode, concealed=True, episodeTitle="", filename="", stillUrl="",
+                    hasRating=False, ratingText="", ratingVotes=0, rating=0, ratingSource="")
+
+    @Slot(str)
+    def revealEpisode(self, path):
+        key = normalize_key(path)
+        self._revealed.symmetric_difference_update({key})
+        self.selectedShowChanged.emit()
+        self._refresh_player_view()
+
+    def _player_snapshot(self):
+        view = vm.build_player_view(self._player_raw, self._episode_index, self.tmdb)
+        cur = view.get("current")
+        if not self.features["spoilers"] or not cur or not cur.get("inLibrary") or cur["kind"] == "movie":
+            return view
+        hit = self._episode_index[normalize_key(cur["path"])]
+
+        def hidden(ep):
+            return (ep and not (ep.get("progress") or {}).get("finished")
+                    and normalize_key(ep["path"]) not in self._revealed)
+
+        if hidden(hit["episode"]):
+            cur.update(episodeTitle="", stillUrl="", filename="", subtitle=cur["label"],
+                       hasRating=False, ratingText="", ratingVotes=0, rating=0, ratingSource="")
+        if hidden(hit.get("next")):
+            cur["next"].update(title="", filename="")
+            view["nextLabel"] = cur["next"]["label"]
+        return view
 
     @Property("QVariantMap", notify=playerChanged)
     def playbackSummary(self) -> dict[str, Any]:
@@ -1022,7 +1057,7 @@ class ControlBridge(PersonalBridge):
             self._reload_timer.start(max(0, int(delay_ms)))
 
     def _refresh_player_view(self) -> None:
-        view = vm.build_player_view(self._player_raw, self._episode_index, self.tmdb)
+        view = self._player_snapshot()
         if view != self._player_view:
             self._player_view = view
             self.playerChanged.emit()
@@ -1258,7 +1293,7 @@ class ControlBridge(PersonalBridge):
         old_paused = self._player_raw.get("paused")
         old_running = bool(self._player_raw.get("running"))
         self._player_raw = raw
-        self._player_view = vm.build_player_view(raw, self._episode_index, self.tmdb)
+        self._player_view = self._player_snapshot()
         self.playerChanged.emit()
         self._update_header()
         self._request_current_episode_ratings(raw)

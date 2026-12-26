@@ -1525,6 +1525,29 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.selectedOverview["tmdbRef"], "tv:42")
         self.assertEqual(app.tmdb.series_id(app._built_by_id[key]), 42)
         self.assertEqual(app.selectedEpisode(0, 0)["percentInt"], 7)
+        app.tmdb.episode_title = lambda *a: "Секрет"
+        app.tmdb.episode_rating = lambda *a: {"rating": 8.5, "votes": 15}
+        app._rebuild_views_only()
+        app.setFeature("spoilers", True)
+        QTest.qWait(60)
+        self.assertFalse(app.playerPanel["current"]["hasRating"])
+        self.assertNotIn("Секрет", app._desired_media_title()[1])
+        self.assertNotIn("Секрет", app.playerPanel["nextLabel"])
+        with app.journal.db() as db:
+            db.execute("""INSERT INTO sessions(path,series,title,label,started,seconds,day,finished)
+                          VALUES(?,?,?,?,?,?,?,0)""", (self.first, key, "Sample", "S01E01", time.time(),
+                                                       16, "2035-01-03"))
+        self.assertNotIn("Секрет", app.history["rows"][0]["label"])
+        self.assertFalse(app.selectedEpisode(0, 0)["filename"])
+        self.window.resize(1400, 900)
+        QTest.qWait(100)
+        self.click(self.find("objectName", "reveal-episode"))
+        self.assertEqual(app.selectedEpisode(0, 0)["episodeTitle"], "Секрет")
+        self.assertIn("Секрет", app._desired_media_title()[1])
+        self.assertTrue(app.selectedEpisode(1, 0)["concealed"])
+        app.markProgress(key, self.second, -1, True)
+        self.assertTrue(app.selectedEpisode(1, 0)["finished"])
+        self.assertEqual(app.selectedEpisode(1, 0)["episodeTitle"], "Секрет")
         self.assertFalse(app.fixMatch(key, ""))
         self.assertFalse(app.selectedOverview["tmdbRef"])
 

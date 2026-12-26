@@ -25,6 +25,7 @@ The player shows elapsed time to the left of the seek bar and time remaining to 
 ### Shows and releases
 
 - Click a star to set your personal score from 1 to 10. **Watch status** lets you mark the selected season or the entire show watched or unwatched. Both choices reset saved positions and keep viewing history.
+- Turn on **Settings → Playback → Spoiler protection** to hide episode stills, titles and ratings until an episode is finished. Use the eye beside an episode to reveal its details until you hide them again or restart.
 - For a scanned title, choose **… → Fix match**, search TMDB, select the matching release and save. This changes metadata without renaming files or replacing progress. Choose **Restore automatic matching** in the same dialog to undo it.
 
 In **History**, each movie or episode appears once per day. The row shows the first start time and total time watched. Select the session count to see each start time and duration. The arrow at the right opens the title in your library.
