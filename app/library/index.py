@@ -1,15 +1,12 @@
 """One immutable publication of catalog identities and playback links."""
 
 from dataclasses import dataclass, field
-from typing import TypedDict
 
-from .models import CatalogSnapshot, Episode, LibraryShow
+from .models import CatalogSnapshot, Episode, EpisodeMatch, LibraryShow
 from .scanner import normalize_key
 
 
-class PlaybackLink(TypedDict):
-    show: LibraryShow
-    episode: Episode
+class PlaybackLink(EpisodeMatch):
     next: Episode | None
 
 

@@ -1,6 +1,6 @@
 """Domain shapes shared by scanning, progress and catalog assembly."""
 
-from typing import NotRequired, TypedDict
+from typing import NamedTuple, NotRequired, TypedDict
 
 
 class PlaybackProgress(TypedDict):
@@ -9,6 +9,36 @@ class PlaybackProgress(TypedDict):
     updated: float
     finished: bool
     percent: NotRequired[float]
+    path: NotRequired[str]
+    original_path: NotRequired[str]
+    relocated: NotRequired[bool]
+
+
+class ResumeEntry(TypedDict):
+    path: str
+    position: float
+    duration: float
+    updated: float
+    finished: bool | None
+
+
+class ResumeFile(TypedDict):
+    entries: list[ResumeEntry]
+    source: str
+    legacy_used: bool
+    state_file: str | None
+    legacy_file: str | None
+
+
+class IndexedPath(TypedDict):
+    path: str
+    show_id: str
+    missing: NotRequired[bool]
+
+
+class PathIndex(NamedTuple):
+    by_path: dict[str, IndexedPath]
+    by_filename: dict[str, list[IndexedPath]]
 
 
 class Episode(TypedDict):
@@ -110,7 +140,7 @@ class ProgressReport(TypedDict):
     source: str
     legacy_used: bool
     unresolved: int
-    state_file: str
+    state_file: str | None
     relocated_count: int
 
 
@@ -122,3 +152,15 @@ class CatalogSnapshot(TypedDict):
     progress: ProgressReport
     scanned_at: int
     catalog_revision: int
+
+
+class EpisodeMatch(TypedDict):
+    show: LibraryShow
+    episode: Episode
+
+
+class CachedShow(NamedTuple):
+    progress: dict[str, PlaybackProgress]
+    threshold: float
+    counts: dict[str, int]
+    show: LibraryShow

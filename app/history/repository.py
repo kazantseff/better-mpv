@@ -12,6 +12,7 @@ from typing import NamedTuple
 from history.dates import parse_day
 from history.sampling import LiveSession
 from i18n import tr
+from library.models import IndexedPath, PlaybackProgress
 from media import normalize_key
 
 
@@ -358,7 +359,7 @@ class HistoryRepository:
                 [(normalize_key(e["path"]), now + i / 1000000, is_watched) for i, e in enumerate(episodes)],
             )
 
-    def merge(self, entries, index):
+    def merge(self, entries: dict[str, PlaybackProgress], index: dict[str, IndexedPath]) -> None:
         # An external deletion has no Storage confirmation to save mpv's
         # resume entry before it eventually drops out of the recent files.
         missing = {
@@ -368,7 +369,7 @@ class HistoryRepository:
         }
         with self.db() as db:
             for path, stamp, pos, dur, done in db.execute("SELECT * FROM progress"):
-                if path not in index or entries.get(path, {}).get("updated", 0) > stamp:
+                if path not in index or (entries[path]["updated"] if path in entries else 0) > stamp:
                     continue
                 missing.pop(path, None)
                 if not done and not pos:

@@ -7,7 +7,16 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from .models import CatalogSnapshot, LibraryShow, ScannedShow, ScanResult
+from .models import (
+    CachedShow,
+    CatalogSnapshot,
+    EpisodeMatch,
+    LibraryShow,
+    PathIndex,
+    PlaybackProgress,
+    ScannedShow,
+    ScanResult,
+)
 from .progress import apply_progress, end_threshold
 from .progress import resume_position as episode_resume_position
 from .resume import path_index, resolve_all_progress
@@ -40,8 +49,8 @@ class MediaLibrary:
         self._indexed_shows: list[ScannedShow] | None = None
         self._catalog: list[ScannedShow] = []
         self._entries: dict[str, LibraryShow] = {}
-        self._index: tuple[dict, dict] = ({}, {})
-        self._per_show: dict[str, tuple[dict, float, dict, LibraryShow]] = {}
+        self._index = PathIndex({}, {})
+        self._per_show: dict[str, CachedShow] = {}
         self._raw: ScanResult | None = None
         self._raw_time = 0.0
         self._last_built: CatalogSnapshot | None = None
@@ -54,7 +63,7 @@ class MediaLibrary:
             self._indexed_shows = None
             self._catalog = []
             self._per_show.clear()
-            self._index = ({}, {})
+            self._index = PathIndex({}, {})
             self._snapshots.clear()
 
     def expire_scan(self):
@@ -192,22 +201,22 @@ class MediaLibrary:
             moved=self.repository.moved_paths if self.repository else None,
         )
         if self.repository:
-            self.repository.merge(resolved_map, self._index[0])
+            self.repository.merge(resolved_map, self._index.by_path)
         threshold = end_threshold(self.settings)
         spoilers = self.settings.get("features", {}).get("spoilers", False)
         if spoilers != getattr(self, "_spoilers", False):
             self._per_show.clear()
         self._spoilers = spoilers
-        groups: dict[str, dict] = {}
+        groups: dict[str, dict[str, PlaybackProgress]] = {}
         for path, entry in resolved_map.items():
-            show_id = self._index[0][path]["show_id"]
+            show_id = self._index.by_path[path]["show_id"]
             groups.setdefault(show_id, {})[path] = entry
         shows = []
         entries, ratings = self.repository.library_extras() if self.repository else ([], {})
         counts_by_show: dict[str, dict[str, int]] = {}
         if self.repository:
             for path, count in self.repository.play_counts().items():
-                episode_match = self._index[0].get(path)
+                episode_match = self._index.by_path.get(path)
                 if episode_match:
                     counts_by_show.setdefault(episode_match["show_id"], {})[path] = count
         matches = self.repository.options.get("matches", {}) if self.repository else {}
@@ -219,14 +228,14 @@ class MediaLibrary:
             if old is None or old[:3] != (group, threshold, counts):
                 show = apply_progress(source, group, threshold, spoilers, counts)
             else:
-                show = old[3]
+                show = old.show
             if show.get("personal_rating", 0) != ratings.get(key, 0) or show.get(
                 "tmdb_ref", ""
             ) != matches.get(key, ""):
                 show = show.copy()
                 show["personal_rating"] = ratings.get(key, 0)
                 show["tmdb_ref"] = matches.get(key, "")
-            self._per_show[key] = (group, threshold, counts, show)
+            self._per_show[key] = CachedShow(group, threshold, counts, show)
             shows.append(show)
         shows.extend(self._fileless_entries(entries, ratings))
         shows.sort(key=lambda s: (-s["updated"], s["folder"].lower(), s["id"]))
@@ -258,7 +267,7 @@ class MediaLibrary:
                 return show
         return None
 
-    def find_episode_by_path(self, path: str, force_scan: bool = False) -> dict[str, Any] | None:
+    def find_episode_by_path(self, path: str, force_scan: bool = False) -> EpisodeMatch | None:
         key = normalize_key(path)
         for show in self.build(force_scan=force_scan)["shows"]:
             if show.get("missing"):

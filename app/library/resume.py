@@ -8,7 +8,15 @@ from typing import Any
 
 from config import parse_float
 
-from .models import ProgressReport, ScannedShow
+from .models import (
+    IndexedPath,
+    PathIndex,
+    PlaybackProgress,
+    ProgressReport,
+    ResumeEntry,
+    ResumeFile,
+    ScannedShow,
+)
 from .progress import end_threshold, reached_end
 from .scanner import (
     file_basename,
@@ -34,23 +42,17 @@ def _read_json_file(path: str | None, *, previous: Any = None) -> Any:
         return previous
 
 
-def _make_entry(
-    path: str, position: Any, duration: Any, updated: Any, finished: Any = None
-) -> dict[str, Any]:
-    pos = parse_float(position)
-    dur = parse_float(duration)
+def _make_entry(path: str, position: Any, duration: Any, updated: Any, finished: Any = None) -> ResumeEntry:
     return {
         "path": str(path),
-        "position": pos,
-        "duration": dur,
+        "position": parse_float(position),
+        "duration": parse_float(duration),
         "updated": parse_float(updated),
         "finished": finished if isinstance(finished, bool) else None,
     }
 
 
-def load_progress_entries(
-    settings: dict[str, Any], *, snapshots: dict[str, Any] | None = None
-) -> dict[str, Any]:
+def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any] | None = None) -> ResumeFile:
     """Read watch_progress.json with last_watched.json as a legacy fallback."""
     state_file = settings.get("resume_state_file")
     legacy_file = settings.get("resume_legacy_state_file")
@@ -77,64 +79,38 @@ def load_progress_entries(
 
     raw = read(state_file)
 
-    entries: list[dict[str, Any]] = []
+    entries: list[ResumeEntry] = []
     legacy_used = False
     has_state = isinstance(raw, dict) and (
         isinstance(raw.get("entries"), dict) or isinstance(raw.get("path"), str)
     )
 
-    if has_state and isinstance(raw, dict):
-        if isinstance(raw.get("entries"), dict):
-            for key, item in raw["entries"].items():
-                if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"]:
-                    entries.append(
-                        _make_entry(
-                            item["path"],
-                            item.get("position"),
-                            item.get("duration"),
-                            item.get("updated"),
-                            item.get("finished"),
-                        )
-                    )
-        elif isinstance(raw.get("path"), str) and raw["path"]:
+    def append_record(record: Any) -> None:
+        if isinstance(record, dict) and isinstance(record.get("path"), str) and record["path"]:
             entries.append(
                 _make_entry(
-                    raw["path"],
-                    raw.get("position"),
-                    raw.get("duration"),
-                    raw.get("updated"),
-                    raw.get("finished"),
+                    record["path"],
+                    record.get("position"),
+                    record.get("duration"),
+                    record.get("updated"),
+                    record.get("finished"),
                 )
             )
 
-        if legacy_file and raw.get("legacy_migrated") is not True:
-            legacy = read(legacy_file)
-            if isinstance(legacy, dict) and isinstance(legacy.get("path"), str) and legacy["path"]:
-                known = {normalize_key(e["path"]) for e in entries}
-                if normalize_key(legacy["path"]) not in known:
-                    entries.append(
-                        _make_entry(
-                            legacy["path"],
-                            legacy.get("position"),
-                            legacy.get("duration"),
-                            legacy.get("updated"),
-                            legacy.get("finished"),
-                        )
-                    )
-                    legacy_used = True
-    elif legacy_file:
+    if has_state:
+        if isinstance(raw.get("entries"), dict):
+            for record in raw["entries"].values():
+                append_record(record)
+        else:
+            append_record(raw)
+
+    if legacy_file and (not has_state or raw.get("legacy_migrated") is not True):
         legacy = read(legacy_file)
         if isinstance(legacy, dict) and isinstance(legacy.get("path"), str) and legacy["path"]:
-            entries.append(
-                _make_entry(
-                    legacy["path"],
-                    legacy.get("position"),
-                    legacy.get("duration"),
-                    legacy.get("updated"),
-                    legacy.get("finished"),
-                )
-            )
-            legacy_used = True
+            legacy_key = normalize_key(legacy["path"])
+            if all(normalize_key(entry["path"]) != legacy_key for entry in entries):
+                append_record(legacy)
+                legacy_used = True
 
     return {
         "entries": entries,
@@ -148,8 +124,8 @@ def load_progress_entries(
 def _resolve_missing_path(
     path: str,
     roots: list[str],
-    by_norm: dict[str, dict[str, Any]],
-    by_basename: dict[str, list[dict[str, Any]]],
+    by_norm: dict[str, IndexedPath],
+    by_basename: dict[str, list[IndexedPath]],
 ) -> str | None:
     base = file_basename(path)
     if not base:
@@ -204,12 +180,12 @@ def _resolve_missing_path(
     return None
 
 
-def path_index(raw_shows: list[ScannedShow]) -> tuple[dict, dict]:
-    by_norm: dict[str, dict[str, Any]] = {}
-    by_basename: dict[str, list[dict[str, Any]]] = {}
+def path_index(raw_shows: list[ScannedShow]) -> PathIndex:
+    by_norm: dict[str, IndexedPath] = {}
+    by_basename: dict[str, list[IndexedPath]] = {}
     for show in raw_shows:
         for ep in show["episodes"]:
-            item: dict[str, Any] = {"path": ep["path"], "show_id": show["id"]}
+            item: IndexedPath = {"path": ep["path"], "show_id": show["id"]}
             by_norm[normalize_key(ep["path"])] = item
             # Retained cards accept exact progress only, never a relocated file's progress.
             if ep.get("missing") or show.get("missing"):
@@ -217,7 +193,7 @@ def path_index(raw_shows: list[ScannedShow]) -> tuple[dict, dict]:
                 continue
             by_basename.setdefault(ep["filename"].lower(), []).append(item)
 
-    return by_norm, by_basename
+    return PathIndex(by_norm, by_basename)
 
 
 def resolve_all_progress(
@@ -225,14 +201,14 @@ def resolve_all_progress(
     raw_shows: list[ScannedShow],
     roots: list[str],
     *,
-    index: tuple[dict, dict] | None = None,
+    index: PathIndex | None = None,
     snapshots: dict[str, Any] | None = None,
-    moved=None,
-) -> tuple[dict[str, dict[str, Any]], ProgressReport]:
+    moved: dict[str, str] | None = None,
+) -> tuple[dict[str, PlaybackProgress], ProgressReport]:
     progress = load_progress_entries(settings, snapshots=snapshots)
     threshold = end_threshold(settings)
     by_norm, by_basename = index or path_index(raw_shows)
-    resolved_map: dict[str, dict[str, Any]] = {}
+    resolved_map: dict[str, PlaybackProgress] = {}
     unresolved = 0
     for entry in progress["entries"]:
         source_path = entry["path"]
@@ -249,7 +225,7 @@ def resolve_all_progress(
         finished = entry["finished"] if entry["finished"] is not None else False
         if not finished and reached_end(pos, dur, threshold):
             finished = True
-        item = {
+        item: PlaybackProgress = {
             "path": target["path"],
             "original_path": source_path,
             "position": max(0.0, pos),
