@@ -76,7 +76,7 @@ class DeletionPlan:
         return tr("Удалено видеофайлов: {}").format(deleted), "success"
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class StorageActions:
     state: ViewState
     events: WindowEvents

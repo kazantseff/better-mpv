@@ -16,7 +16,7 @@ from personal import Preferences
 from playback.state import PlayerState
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class HistoryController:
     window: WindowContext
     cards: CardPresenter

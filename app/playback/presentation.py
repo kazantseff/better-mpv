@@ -22,7 +22,7 @@ from tmdb import MetadataService
 from views.models import PlayerView
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class PlayerPresenter:
     window: WindowContext
     state: ViewState

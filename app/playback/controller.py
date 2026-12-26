@@ -21,7 +21,7 @@ from playback.titles import MediaTitles
 from player import PlayerError, PlayerManager
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class PlaybackController:
     window: WindowContext
     state: ViewState

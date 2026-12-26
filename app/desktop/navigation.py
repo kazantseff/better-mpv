@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import links
 from desktop.pages import LIST_PAGES, NAV_PAGES, Headings, Navigator
-from desktop.state import CatalogState, NavigationState, PlaybackSession, WindowContext
+from desktop.state import ViewState, WindowContext
 from desktop.status import StatusController
 from history.controller import HistoryController
 from i18n import tr
@@ -17,19 +17,17 @@ from playback.presentation import PlayerPresenter
 from recommendations.backlog import BacklogController
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class NavigationController:
+    state: ViewState
     window: WindowContext
-    catalog: CatalogState
     grid: LibraryGrid
     headings: Headings
     history_actions: HistoryController
-    location: NavigationState
     lookups: MetadataRequests
     now_playing: PlayerPresenter
     pages: Navigator
     backlog: BacklogController
-    session: PlaybackSession
     status_page: StatusController
 
     def navigate(self, page: str) -> None:
@@ -39,91 +37,73 @@ class NavigationController:
             self.backlog.refresh_backlog()
         if page in ("history", "stats"):
             self.history_actions.refresh()
-        if self.location.search:
-            self.location.search = ""
+        if self.state.location.search:
+            self.state.location.search = ""
             self.window.events.search_changed.emit()
         if page in LIST_PAGES:
-            self.location.return_page = page
+            self.state.location.return_page = page
         if page == "player":
-            if self.location.selected_id or self.location.selected_view:
+            if self.state.location.selected_id or self.state.location.selected_view:
                 self.pages.leave_show()
-        elif self.location.page == "show":
+        elif self.state.location.page == "show":
             self.pages.leave_show()
+        self._show_page(page)
+
+    def go_back(self) -> None:
+        target = self.state.location.return_page
+        self.pages.leave_show()
+        self._show_page(target if target in NAV_PAGES else "continue")
+
+    def _show_page(self, page: str) -> None:
         self.pages.change_page(page)
         if page in LIST_PAGES:
             self.grid.refresh()
-        if page == "player":
+        elif page == "player":
             self.now_playing.sync()
-        if page == "status":
+        elif page == "status":
             self.status_page.refresh()
-        self.headings.refresh()
-
-    def go_back(self) -> None:
-        target = self.location.return_page
-        if target not in NAV_PAGES:
-            target = "continue"
-        self.pages.leave_show()
-        self.pages.change_page(target)
-        if target in LIST_PAGES:
-            self.grid.refresh()
-        if target == "status":
-            self.status_page.refresh()
-        if target == "player":
-            self.now_playing.sync()
         self.headings.refresh()
 
     def open_show(self, show_id: str) -> None:
-        view = self.catalog.cards.get(show_id)
-        if not view:
-            return
-        if self.location.page in NAV_PAGES:
-            self.location.return_page = self.location.page
-        self.location.selected_id = show_id
-        self.location.selected_view = view
-        self.window.events.selected_show_changed.emit()
-        self.pages.change_page("show")
-        self.headings.refresh()
-        raw = self.catalog.shows.get(show_id)
-        if raw:
-            self.lookups.request_show_ratings(show_id, self.lookups.preferred_season(raw))
+        self._select(show_id, self.state.location.page)
 
     def open_current_show(self) -> None:
-        current = self.session.view.get("current")
-        show_id = current.get("showId") if current else ""
-        if not show_id or show_id not in self.catalog.cards:
+        current = self.state.session.view.get("current")
+        if current and (show_id := current.get("showId")):
+            self._select(show_id, "player")
+
+    def _select(self, show_id: str, origin: str) -> None:
+        view = self.state.catalog.cards.get(show_id)
+        if not view:
             return
-        self.location.return_page = "player"
-        self.location.selected_id = show_id
-        self.location.selected_view = self.catalog.cards[show_id]
+        location = self.state.location
+        if origin in NAV_PAGES:
+            location.return_page = origin
+        location.selected_id = show_id
+        location.selected_view = view
         self.window.events.selected_show_changed.emit()
         self.pages.change_page("show")
         self.headings.refresh()
-        raw = self.catalog.shows.get(show_id)
+        raw = self.state.catalog.shows.get(show_id)
         if raw:
             self.lookups.request_show_ratings(show_id, self.lookups.preferred_season(raw))
 
     def set_search(self, text: str) -> None:
         text = str(text or "")
-        if text == self.location.search:
+        if text == self.state.location.search:
             return
-        self.location.search = text
+        self.state.location.search = text
         self.window.events.search_changed.emit()
-        if text.strip() and self.location.page not in ("library", "movie"):
-            self.location.return_page = "library"
+        if text.strip() and self.state.location.page not in ("library", "movie"):
+            self.state.location.return_page = "library"
             self.pages.leave_show()
             self.pages.change_page("library")
-        if self.location.page in LIST_PAGES:
+        if self.state.location.page in LIST_PAGES:
             self.grid.refresh()
         self.headings.refresh()
 
     def clear_search(self) -> None:
-        if not self.location.search:
-            return
-        self.location.search = ""
-        self.window.events.search_changed.emit()
-        if self.location.page in LIST_PAGES:
-            self.grid.refresh()
-        self.headings.refresh()
+        self.set_search("")
 
     def open_tracker_url(self, url: str) -> bool:
         try:
@@ -141,7 +121,7 @@ class NavigationController:
 
     def open_tracker_for_show(self, show_id: str) -> bool:
         """Search for the resolved movie, series or anime title."""
-        view = self.catalog.cards.get(str(show_id or ""))
+        view = self.state.catalog.cards.get(str(show_id or ""))
         query = ""
         if isinstance(view, dict):
             query = str(view.get("displayTitle") or view.get("originalTitle") or view.get("folder") or "")
@@ -151,9 +131,9 @@ class NavigationController:
 
     def open_tracker_for_current(self) -> bool:
         """Search for the current player item by title."""
-        current = self.session.view.get("current")
+        current = self.state.session.view.get("current")
         show_id = current.get("showId") if isinstance(current, dict) else ""
-        if show_id and show_id in self.catalog.cards:
+        if show_id and show_id in self.state.catalog.cards:
             return self.open_tracker_for_show(show_id)
         query = ""
         if isinstance(current, dict) and current.get("inLibrary"):
@@ -166,6 +146,6 @@ class NavigationController:
 
     def reveal_episode(self, path):
         key = normalize_key(path)
-        self.catalog.revealed.symmetric_difference_update({key})
+        self.state.catalog.revealed.symmetric_difference_update({key})
         self.window.events.selected_show_changed.emit()
         self.now_playing.refresh()

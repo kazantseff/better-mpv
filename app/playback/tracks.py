@@ -15,7 +15,7 @@ from playback.state import PlayerState
 from player import SUB_DEFAULTS
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class TrackPreferences:
     catalog: CatalogState
     events: WindowEvents

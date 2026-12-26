@@ -34,7 +34,7 @@ class ScanPublication(NamedTuple):
     catalog_index: CatalogIndex
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class ScanController:
     window: WindowContext
     state: ViewState

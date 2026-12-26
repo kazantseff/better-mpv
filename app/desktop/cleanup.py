@@ -15,7 +15,7 @@ from media import clear_intro_skip_cache
 from tmdb import MetadataService
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class CacheController:
     window: WindowContext
     scan_state: ScanState

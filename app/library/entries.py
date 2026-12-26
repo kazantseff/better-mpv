@@ -17,7 +17,7 @@ from recommendations.backlog import BacklogController
 from tmdb import MetadataService
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class EntryEditor:
     window: WindowContext
     catalog: CatalogState

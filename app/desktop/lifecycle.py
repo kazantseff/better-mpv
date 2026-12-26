@@ -17,7 +17,7 @@ from playback.presentation import PlayerPresenter
 from playback.tracks import PlaybackStyles, TrackPreferences
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class PlaybackObserver:
     autoplay_actions: AutoplayController
     catalog: CatalogState
@@ -36,7 +36,7 @@ class PlaybackObserver:
         self.tracks.observe(raw, path, episode_match["show"]["id"] if episode_match else None)
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class ApplicationLoop:
     connection: PlayerConnection
     lifetime: Lifetime

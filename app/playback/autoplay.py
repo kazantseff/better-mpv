@@ -13,7 +13,7 @@ from playback.dispatch import CommandDispatcher
 from tmdb import MetadataService
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class AutoplayController:
     window: WindowContext
     catalog: CatalogState

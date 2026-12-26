@@ -6,7 +6,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
-from desktop.state import CatalogState, NavigationState, PlaybackSession, WindowContext
+from desktop.state import ViewState, WindowContext
 from history.controller import HistoryController
 from i18n import tr
 from library.grid import LibraryGrid
@@ -19,19 +19,17 @@ from playback.tracks import PlaybackStyles
 from tmdb import MetadataService
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class SettingsController:
+    state: ViewState
     window: WindowContext
     autoplay_actions: AutoplayController
-    catalog: CatalogState
     commands: CommandDispatcher
     grid: LibraryGrid
     history_actions: HistoryController
-    location: NavigationState
     now_playing: PlayerPresenter
     preferences: Preferences
     scans: ScanController
-    session: PlaybackSession
     styles: PlaybackStyles
     tmdb: MetadataService
 
@@ -51,7 +49,7 @@ class SettingsController:
             )
             return
         if key == "spoilers":
-            self.catalog.revealed.clear()
+            self.state.catalog.revealed.clear()
             self.scans.reload()
             self.autoplay_actions.update()
             self.window.events.selected_show_changed.emit()
@@ -61,7 +59,7 @@ class SettingsController:
         if key == "collections" and not enabled:
             self.grid.set_filter("collection", "")
         if key == "tracks":
-            self.session.track_path = ""
+            self.state.session.track_path = ""
         if key == "online":
             self.tmdb.allow_downloads(enabled)
         if key in ("movie", "recent", "storage") or (key in ("autoScan", "online") and enabled):
@@ -69,26 +67,26 @@ class SettingsController:
         if key == "custom":
             self.styles.apply_style()
         if key == "levels":
-            self.session.level_path = ""
-            self.styles.sync_levels(self.session.raw)
-        if key == "intro" and self.session.raw.get("running"):
+            self.state.session.level_path = ""
+            self.styles.sync_levels(self.state.session.raw)
+        if key == "intro" and self.state.session.raw.get("running"):
             self.window.events.toast.emit(tr("Настройка вступит в силу после перезапуска mpv"), "info")
 
     def set_language(self, code):
         if code not in ("ru", "en") or code == self.preferences.language_id:
             return
-        if not self.preferences.set_language(code, self.location.selected_filters):
+        if not self.preferences.set_language(code, self.state.location.selected_filters):
             return
         self.tmdb.set_language(code)
         self.window.events.language_changed.emit()
-        if self.session.raw.get("connected"):
+        if self.state.session.raw.get("connected"):
             self.commands.send("language")
         self.scans.refresh_language()
 
     def normalize_audio(self, enabled):
         if enabled == self.preferences.features["levels"]:
-            self.session.level_path = ""
-            self.styles.sync_levels(self.session.raw)
+            self.state.session.level_path = ""
+            self.styles.sync_levels(self.state.session.raw)
         else:
             self.set_feature("levels", enabled)
 

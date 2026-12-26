@@ -14,7 +14,7 @@ from i18n import tr
 from player import FILE_ACTIONS, PlayerError, PlayerManager
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class CommandDispatcher:
     window: WindowContext
     player_manager: PlayerManager

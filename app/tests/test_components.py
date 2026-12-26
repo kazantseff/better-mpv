@@ -56,6 +56,27 @@ class DesktopCompositionTests(unittest.TestCase):
         navigation.change_page("library")
         events.page_changed.emit.assert_called_once_with()
 
+    def test_open_from_player_returns_to_player_even_from_another_page(self):
+        from desktop.navigation import NavigationController
+        from desktop.pages import Navigator
+        from desktop.state import NavigationState, ViewState
+
+        location = NavigationState("library")
+        state = ViewState(Mock(cards={"demo": {"id": "demo"}}, shows={}), location, Mock(),
+                          Mock(view={"current": {"showId": "demo"}}))
+        window = Mock()
+        navigation = NavigationController(
+            state=state, window=window, pages=Navigator(window.events, location),
+            grid=Mock(), headings=Mock(), history_actions=Mock(), lookups=Mock(),
+            now_playing=Mock(), backlog=Mock(), status_page=Mock(),
+        )
+        navigation.open_current_show()
+        self.assertEqual((location.page, location.selected_id), ("show", "demo"))
+        navigation.go_back()
+        self.assertEqual(location.page, "player")
+        self.assertIsNone(location.selected_view)
+        navigation.now_playing.sync.assert_called_once_with()
+
     def test_command_queue_coalesces_absolute_changes_and_drops_stale_file_actions(self):
         from desktop.state import Lifetime, PlaybackSession, ScanState, WindowContext
         from playback.dispatch import CommandDispatcher

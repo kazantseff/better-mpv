@@ -6,7 +6,7 @@ import os
 import threading
 from dataclasses import dataclass
 
-from desktop.state import CatalogState, NavigationState, PlaybackSession, WindowContext
+from desktop.state import ViewState, WindowContext
 from library.models import LibraryShow
 from media import normalize_key
 from personal import Preferences
@@ -14,13 +14,11 @@ from playback.state import PlayerState
 from tmdb import MetadataService, ProviderError
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class MetadataRequests:
+    state: ViewState
     window: WindowContext
-    catalog: CatalogState
-    location: NavigationState
     preferences: Preferences
-    session: PlaybackSession
     tmdb: MetadataService
 
     def __post_init__(self) -> None:
@@ -68,7 +66,7 @@ class MetadataRequests:
         """Prioritize ratings for the selected season."""
         if not self.preferences.features.get("online", True):
             return
-        raw = self.catalog.shows.get(self.location.selected_id)
+        raw = self.state.catalog.shows.get(self.state.location.selected_id)
         if not raw:
             return
         try:
@@ -108,7 +106,7 @@ class MetadataRequests:
         progress = raw.get("progress")
         if isinstance(progress, dict) and progress.get("active_season") is not None:
             target = progress.get("active_season")
-        current = self.session.view.get("current")
+        current = self.state.session.view.get("current")
         if current and current.get("showId") == raw.get("id") and current.get("season") is not None:
             target = current.get("season")
         if target is None:
@@ -121,7 +119,7 @@ class MetadataRequests:
     def request_show_ratings(self, show_id: str, preferred_season: int | None = None) -> None:
         if not self.preferences.features.get("online", True):
             return
-        raw = self.catalog.shows.get(show_id)
+        raw = self.state.catalog.shows.get(show_id)
         if not raw:
             return
         seasons = self.show_seasons(raw)
@@ -144,16 +142,16 @@ class MetadataRequests:
         if not self.preferences.features.get("online", True):
             return
         if not raw.get("running") or raw.get("idle"):
-            self.session.rating_player_key = ""
+            self.state.session.rating_player_key = ""
             return
         path = str(raw.get("path") or "")
         key = normalize_key(path) if path else ""
-        if not key or key == self.session.rating_player_key:
+        if not key or key == self.state.session.rating_player_key:
             return
-        episode_match = self.catalog.playable.get(key)
+        episode_match = self.state.catalog.playable.get(key)
         if not episode_match:
             return
-        self.session.rating_player_key = key
+        self.state.session.rating_player_key = key
         show = episode_match.get("show")
         episode = episode_match.get("episode") or {}
         if not isinstance(show, dict) or not show:

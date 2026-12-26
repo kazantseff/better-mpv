@@ -14,7 +14,7 @@ from player import PlayerManager
 from tmdb import MetadataService, probe_providers
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class StatusController:
     window: WindowContext
     catalog: CatalogState

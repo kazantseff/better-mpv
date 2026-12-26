@@ -11,7 +11,7 @@ from i18n import tr
 from personal import Preferences
 
 
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class LibraryGrid:
     catalog: CatalogState
     events: WindowEvents
