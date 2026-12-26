@@ -2,6 +2,7 @@
 from collections import defaultdict
 import hashlib
 import os
+import time
 import uuid
 
 from media import normalize_key
@@ -47,7 +48,12 @@ def _absent(path):
 def _move_path(db, old, new):
     db.execute("UPDATE sessions SET path=? WHERE path=?", (new, old))
     db.execute("UPDATE OR IGNORE discovered SET path=? WHERE path=?", (new, old))
-    db.execute("UPDATE OR IGNORE progress SET path=? WHERE path=?", (new, old))
+    db.execute("""INSERT INTO progress SELECT ?,updated,position,duration,finished
+                  FROM progress WHERE path=?
+                  ON CONFLICT(path) DO UPDATE SET updated=excluded.updated, position=excluded.position,
+                      duration=excluded.duration, finished=excluded.finished
+                  WHERE progress.updated < excluded.updated""", (new, old))
+    db.execute("DELETE FROM progress WHERE path=?", (old,))
     db.execute("UPDATE moved_paths SET target=? WHERE target=?", (new, old))
     db.execute("INSERT OR REPLACE INTO moved_paths VALUES (?,?)", (old, new))
     db.execute("DELETE FROM fingerprints WHERE path=?", (old,))
@@ -132,6 +138,10 @@ def identify(journal, shows):
         db.executemany("INSERT OR REPLACE INTO fingerprints VALUES (?,?,?,?,?,?,?)", updates)
         aliases = dict(db.execute("SELECT * FROM moved_paths"))
         for path in aliases.keys() & live.keys():
+            if aliases[path] != path:
+                # A different file has occupied a moved video's old path. Mask stale
+                # mpv resume data without editing the external progress file.
+                db.execute("INSERT OR IGNORE INTO progress VALUES (?,?,0,0,0)", (path, time.time()))
             db.execute("DELETE FROM moved_paths WHERE path=?", (path,))
             del aliases[path]
     journal.original_titles = folders

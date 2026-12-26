@@ -314,6 +314,27 @@ class LibraryTests(unittest.TestCase):
         app._reload_library(True)
         self.assertEqual(len(app._built_by_id), 2)
         self.assertEqual(app._built_by_id[key]["show_dir"], str(new))
+        # mpv may still report the old filename even after a different movie takes its place.
+        self.assertEqual(app._resume_target(str(video))[0], 0)
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+        self.history.write_text('{"entries": {}}', encoding="utf-8")
+        app._reload_library(True)
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+
+    def test_relink_round_trip_restores_progress(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"synthetic footage")
+        self.progress(video)
+        app._reload_library(True)
+        new = video.with_name("Relocated.S01E01.mkv")
+        video.rename(new)
+        app._reload_library(True)
+        self.history.write_text('{"entries": {}}', encoding="utf-8")
+        new.rename(video)
+        app._reload_library(True)
+        self.assertEqual(app._resume_target(str(video))[0], 25)
+        self.assertEqual(app._built["episode_count"], 1)
 
     def test_relink_does_not_guess_between_duplicate_files(self):
         app = self.app
