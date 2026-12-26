@@ -330,6 +330,21 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         self.assertEqual(self.meta.cache.data.get("episode_ratings"), {})
         self.assertFalse(Path(self.meta.meta_path).exists())
 
+    def test_disable_downloads_during_season_request_blocks_stills_and_publication(self):
+        self.meta._omdb_key = lambda: ""
+
+        def finish_request(*args, **kwargs):
+            self.meta.allow_downloads(False)
+            self.meta.allow_downloads(True)
+            return {"episodes": [{"episode_number": 1, "name": "Stale", "still_path": "/one.jpg"}]}
+
+        with patch("tmdb.http_json", side_effect=finish_request), patch("tmdb._download_file") as download:
+            self.assertTrue(self.meta.request_episode_ratings(self.show, [2]))
+            self.wait_idle()
+            download.assert_not_called()
+        self.assertFalse(self.meta.episode_title(self.show, 2, 1))
+        self.assertTrue(self.meta.cached(self.show))
+
     def test_stills_downloaded_and_cached(self):
         show = {"folder": "SIGNAL", "episodes": [{"season": 2, "episode": 1}, {"season": 2, "episode": 2}]}
         downloads = []

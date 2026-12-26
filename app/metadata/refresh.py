@@ -26,6 +26,8 @@ class Artwork:
         self.download = download
 
     def download_image(self, url: str, filename: str, epoch: int) -> bool:
+        if not self.cache.downloads_enabled or epoch != self.cache.cache_epoch:
+            return False
         # Stage downloads separately so clearing the cache can invalidate
         # in-flight images immediately without waiting for the network.
         with tempfile.TemporaryDirectory(dir=self.cache.cache_dir) as tmp:
@@ -91,10 +93,9 @@ class ShowRefresh:
         self._failed: dict[str, float] = {}
         cache.on_invalidate(self.cancel)
 
-    def cancel(self, reset: bool) -> None:
+    def cancel(self) -> None:
         self._queued.clear()
-        if reset:
-            self._failed.clear()
+        self._failed.clear()
 
     def busy(self) -> bool:
         with self.cache.lock:
@@ -149,7 +150,7 @@ class ShowRefresh:
             return None
         now = time.time()
         with self.cache.lock:
-            if epoch is not None and epoch != self.cache.epoch:
+            if not self.cache.downloads_enabled or (epoch is not None and epoch != self.cache.epoch):
                 return None
             epoch = self.cache.epoch
             existing = self.cache.data["shows"].get(key)
@@ -220,6 +221,8 @@ class ShowSource:
             self.cache.last_error = "no_token"
             return None
         tmdb_id, category, source = self._identify(show, token)
+        if epoch != self.cache.cache_epoch:
+            return None
         if tmdb_id <= 0:
             self.cache.last_error = "no_match"
             return None

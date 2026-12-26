@@ -153,6 +153,21 @@ class MetadataTests(unittest.TestCase):
         self.assertIsNone(self.meta.cached(self.show))
         self.assertFalse(self.meta.meta_path.exists())
 
+    def test_disable_downloads_stops_search_retries_and_pending_artwork(self):
+        self.meta._token.return_value = "synthetic"
+        self.meta.cache_dir.mkdir()
+        epoch = self.meta.cache_epoch
+
+        def disable(*args, **kwargs):
+            self.meta.allow_downloads(False)
+            return {"results": []}
+
+        with patch("tmdb.http_json", side_effect=disable) as search, patch("tmdb._download_file") as image:
+            self.assertIsNone(self.meta.ensure_show(self.show))
+            self.assertEqual(search.call_count, 1)
+            self.assertFalse(self.meta._download_image("offline", "cover.jpg", epoch))
+            image.assert_not_called()
+
     def test_clear_during_image_write(self):
         self.meta.cache_dir.mkdir()
         epoch, _ = self.meta.revisions()

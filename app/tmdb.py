@@ -106,6 +106,7 @@ class MetadataService:
     def _downloads(self) -> bool:
         return self.cache.downloads_enabled
 
-    @staticmethod
-    def _request_json(url: str, headers: dict[str, str] | None = None, timeout: float = 8.0) -> Any:
+    def _request_json(self, url: str, headers: dict[str, str] | None = None, timeout: float = 8.0) -> Any:
+        if not self.cache.downloads_enabled:
+            raise ProviderError("offline")
         return http_json(url, headers, timeout=timeout) if headers else http_json(url, timeout=timeout)

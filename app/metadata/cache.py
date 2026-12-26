@@ -17,7 +17,7 @@ from metadata.providers import CACHE_TTL
 class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
-        self._invalidate: list[Callable[[bool], None]] = []
+        self._invalidate: list[Callable[[], None]] = []
         self.settings = settings
         self.timeout = timeout
         self.language = "en" if settings.get("language") == "en" else "ru"
@@ -192,7 +192,7 @@ class MetadataCache:
     def backdrop_file(self, show: Mapping[str, Any]) -> Path | None:
         return self.image_file((self.cached(show) or {}).get("backdrop_file"))
 
-    def on_invalidate(self, callback: Callable[[bool], None]) -> None:
+    def on_invalidate(self, callback: Callable[[], None]) -> None:
         """Register a queue owner. Notifications run while holding the cache lock."""
         self._invalidate.append(callback)
 
@@ -200,8 +200,7 @@ class MetadataCache:
         with self.lock:
             self.downloads_enabled = enabled
             if not enabled:
-                for cancel in self._invalidate:
-                    cancel(False)
+                self._invalidate_requests()
 
     # Cache cleanup and statistics
 
@@ -210,7 +209,7 @@ class MetadataCache:
         self.generation += 1
         self.revisions_by_key.clear()
         for cancel in self._invalidate:
-            cancel(True)
+            cancel()
 
     def clear_cache(self) -> None:
         with self.disk_lock:

@@ -207,6 +207,8 @@ class SeasonSource:
             self.cache.last_error = "no_token"
             return None
         imdb_id = self._resolve_imdb_id(key, tmdb_id, meta.title, token_tmdb, omdb_key) if omdb_key else ""
+        if epoch != self.cache.epoch:
+            return None
         omdb = self._fetch_omdb_ratings(imdb_id, season, omdb_key) if imdb_id else None
         if epoch != self.cache.epoch:
             return None
@@ -260,12 +262,11 @@ class EpisodeQueue:
         self._rating_pending: dict[str, PendingSeasons] = {}
         cache.on_invalidate(self.cancel)
 
-    def cancel(self, reset: bool) -> None:
+    def cancel(self) -> None:
         self._rating_queue.clear()
         self._rating_pending.clear()
-        if reset:
-            self._rating_fetching.clear()
-            self._rating_failed.clear()
+        self._rating_fetching.clear()
+        self._rating_failed.clear()
 
     def busy(self) -> bool:
         with self.cache.lock:
