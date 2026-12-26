@@ -7,19 +7,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject
 
+import desktop
 import viewmodel as vm
-from config import load_settings
-from desktop import (
-    CatalogState,
-    Lifetime,
-    NavigationState,
-    PlaybackSession,
-    RefreshTrigger,
-    ScanState,
-    ViewState,
-    WindowContext,
-    WindowEvents,
-)
+from config import default_config_dir, default_state_dir, load_settings
 from desktop.lifecycle import ApplicationLoop, PlaybackObserver, setup_logger
 from desktop.navigation import NavigationController
 from desktop.status import CacheController, StatusController
@@ -39,11 +29,9 @@ from recommendations import Recommendations
 from tmdb import MetadataService
 
 class Desktop:
-    def __init__(self, *, parent: QObject, events: WindowEvents, config_dir: str | None, state_dir: str | None,
+    def __init__(self, *, parent: QObject, events: desktop.WindowEvents, config_dir: str | None, state_dir: str | None,
                  mpv_exe: str | None, extra_args: list[str] | None, logger: logging.Logger | None,
                  external_pipe: str | None):
-        from config import default_config_dir, default_state_dir
-
         config_path = os.path.abspath(config_dir) if config_dir else str(default_config_dir())
         state_path = os.path.abspath(state_dir) if state_dir else str(default_state_dir())
         settings = self.settings = load_settings(config_path, state_path)
@@ -51,11 +39,11 @@ class Desktop:
         journal = self.journal = Journal(settings["control_dir"], settings.get("watch_time_file"), settings)
         self.library = MediaLibrary(settings)
         self.library.repository = journal.repository
-        window = self.window = WindowContext(events, self.logger, Lifetime())
-        scan = self.scan_state = ScanState(window.lifetime)
-        catalog = self.catalog = CatalogState(settings, LibraryRows(parent))
+        window = self.window = desktop.WindowContext(events, self.logger, desktop.Lifetime())
+        scan = self.scan_state = desktop.ScanState(window.lifetime)
+        catalog = self.catalog = desktop.CatalogState(settings, LibraryRows(parent))
         prefs = self.preferences = Preferences(catalog, events, journal, settings)
-        location = self.location = NavigationState("continue" if prefs.features["continuePage"] else "library")
+        location = self.location = desktop.NavigationState("continue" if prefs.features["continuePage"] else "library")
         # Metadata and playback read the saved language and feature flags at startup.
         tmdb = self.tmdb = MetadataService(settings)
         player = self.player_manager = PlayerManager(
@@ -65,8 +53,8 @@ class Desktop:
             ])
 
         initial = default_state()
-        session = self.session = PlaybackSession(initial, vm.build_player_view(initial, {}, tmdb))
-        state = ViewState(catalog, location, scan, session)
+        session = self.session = desktop.PlaybackSession(initial, vm.build_player_view(initial, {}, tmdb))
+        state = desktop.ViewState(catalog, location, scan, session)
 
         self.calendar = ReleaseCalendar(window=window, parent=parent, location=location, catalog=catalog, tmdb=tmdb,
                                         preferences=prefs)
@@ -75,7 +63,7 @@ class Desktop:
         views = self.views = CatalogPresenter(state, window, prefs, backlog, tmdb)
         status = self.status_page = StatusController(window, catalog, player, scan, tmdb)
 
-        self.trigger = RefreshTrigger(parent)
+        self.trigger = desktop.RefreshTrigger(parent)
         commands = self.commands = CommandDispatcher(window, player, self.trigger.requested, scan, session)
         tracks = self.tracks = TrackPreferences(catalog, events, prefs, session, commands)
         controls = self.controls = PlaybackControls(commands=commands, scan_state=scan, session=session, tracks=tracks)
@@ -94,8 +82,9 @@ class Desktop:
 
         styles = self.styles = PlaybackStyles(commands, prefs, session)
         autoplay = self.autoplay_actions = AutoplayController(window, catalog, commands, prefs, session, tmdb)
-        self.options = SettingsController(state, window, views, autoplay, history, playing, prefs, scans, styles,
-                                          commands)
+        self.options = SettingsController(state, window, views, autoplay_actions=autoplay, history_actions=history,
+                                          now_playing=playing, preferences=prefs, scans=scans, styles=styles,
+                                          commands=commands)
         self.observer = PlaybackObserver(autoplay, catalog, history, session, styles, tracks)
         self.connection = PlayerConnection(window, player, session)
         self.loop = ApplicationLoop(self.connection, window.lifetime, playing, self.observer, scan, scans, session)
