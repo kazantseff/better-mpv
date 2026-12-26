@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -82,10 +83,8 @@ class PlayerManager:
 
     def _log(self, message: str) -> None:
         if self.logger is not None:
-            try:
+            with suppress(OSError, RuntimeError):
                 self.logger.info("player: " + message)
-            except (OSError, RuntimeError):
-                pass
 
     def _attach_ipc_locked(
         self,
@@ -219,10 +218,8 @@ class PlayerManager:
             except PlayerError as exc:
                 ipc.close()
                 self.address.remove(pipe)
-                try:
+                with suppress(OSError):
                     process.terminate()
-                except OSError:
-                    pass
                 raise PlayerError(tr("mpv запущен, но IPC недоступен: {}").format(exc)) from exc
 
             initial["embedded"] = self.video_handle is not None
@@ -255,7 +252,7 @@ class PlayerManager:
 
     def _monitor_loop(self, ipc: MpvIpc, generation: int) -> None:
         failures = 0
-        reason = "loop finished"
+        reason = "ipc closed"
         try:
             while not self._closed.is_set() and self._generation == generation and not ipc.closed.is_set():
                 with self._state_lock:
@@ -283,8 +280,6 @@ class PlayerManager:
                         self._state = state
                         self._state_revision += 1
                 self._closed.wait(0.25)
-            if reason == "loop finished":
-                reason = "ipc closed"
         finally:
             if not self._closed.is_set() and self._generation == generation and not self._expected_exit:
                 self._log(f"mpv monitor finished: {reason}")
@@ -292,10 +287,11 @@ class PlayerManager:
                 if self._generation == generation and not self._closed.is_set():
                     self._disconnect_locked(ipc, keep_address=failures >= 8 and not ipc.closed.is_set())
 
-    def _disconnect_locked(self, ipc: MpvIpc, *, keep_address: bool = False) -> None:
+    def _disconnect_locked(self, ipc: MpvIpc | None, *, keep_address: bool = False) -> None:
         if self._ipc is ipc:
             pipe = self._pipe_path
-            ipc.close()
+            if ipc is not None:
+                ipc.close()
             self._ipc = None
             self.commands.reset()
             self._process = None
@@ -337,6 +333,23 @@ class PlayerManager:
             raise PlayerError(tr("mpv не запущен"))
         return ipc
 
+    def _wait_for_file(self, ipc: MpvIpc, path: str) -> float:
+        expected = os.path.normcase(os.path.normpath(path))
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            try:
+                state = self._refresh_now(ipc)
+            except PlayerError:
+                break
+            if (
+                not state.get("idle")
+                and os.path.normcase(os.path.normpath(state.get("path") or "")) == expected
+            ):
+                if state.get("duration") or ipc.get_property("file-format"):
+                    return float(state.get("duration") or 0)
+            time.sleep(0.08)
+        raise PlayerError(tr("mpv не открыл файл вовремя"))
+
     def play(self, path: str, position: float = 0.0, autoplay: bool = True) -> PlayerState:
         path = str(path or "")
         if not path or not os.path.isfile(path):
@@ -347,26 +360,8 @@ class PlayerManager:
             try:
                 self.commands.end_boost(ipc)
                 ipc.command(["loadfile", path, "replace"], timeout=8.0)
-                deadline = time.monotonic() + 12.0
-                loaded = False
-                last_state = default_state()
-                while time.monotonic() < deadline:
-                    try:
-                        last_state = self._refresh_now(ipc)
-                    except PlayerError:
-                        break
-                    if not last_state.get("idle") and os.path.normcase(
-                        os.path.normpath(last_state.get("path") or "")
-                    ) == os.path.normcase(os.path.normpath(path)):
-                        if last_state.get("duration") or ipc.get_property("file-format"):
-                            loaded = True
-                            break
-                    time.sleep(0.08)
-                if not loaded:
-                    raise PlayerError(tr("mpv не открыл файл вовремя"))
-
+                duration = self._wait_for_file(ipc, path)
                 target = max(0.0, number(position))
-                duration = float(last_state.get("duration") or 0.0)
                 if duration > 0 and target >= duration:
                     target = 0.0
                 if target >= 0.05:
@@ -377,9 +372,7 @@ class PlayerManager:
                 ipc.command(["set_property", "pause", not autoplay], timeout=3.0)
                 time.sleep(0.08)
                 return self._refresh_now(ipc)
-            except PlayerError as exc:
-                if not isinstance(exc, IpcError):
-                    raise
+            except IpcError as exc:
                 raise PlayerError(tr("Ошибка управления mpv: {}").format(exc)) from exc
 
     def command(
@@ -409,30 +402,18 @@ class PlayerManager:
         with self._lock:
             if self._closed.is_set():
                 return False
-            ipc = self._ipc
-            if ipc is None or ipc.closed.is_set():
-                return False
-            try:
+            with suppress(PlayerError):
+                ipc = self._require_ipc()
                 self.commands.check_path(ipc, expected_path)
-                ipc.command(
-                    ["set_property", "file-local-options/force-media-title", text],
-                    timeout=2.0,
-                )
+                ipc.command(["set_property", "file-local-options/force-media-title", text], timeout=2.0)
                 return True
-            except PlayerError:
-                return False
+            return False
 
     def clear_osd(self) -> bool:
-        """Clear any lingering on-screen message in the attached player."""
-        with self._lock:
-            ipc = self._ipc
-            if ipc is None or ipc.closed.is_set():
-                return False
-            try:
-                ipc.command(["show-text", "", "0"], timeout=1.0)
-                return True
-            except PlayerError:
-                return False
+        with self._lock, suppress(PlayerError):
+            self._require_ipc().command(["show-text", "", "0"], timeout=1.0)
+            return True
+        return False
 
     def quit(self) -> None:
         with self._lock:
@@ -441,10 +422,8 @@ class PlayerManager:
             if ipc is None:
                 return
             self._expected_exit = True
-            try:
+            with suppress(PlayerError):
                 ipc.command(["quit"], timeout=2.0)
-            except PlayerError:
-                pass
             try:
                 if process is None:
                     if not ipc.closed.wait(2.5):
@@ -484,14 +463,5 @@ class PlayerManager:
             if self.video_handle is not None and self._process is not None:
                 self.quit()
                 return
-            ipc = self._ipc
-            if ipc is not None:
-                # Disconnect IPC and leave mpv running. Keep player.json
-                # so the next launch can reconnect.
-                ipc.close()
-            self._ipc = None
-            self.commands.reset()
-            self._process = None
-            self._pipe_path = None
-            self._generation += 1
-            self._store_state(default_state())
+            # Keep the saved address so the next launch can reconnect.
+            self._disconnect_locked(self._ipc, keep_address=True)

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,23 +20,21 @@ def launch_arguments(
     """Combine script options in one argument to prevent overwrites. Extra options can override autoload=no."""
     script_opts = ["resume_last-autoload=no"]
     cleaned: list[str] = []
-    extra = list(extra_args)
-    index = 0
-    while index < len(extra):
-        arg = extra[index]
+    extra = iter(extra_args)
+    for arg in extra:
         if isinstance(arg, str) and arg.startswith("--script-opts="):
-            value = arg.split("=", 1)[1].strip()
-            if value:
-                script_opts.append(value)
-            index += 1
-        elif arg == "--script-opts" and index + 1 < len(extra):
-            value = str(extra[index + 1]).strip()
-            if value:
-                script_opts.append(value)
-            index += 2
+            value = arg.partition("=")[2].strip()
+        elif arg == "--script-opts":
+            try:
+                value = str(next(extra)).strip()
+            except StopIteration:
+                cleaned.append(arg)
+                break
         else:
             cleaned.append(arg)
-            index += 1
+            continue
+        if value:
+            script_opts.append(value)
     if "features" in settings:
         script_opts.append("intro_skip-enabled=" + ("yes" if settings["features"]["intro"] else "no"))
     args = [
@@ -46,20 +44,13 @@ def launch_arguments(
         "--idle=yes",
         "--resume-playback=no",
         "--script-opts=" + ",".join(script_opts),
+        *cleaned,
     ]
-    args.extend(cleaned)
     if video_handle is not None:
         if not 0 < video_handle <= 0xFFFFFFFF:
             raise PlayerError(tr("Недоступна область видео"))
-        args.extend(
-            [
-                f"--wid={video_handle}",
-                "--fullscreen=no",
-                "--osc=no",
-                "--input-cursor=no",
-                "--input-vo-keyboard=no",
-            ]
-        )
+        args.append(f"--wid={video_handle}")
+        args.extend("--fullscreen=no --osc=no --input-cursor=no --input-vo-keyboard=no".split())
     return args
 
 
@@ -76,21 +67,14 @@ class PlayerAddress:
             return None
 
     def write(self, pipe: str, pid: int | None) -> None:
-        try:
+        with suppress(OSError):
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".json.tmp")
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump({"pipe": pipe, "pid": pid, "started": int(time.time())}, handle)
-            os.replace(tmp, self.path)
-        except OSError:
-            pass
+            tmp.write_text(json.dumps(dict(pipe=pipe, pid=pid, started=int(time.time()))), encoding="utf-8")
+            tmp.replace(self.path)
 
     def remove(self, pipe: str | None = None) -> None:
-        try:
-            if pipe is not None:
-                data = self.read()
-                if data and data.get("pipe") != pipe:
-                    return
-            self.path.unlink()
-        except OSError:
-            pass
+        with suppress(OSError):
+            data = self.read() if pipe is not None else None
+            if not data or data.get("pipe") == pipe:
+                self.path.unlink(missing_ok=True)
