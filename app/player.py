@@ -98,23 +98,26 @@ class PlayerManager:
         initial = self._query_state(ipc)
         self.commands.send_language(ipc)
         pid = initial["pid"]
+        self._mpv_pid = int(pid) if isinstance(pid, (int, float)) else (saved or {}).get("pid")
+        self._process = None
+        self._start_monitor(ipc, pipe, initial, remember=remember)
+        return True
+
+    def _start_monitor(self, ipc: MpvIpc, pipe: str, initial: PlayerState, *, remember: bool = False) -> None:
+        """Publish the new generation under the player lock before accepting poll results."""
         self._ipc = ipc
         self._pipe_path = pipe
-        self._process = None
         self._expected_exit = False
-        self._mpv_pid = int(pid) if isinstance(pid, (int, float)) else (saved or {}).get("pid")
         self._generation += 1
-        generation = self._generation
         self._store_state(initial)
         if remember:
             self.address.write(pipe, self._mpv_pid)
-        monitor = threading.Thread(
-            target=self._monitor_loop, args=(ipc, generation), name="mpv-monitor", daemon=True
+        self._monitor = threading.Thread(
+            target=self._monitor_loop, args=(ipc, self._generation), name="mpv-monitor", daemon=True
         )
-        self._monitor = monitor
-        self._log(f"reconnected to mpv pid={self._mpv_pid}")
-        monitor.start()
-        return True
+        action = "launched" if self._process is not None else "reconnected to"
+        self._log(f"{action} mpv pid={self._mpv_pid}")
+        self._monitor.start()
 
     def try_reconnect(self, *, launching: bool = False) -> bool:
         """Try the saved player.json address first, then the shared pipe opened by F9."""
@@ -224,19 +227,8 @@ class PlayerManager:
 
             initial["embedded"] = self.video_handle is not None
             self._process = process
-            self._ipc = ipc
-            self._pipe_path = pipe
-            self._expected_exit = False
             self._mpv_pid = process.pid
-            self._generation += 1
-            generation = self._generation
-            self._store_state(initial)
-            monitor = threading.Thread(
-                target=self._monitor_loop, args=(ipc, generation), name="mpv-monitor", daemon=True
-            )
-            self._monitor = monitor
-            self._log(f"launched mpv pid={process.pid}")
-            monitor.start()
+            self._start_monitor(ipc, pipe, initial)
             return self.state()
 
     # Monitoring and state

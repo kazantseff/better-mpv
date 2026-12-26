@@ -67,25 +67,36 @@ class PlaybackController:
         self.pages.leave_show()
         self.pages.change_page("player")
         self.headings.refresh()
-        threading.Thread(
-            target=self.play_worker,
-            args=(actual_path, self.preferences.resume_start(position), show_id),
-            name="native-player-play",
-            daemon=True,
-        ).start()
+        self._open_player(actual_path, self.preferences.resume_start(position))
 
-    def play_worker(self, path: str, position: float, show_id: str) -> None:
-        try:
-            self.window.logger.info("play request")
-            self.player_manager.play(path, position)
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(True, "")
-        except Exception as exc:  # noqa: BLE001
-            self.window.logger.exception("play failed")
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(False, str(exc) or tr("Не удалось открыть видео"))
+    def launch_player(self) -> None:
+        session = self.state.session
+        if session.busy:
+            return
+        session.busy = True
+        session.busy_text = tr("Запускаю mpv…")
+        self.window.events.busy_changed.emit()
+        self._open_player()
+
+    def _open_player(self, path: str | None = None, position: float = 0.0) -> None:
+        action = "launch" if path is None else "play"
+
+        def run() -> None:
+            try:
+                if path is None:
+                    self.player_manager.launch()
+                else:
+                    self.window.logger.info("play request")
+                    self.player_manager.play(path, position)
+                ok, message = True, ""
+            except Exception as exc:
+                self.window.logger.exception("%s failed", action)
+                fallback = tr("Не удалось запустить mpv") if path is None else tr("Не удалось открыть видео")
+                ok, message = False, str(exc) or fallback
+            if not self.window.lifetime.closing:
+                self.window.events.play_finished.emit(ok, message)
+
+        threading.Thread(target=run, name=f"native-player-{action}", daemon=True).start()
 
     def on_play_finished(self, ok: bool, message: str) -> None:
         self.state.session.busy = False
@@ -101,8 +112,6 @@ class PlaybackController:
             self.status_page.refresh()
 
     def play_show(self, show_id: str) -> None:
-        if self.state.session.busy:
-            return
         show = self.state.catalog.shows.get(show_id)
         if not show or show.get("fileless"):
             return
@@ -110,55 +119,19 @@ class PlaybackController:
         if progress:
             path = progress.get("resume_path") or ""
         else:
-            path = next((episode["path"] for episode in show["episodes"] if not episode.get("missing")), "")
-        validated = self.validate_play(path, show_id)
-        if validated:
-            actual, position, sid = validated
-            self.start_play(actual, position, sid)
+            path = next((item["path"] for item in show["episodes"] if not item.get("missing")), "")
+        self.play_episode(path, show_id, restart=False)
 
     def play_show_next(self, show_id: str) -> None:
-        if self.state.session.busy:
-            return
         show = self.state.catalog.shows.get(show_id)
-        if not show:
-            return
-        progress = show.get("progress")
-        path = (progress["next_path"] or "") if progress else ""
-        validated = self.validate_play(path, show_id)
-        if validated:
-            actual, position, sid = validated
-            self.start_play(actual, position, sid)
+        if show:
+            progress = show.get("progress")
+            self.play_episode((progress["next_path"] or "") if progress else "", show_id, restart=False)
 
     def play_episode(self, path: str, show_id: str, restart: bool) -> None:
-        if self.state.session.busy:
-            return
-        validated = self.validate_play(path, show_id)
-        if not validated:
-            return
-        actual, position, sid = validated
-        if restart:
-            position = 0.0
-        self.start_play(actual, position, sid)
-
-    def launch_player(self) -> None:
-        if self.state.session.busy:
-            return
-        self.state.session.busy = True
-        self.state.session.busy_text = tr("Запускаю mpv…")
-        self.window.events.busy_changed.emit()
-        threading.Thread(target=self.launch_worker, name="native-player-launch", daemon=True).start()
-
-    def launch_worker(self) -> None:
-        try:
-            self.player_manager.launch()
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(True, "")
-        except Exception as exc:  # noqa: BLE001
-            self.window.logger.exception("launch failed")
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(False, str(exc) or tr("Не удалось запустить mpv"))
+        if not self.state.session.busy and (target := self.validate_play(path, show_id)):
+            actual, position, sid = target
+            self.start_play(actual, 0.0 if restart else position, sid)
 
     def quit_mpv(self) -> None:
         if self.state.session.busy:

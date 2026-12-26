@@ -118,6 +118,9 @@ class CommandDispatcher:
             self.pending = deque(job for job in self.pending if job[0] not in FILE_ACTIONS)
 
 
+VIDEO_KEYS = frozenset("F6 F7 F8 ENTER ESC LEFT RIGHT m j v a s [ ]".split())
+
+
 class PlaybackControls(QObject):
     def __init__(
         self,
@@ -148,22 +151,7 @@ class PlaybackControls(QObject):
         )
 
     def video_key(self, key: str) -> None:
-        if self.embedded_video and key in {
-            "F6",
-            "F7",
-            "F8",
-            "ENTER",
-            "ESC",
-            "LEFT",
-            "RIGHT",
-            "m",
-            "j",
-            "v",
-            "a",
-            "s",
-            "[",
-            "]",
-        }:
+        if self.embedded_video and key in VIDEO_KEYS:
             self.commands.send("keypress", {"key": key})
 
     def set_speed(self, speed):

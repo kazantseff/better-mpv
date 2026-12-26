@@ -25,23 +25,8 @@ SUB_DEFAULTS = {
     "sub-ass-override": "force",
 }
 FILE_ACTIONS = frozenset(
-    {
-        "boost",
-        "speed",
-        "levels",
-        "sub_style",
-        "sub_delay",
-        "seek",
-        "seek_by",
-        "audio",
-        "subtitle",
-        "night_plan",
-        "visibility",
-        "subtitles_toggle",
-        "skip_accept",
-        "skip_cancel",
-        "next_episode",
-    }
+    "boost speed levels sub_style sub_delay seek seek_by audio subtitle night_plan "
+    "visibility subtitles_toggle skip_accept skip_cancel next_episode".split()
 )
 
 

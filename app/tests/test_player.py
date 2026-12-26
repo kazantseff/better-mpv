@@ -95,6 +95,21 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(state["volume"], 0)
         self.assertEqual(len(state["tracks"]), 1)
 
+    def test_snapshot_uses_one_batch_and_filters_invalid_track_data(self):
+        values = {"path": 10, "filename": False, "media-title": ["invalid"], "aid": 0,
+                  "track-list": [None, {"type": "video"}, {"type": "audio", "lang": "en", "selected": 1}]}
+        self.ipc.get_properties = Mock(return_value=values)
+        snapshot = self.player._query_state(self.ipc)
+        names, = self.ipc.get_properties.call_args.args
+        self.ipc.get_properties.assert_called_once()
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(values.keys() <= set(names))
+        self.assertEqual(snapshot["aid"], 0)
+        self.assertTrue(snapshot["idle"])
+        self.assertEqual([snapshot[k] for k in ("path", "filename", "media_title")], ["", "", ""])
+        self.assertEqual(snapshot["tracks"], [dict(id=None, type="audio", lang="en", title="",
+                         selected=True, external=False, default=False, forced=False, codec="")])
+
     def test_stale_monitor_cannot_overwrite_command(self):
         def poll(ipc):
             self.player._store_state(dict(default_state(), position=45))
