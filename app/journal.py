@@ -133,6 +133,8 @@ class Journal:
             if "source_id" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN source_id TEXT")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_source ON sessions(source_id)")
+            db.execute("CREATE INDEX IF NOT EXISTS completed_sessions ON sessions(path, source_id) "
+                       "WHERE finished=1 AND seconds>0")
             ledger_columns = {row[1] for row in db.execute("PRAGMA table_info(ledger_state)")}
             if "tail" not in ledger_columns:
                 db.execute("ALTER TABLE ledger_state ADD COLUMN tail BLOB")
@@ -250,6 +252,19 @@ class Journal:
         if remaining != groups:
             self.options["collections"] = remaining
 
+    def play_counts(self):
+        # A playback spanning midnight has a row per day, with the same ID before "|".
+        # Older directly sampled sessions have only their integer row ID.
+        counts = Counter()
+        with self.db() as db:
+            for path, count in db.execute("""
+                SELECT path, COUNT(DISTINCT CASE WHEN instr(source_id, '|') > 0
+                    THEN substr(source_id, 1, instr(source_id, '|') - 1) ELSE id END)
+                FROM sessions WHERE finished=1 AND seconds>0 GROUP BY path
+            """):
+                counts[normalize_key(path)] += count
+        return counts
+
     def library_extras(self):
         with self.db() as db:
             entries = db.execute("SELECT id, kind, title, added, watched, tmdb_ref FROM library_entries").fetchall()
@@ -353,13 +368,18 @@ class Journal:
         path = normalize_key(raw["path"]) if active else ""
         pos = raw.get("position", 0)
         changed = False
+        playback = None
         if self.current and (self.current["path"] != path or self.current["day"] != day):
+            if self.current["path"] == path:
+                playback = self.current["playback"]
             changed = self.flush()
             self.current = self.last = None
         if not active:
             return changed
         if not self.current:
+            playback = playback or uuid.uuid4().hex
             self.current = dict(path=path, series=hit["show"]["id"], title=title,
+                                playback=playback, source_id=f"local:{playback}|{day}",
                                 label=hit["episode"]["label"], started=time.time(), seconds=0.,
                                 day=day, finished=False, id=None, saved=0.)
         session = self.current
@@ -387,8 +407,8 @@ class Journal:
             session_id = s["id"]
             if flags.get("record", True):
                 row = db.execute("""INSERT OR REPLACE INTO sessions
-                    (id, path, series, title, label, started, seconds, day, finished)
-                    VALUES (:id,:path,:series,:title,:label,:started,:seconds,:day,:finished)""", s)
+                    (id, path, series, title, label, started, seconds, day, finished, source_id)
+                    VALUES (:id,:path,:series,:title,:label,:started,:seconds,:day,:finished,:source_id)""", s)
                 session_id = row.lastrowid
             if flags.get("progress", True):
                 db.execute("""INSERT INTO progress VALUES (:path,:updated,:position,:duration,:finished)

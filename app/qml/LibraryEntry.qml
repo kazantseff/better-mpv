@@ -88,6 +88,7 @@ Popup {
         field.text = name
         reference = fix ? '' : entry?.tmdbRef || ''
         watched.checked = !!entry?.watched
+        watches.value = entry?.playCount || 1
         rating.score = entry?.personalRating || 0
         removing = false
         error = ''
@@ -102,7 +103,7 @@ Popup {
             return
         }
         error = backlogMode ? app.recommendations.addManual(kind, field.text, reference ? selectedHit : {}) :
-                app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0,
+                app.saveEntry(key, kind, field.text, watched.checked ? watches.value : 0, watched.checked ? rating.score : 0,
                               reference, pick?.key || '', pick?.why || '')
         if (!error) close()
     }
@@ -271,14 +272,33 @@ Popup {
                 }
             }
         }
-        CheckBox {
-            id: watched
+        RowLayout {
             visible: !editor.backlogMode && !editor.correcting
-            objectName: 'entry-watched'
             enabled: !editor.removing
-            text: T.t('Просмотрено')
-            font.family: T.family
-            font.pixelSize: 15
+            spacing: 12
+            CheckBox {
+                id: watched
+                objectName: 'entry-watched'
+                text: T.t('Просмотрено')
+                font.family: T.family
+                font.pixelSize: 15
+            }
+            Text {
+                visible: watched.checked
+                text: T.t('Полных просмотров')
+                color: T.ink2
+                font.family: T.family
+                font.pixelSize: 14
+            }
+            SpinBox {
+                id: watches
+                objectName: 'entry-watches'
+                visible: watched.checked
+                Accessible.name: T.t('Полных просмотров')
+                from: 1
+                to: 9999
+                editable: true
+            }
         }
         PersonalRating {
             id: rating

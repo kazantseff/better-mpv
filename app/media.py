@@ -665,6 +665,7 @@ def _apply_progress_to_shows(
     resolved_map: dict[str, dict[str, Any]],
     threshold: float,
     spoilers: bool = False,
+    play_counts: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     shows: list[dict[str, Any]] = []
     for raw in raw_shows:
@@ -678,7 +679,9 @@ def _apply_progress_to_shows(
             if spoilers and raw["kind"] != "movie" and not ep["episode"] and not ep["season"]:
                 # Unnumbered files normally use the filename as the label, even in Continue.
                 ep_copy["label"] = f"#{len(episodes) + 1}"
-            entry = resolved_map.get(normalize_key(ep["path"]))
+            path = normalize_key(ep["path"])
+            ep_copy["play_count"] = play_counts.get(path, 0) if play_counts else 0
+            entry = resolved_map.get(path)
             if entry:
                 pos = entry["position"]
                 dur = entry["duration"]
@@ -791,6 +794,7 @@ def _apply_progress_to_shows(
             "seasons": [seasons[k] for k in sorted(seasons)],
             "episodes": episodes,
             "watched_count": watched_count,
+            "play_count": min((ep["play_count"] for ep in episodes), default=0),
             "started_count": started_count,
             "progress": progress_summary,
             "updated": updated,
@@ -831,7 +835,7 @@ class MediaLibrary:
         self._catalog = []
         self._entries = {}
         self._index = ({}, {})
-        self._per_show: dict[str, tuple[dict, float, dict]] = {}
+        self._per_show: dict[str, tuple[dict, float, dict, dict]] = {}
         self._raw: dict[str, Any] | None = None
         self._raw_time = 0.0
         self._last_built: dict[str, Any] | None = None
@@ -942,26 +946,33 @@ class MediaLibrary:
             groups.setdefault(show_id, {})[path] = entry
         shows = []
         entries, ratings = self.journal.library_extras() if getattr(self, "journal", None) else ([], {})
+        counts_by_show = {}
+        if getattr(self, "journal", None):
+            for path, count in self.journal.play_counts().items():
+                hit = self._index[0].get(path)
+                if hit:
+                    counts_by_show.setdefault(hit["show_id"], {})[path] = count
         matches = self.journal.options.get("matches", {}) if getattr(self, "journal", None) else {}
         for source in self._catalog:
             key = source["id"]
             group = groups.get(key, {})
+            counts = counts_by_show.get(key, {})
             old = self._per_show.get(key)
-            if old is None or old[1] != threshold or old[0] != group:
-                show = _apply_progress_to_shows([source], group, threshold, spoilers)[0]
-                self._per_show[key] = (group, threshold, show)
+            if old is None or old[:3] != (group, threshold, counts):
+                show = _apply_progress_to_shows([source], group, threshold, spoilers, counts)[0]
             else:
-                show = old[2]
+                show = old[3]
             if (show.get("personal_rating", 0) != ratings.get(key, 0)
                     or show.get("tmdb_ref", "") != matches.get(key, "")):
                 show = dict(show, personal_rating=ratings.get(key, 0), tmdb_ref=matches.get(key, ""))
-                self._per_show[key] = (group, threshold, show)
+            self._per_show[key] = (group, threshold, counts, show)
             shows.append(show)
         # Fileless titles never enter the filesystem index, resume matching or missing-file cleanup.
         current = {}
         for key, kind, title, added, watched, tmdb_ref in entries:
             entry = dict(id=key, kind=kind, folder=title, added=added, updated=0,
-                         fileless=True, tmdb_ref=tmdb_ref, watched=bool(watched), personal_rating=ratings.get(key, 0),
+                         fileless=True, tmdb_ref=tmdb_ref, watched=bool(watched), play_count=int(watched),
+                         personal_rating=ratings.get(key, 0),
                          seasons=[], episodes=[], episode_count=0, available_count=0,
                          can_continue=False, has_progress=False, progress=None)
             previous = self._entries.get(key)

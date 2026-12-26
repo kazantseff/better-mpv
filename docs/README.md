@@ -36,6 +36,10 @@ Use the speed button on the playback bar for 0.5× to 3× playback. Enter a cust
 
 In **History**, each movie or episode appears once per day. The row shows the first start time and total time watched. Select the session count to see each start time and duration. The arrow at the right opens the title in your library.
 
+**Full watches** on a title page counts completed playback sessions in your recorded history, including the first watch. Two finishes on the same day count twice. A session crossing midnight counts once. Partial plays and manual watch status changes do not add watches. Turning off history recording stops new counts. Resetting progress keeps them.
+
+For series and anime, each episode shows its own count. The title count is the number of times you finished every listed episode, including retained episodes. Adding new episodes can lower it until you catch up. Zero counts are hidden. For a title without files, check **Watched** in its editor and enter the count yourself.
+
 In **Хранилище**, the trash icon lists the video's paths and total size. **Удалить навсегда** permanently deletes only the listed video files, bypassing the Recycle Bin. For a series this includes every listed episode across all seasons. Close the current title before deleting it. Other files and folders are kept.
 
 After updating, scan your library once while your files are still on disk. BetterMPV remembers movies, TV shows and anime even if you later delete them in Windows File Explorer while the app is closed. The next scan marks the movie or a show with no remaining episodes as **Not on disk**, just like deleting through Storage. A scan cannot recover a title that disappeared before BetterMPV saved its card.

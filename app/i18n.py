@@ -267,6 +267,7 @@ ENGLISH = {
     "На паузе": "Paused",
     "Сейчас в плеере": "Now playing",
     "Просмотрено": "Watched",
+    "Полных просмотров": "Full watches",
     "Не начато": "Not started",
     "Воспроизведение приостановлено": "Playback paused",
     "Воспроизводится сейчас": "Playing now",
