@@ -6,6 +6,7 @@ These instructions apply to the whole repository. Read [CONTRIBUTING.md](CONTRIB
 
 - Check `git status -sb`, `git remote -v` and recent commits. Fetch the latest `origin/main` before starting new work. If offline, report the base you used and fetch again before publishing.
 - Use one short-lived branch per task. With a clean checkout, run `git switch -c feature/short-description --no-track origin/main` with a descriptive branch name. Resume an existing task on its own branch.
+- Commit each independent feature or fix separately as soon as it is implemented and verified. Include its related tests and documentation in that commit. Even when several features share a branch and PR, keep them in separate commits so each can be reviewed, cherry-picked or reverted independently.
 - Preserve other people's changes, including uncommitted edits. Never discard work, force-push or push directly to `main`. If edits overlap, inspect both versions and ask the contributor only when the intended behavior is unclear.
 
 ## Preserve the shared app
