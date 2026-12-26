@@ -23,11 +23,12 @@ Popup {
     property var matches: []
     property int requestId: 0
     property string searchState: ''
-    signal saved()
+    property var pick: null
 
     function beginPick(pick) {
         const linked = !!pick.tmdbRef
         begin(pick.kind, pick.title + (linked && pick.year ? ' (' + pick.year + ')' : ''), {tmdbRef: pick.tmdbRef})
+        editor.pick = pick
     }
 
     function dismiss() {
@@ -79,6 +80,7 @@ Popup {
     onClosed: dismiss()
 
     function begin(category, name, entry, fix = false) {
+        pick = null
         correcting = fix
         hasOverride = !!entry?.tmdbRef
         key = entry?.id || ''
@@ -100,11 +102,9 @@ Popup {
             return
         }
         error = backlogMode ? app.recommendations.addManual(kind, field.text, reference ? selectedHit : {}) :
-                app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0, reference)
-        if (!error) {
-            close()
-            saved()
-        }
+                app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0,
+                              reference, pick?.key || '', pick?.why || '')
+        if (!error) close()
     }
 
     function applyMatch(ref) {

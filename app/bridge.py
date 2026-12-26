@@ -1561,7 +1561,8 @@ class ControlBridge(PersonalBridge):
         return ""
 
     @Slot(str, str, str, bool, int, str, result=str)
-    def saveEntry(self, key, kind, title, watched, score, tmdb_ref=""):
+    @Slot(str, str, str, bool, int, str, str, str, result=str)
+    def saveEntry(self, key, kind, title, watched, score, tmdb_ref="", pick_key="", why=""):
         """Return a localized error to the editor, or an empty string on success."""
         title = title.strip()
         if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200
@@ -1572,11 +1573,13 @@ class ControlBridge(PersonalBridge):
                          or (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))):
             return tr("Проверьте название и оценку")
         try:
-            self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
+            key = self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
         except ValueError as exc:
             return str(exc)
         except sqlite3.Error:
             return tr("Не удалось сохранить запись")
+        if pick_key:
+            self._recommendations.move_to_library([(pick_key, key, why[:800])])
         self._reload_library()
         self.toast.emit(tr("Запись сохранена"), "success")
         return ""

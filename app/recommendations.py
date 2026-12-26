@@ -166,6 +166,7 @@ class Recommendations(QObject):
         self.profile = ProtectedFile(directory, "taste")
         self.saved = ProtectedFile(directory, "backlog")
         self._backlog = {}
+        self._reasons = {}
         self._sort = bridge.journal.options.get("backlogSort", "added")
         self.refresh_backlog()
         self.cancel = threading.Event()
@@ -225,9 +226,31 @@ class Recommendations(QObject):
         except Exception:
             self.bridge.toast.emit(tr("Не удалось открыть список на потом"), "error")
             return
-        if self._backlog != saved:
+        self._install_backlog(saved)
+
+    @Property("QVariantMap", notify=backlogChanged)
+    def libraryReasons(self):
+        return self._reasons
+
+    def _install_backlog(self, saved):
+        reasons = saved.pop("@reasons", {})
+        if self._backlog != saved or self._reasons != reasons:
             self._backlog = saved
+            self._reasons = reasons
             self.backlogChanged.emit()
+
+    def move_to_library(self, moves):
+        """Archive the first explanation and remove each pick in one protected write."""
+        def move(saved):
+            reasons = saved.setdefault("@reasons", {})
+            for key, title_id, explanation in moves:
+                original = saved.pop(key, {})
+                why = original.get("why") or explanation
+                if why:
+                    reasons.setdefault(title_id, why)
+            if not reasons:
+                saved.pop("@reasons")
+        self._change_backlog(move)
 
     def _cards_for(self, request):
         if request == -1:
@@ -295,8 +318,7 @@ class Recommendations(QObject):
         finally:
             if lock.isLocked():
                 lock.unlock()
-        self._backlog = saved
-        self.backlogChanged.emit()
+        self._install_backlog(saved)
         return ""
 
     @Slot()

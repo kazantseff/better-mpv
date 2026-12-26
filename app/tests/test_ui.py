@@ -205,6 +205,10 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "save-pick-0"))
         self.assertFalse(Recommendations(self.app).backlog)
         self.find("title", "Список пока пуст")
+        self.assertEqual(Recommendations(self.app).libraryReasons[entry["id"]], "Причина")
+        self.app.openShow(entry["id"])
+        QTest.qWait(70)
+        self.assertEqual(self.find("objectName", "recommendation-reason").property("text"), "Причина")
 
     def test_fileless_library_editor_and_rating(self):
         app = self.app

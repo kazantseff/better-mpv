@@ -4,12 +4,7 @@ import QtQuick.Controls.Basic
 Item {
     id: page
     signal discover()
-    property string movingKey: ''
-
-    LibraryEntry {
-        id: entry
-        onSaved: app.recommendations.setSaved(page.movingKey, false)
-    }
+    LibraryEntry { id: entry }
 
     LibraryEntry { id: manual; backlogMode: true }
     Row {
@@ -63,10 +58,7 @@ Item {
         delegate: PickCard {
             width: picks.width - 16
             inBacklog: true
-            onAddRequested: {
-                page.movingKey = modelData.key
-                entry.beginPick(modelData)
-            }
+            onAddRequested: entry.beginPick(modelData)
         }
     }
 }

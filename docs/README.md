@@ -134,3 +134,6 @@ in parentheses. Saving an existing pick again keeps its original explanation.
 
 Use the flag on a Backlog card to set low, normal or high priority. **My priority**
 and **TMDB rating** sort highest first. Unrated titles come last when sorting by rating.
+
+When a pick moves to the library, the original ChatGPT explanation appears on
+its title page, even after the request drops out of your recent prompts.

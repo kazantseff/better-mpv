@@ -100,6 +100,30 @@ ListView {
             show: page.show
         }
 
+        ColumnLayout {
+            readonly property string reason: app.recommendations.libraryReasons[page.show.id] || ''
+            visible: page.hasShow && !!reason
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            spacing: 5
+            Text {
+                text: T.t('Почему ChatGPT рекомендовал это')
+                font.family: T.family
+                font.pixelSize: 14
+                font.bold: true
+                color: T.accent
+            }
+            Text {
+                objectName: 'recommendation-reason'
+                Layout.fillWidth: true
+                text: parent.reason
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.family: T.family
+                font.pixelSize: 15
+                color: T.ink2
+            }
+        }
         ShowActions {
             visible: page.hasShow
             Layout.fillWidth: true

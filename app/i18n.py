@@ -45,6 +45,7 @@ def tr(source: str) -> str:
 
 
 ENGLISH = {
+    "Почему ChatGPT рекомендовал это": "Why ChatGPT recommended this",
     "Сначала новые": "Newest first",
     "Рейтинг TMDB": "TMDB rating",
     "Мой приоритет": "My priority",
