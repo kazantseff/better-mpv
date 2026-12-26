@@ -204,7 +204,43 @@ def apply_events(db, events, resolve, record, progress, moved_paths, settings):
     return changed
 
 
-def ingest_ledger(journal, resolve, record=True, progress=True, limit_bytes=2_000_000):
+def _batches(handle, offset, size, limit, drain):
+    # Snapshot the file length so an active player cannot keep a toggle waiting.
+    while offset < size:
+        handle.seek(offset)
+        chunk = handle.read(min(limit, size - offset))
+        boundary = chunk.rfind(b"\n")
+        if boundary < 0:
+            # Skip an oversized invalid line only after its terminator arrives.
+            while handle.tell() < size and chunk:
+                chunk = handle.readline(min(limit, size - handle.tell()))
+                if chunk.endswith(b"\n"):
+                    break
+            if not chunk.endswith(b"\n"):
+                return
+            offset = handle.tell()
+            yield offset, b"", b"\n"
+        else:
+            complete = chunk[: boundary + 1]
+            offset += len(complete)
+            yield offset, complete, complete[-64:]
+        if not drain:
+            return
+
+
+def _decode_events(complete):
+    for line in complete.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line.decode("utf-8-sig", "replace"))
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(event, dict):
+            yield event
+
+
+def ingest_ledger(journal, resolve, record=True, progress=True, limit_bytes=2_000_000, *, drain=False):
     """Import new events from the mpv watch_time.lua JSONL ledger.
 
     Events contain cumulative seconds per local day for each playback session,
@@ -215,7 +251,11 @@ def ingest_ledger(journal, resolve, record=True, progress=True, limit_bytes=2_00
     key = str(path)
     try:
         handle = open(path, "rb")
+    except FileNotFoundError:
+        return False
     except OSError:
+        if drain:
+            raise
         return False
     try:
         with handle:
@@ -235,31 +275,20 @@ def ingest_ledger(journal, resolve, record=True, progress=True, limit_bytes=2_00
                         handle.seek(offset - len(tail))
                         if handle.read(len(tail)) != tail:
                             offset = 0  # File was rewritten or truncated.
-                if offset >= stat.st_size:
-                    return False
-                handle.seek(offset)
-                chunk = handle.read(max(1, int(limit_bytes)))
-                boundary = chunk.rfind(b"\n")
-                if boundary < 0:
-                    return False
-                complete = chunk[: boundary + 1]
-                new_offset = offset + boundary + 1
-                events = []
-                for line in complete.splitlines():
-                    if not line.strip():
-                        continue
-                    try:
-                        event = json.loads(line.decode("utf-8-sig", "replace"))
-                    except (ValueError, RecursionError):
-                        continue
-                    if isinstance(event, dict):
-                        events.append(event)
-                changed = journal._apply_ledger_events(db, events, resolve, record, progress)
-                db.execute(
-                    "INSERT OR REPLACE INTO ledger_state (path, offset, size, mtime, ino, tail) "
-                    "VALUES (?,?,?,?,?,?)",
-                    (key, new_offset, int(stat.st_size), float(stat.st_mtime), ino, complete[-64:]),
-                )
+                changed = False
+                for new_offset, complete, tail in _batches(
+                    handle, offset, stat.st_size, max(1, int(limit_bytes)), drain
+                ):
+                    changed |= journal._apply_ledger_events(
+                        db, _decode_events(complete), resolve, record, progress
+                    )
+                    db.execute(
+                        "INSERT OR REPLACE INTO ledger_state (path, offset, size, mtime, ino, tail) "
+                        "VALUES (?,?,?,?,?,?)",
+                        (key, new_offset, int(stat.st_size), float(stat.st_mtime), ino, tail),
+                    )
                 return changed
     except OSError:
+        if drain:
+            raise
         return False

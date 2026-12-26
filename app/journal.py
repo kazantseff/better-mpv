@@ -125,8 +125,8 @@ class Journal(HistoryRepository):
         session.update(id=session_id, saved=session["seconds"])
         return True
 
-    def ingest_ledger(self, resolve, record=True, progress=True, limit_bytes=2_000_000):
-        return ingest_ledger(self, resolve, record, progress, limit_bytes)
+    def ingest_ledger(self, resolve, record=True, progress=True, limit_bytes=2_000_000, *, drain=False):
+        return ingest_ledger(self, resolve, record, progress, limit_bytes, drain=drain)
 
     def _apply_ledger_events(self, db, events, resolve, record, progress):
         return apply_events(db, events, resolve, record, progress, self.moved_paths, self.settings)

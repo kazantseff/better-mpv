@@ -356,6 +356,18 @@ class WatchTimeTests(unittest.TestCase):
         self.assertEqual(self.session_seconds(), {today: 30.0})
         self.assertIsNone(self.progress_row(self.paths[1]))
 
+    def test_switch_consumes_every_pending_batch_before_enabling_recording(self):
+        day = date.today().isoformat()
+        now = time.time()
+        app = self.app
+        app.setFeature("record", False)
+        event = self.event("pending", self.paths[0], {day: 60}, started=now-80, at=now)
+        self.append_ledger([{"padding": "x"*1_100_000}, {"padding": "x"*1_100_000}, event])
+        app.setFeature("record", True)
+        self.append_ledger([dict(event, days={day: 65}, at=now+5)])
+        app._ingest_watch_time()
+        self.assertEqual(self.session_seconds(), {day: 5})
+
     def test_recording_boundaries_survive_replay_restart_and_multiple_toggles(self):
         day = date.today().isoformat()
         now = time.time()

@@ -125,12 +125,13 @@ class PersonalBridge(QObject):
         try:
             if key in ("record", "progress"):
                 # Consume complete pending events under the previous policy.
-                self._ingest_watch_time()
+                self._ingest_watch_time(drain=True)
                 self.journal.flush()
                 self.journal.current = self.journal.last = None
             self.journal.save("features", values)
-        except sqlite3.Error as exc:
-            self.toast.emit(str(exc), "error")
+        except (OSError, sqlite3.Error) as exc:
+            self.logger.exception("Could not save feature settings")
+            self.toast.emit(tr("Не удалось сохранить изменения: {}").format(type(exc).__name__), "error")
             return
         self.settings["features"] = values
         self.optionsChanged.emit()
@@ -172,7 +173,7 @@ class PersonalBridge(QObject):
             "label": label,
         }
 
-    def _ingest_watch_time(self):
+    def _ingest_watch_time(self, *, drain=False):
         if self._closing or self._built is None:
             return
         try:
@@ -180,8 +181,11 @@ class PersonalBridge(QObject):
                 self._resolve_watch_time,
                 record=bool(self.features.get("record", True)),
                 progress=bool(self.features.get("progress", True)),
+                drain=drain,
             )
-        except Exception:  # noqa: BLE001
+        except (OSError, sqlite3.Error):
+            if drain:
+                raise
             self.logger.exception("watch time ledger import failed")
             return
         if changed:
