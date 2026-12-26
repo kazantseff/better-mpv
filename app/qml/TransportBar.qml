@@ -8,6 +8,7 @@ RowLayout {
     required property var clock
     required property bool playing
     readonly property var host: Window.window
+    readonly property bool mini: !!host && host.mini
     readonly property bool expanded: !!host && host.cinema
     readonly property var current: panel.current
     spacing: 2
@@ -81,6 +82,7 @@ RowLayout {
 
 
     TransportButton {
+        visible: !bar.mini
         glyph: 'replay_10'
         hint: T.t('Назад на 10 с')
         onClicked: app.seekBy(-10)
@@ -93,6 +95,7 @@ RowLayout {
         onClicked: app.togglePause()
     }
     TransportButton {
+        visible: !bar.mini
         glyph: 'forward_10'
         hint: T.t('Вперёд на 10 с')
         onClicked: app.seekBy(10)
@@ -112,6 +115,7 @@ RowLayout {
         text: '−' + bar.panel.durationText
     }
     Readout {
+        visible: !bar.mini
         Layout.leftMargin: 8
         Layout.preferredWidth: Math.max(42, timeWidth.advanceWidth)
         color: T.ink
@@ -158,6 +162,7 @@ RowLayout {
     }
     Rail {
         id: volumeSlider
+        visible: !bar.mini
         Layout.preferredWidth: bar.width < 900 ? 76 : 96
         Accessible.name: T.t('Громкость')
         from: 0
@@ -169,9 +174,35 @@ RowLayout {
         }
     }
     Readout {
+        visible: !bar.mini
         Layout.preferredWidth: 36
         Layout.rightMargin: 6
         text: volumeSlider.pressed ? Math.round(volumeSlider.value) + '%' : (bar.panel.volumeText || '0%')
+    }
+    TransportButton {
+        objectName: 'quick-episodes'
+        visible: !bar.mini && !!bar.current?.showId && bar.current.kind !== 'movie'
+        glyph: 'format_list_numbered'
+        hint: T.t('Выбрать серию')
+        onClicked: bar.host.tool = 'episodes'
+    }
+    UiButton {
+        objectName: 'video-speed'
+        visible: !bar.mini
+        text: Number((bar.panel.speed || 1).toFixed(3)) + '×'
+        font.pixelSize: 13
+        implicitWidth: 68
+        implicitHeight: 34
+        flatStyle: true
+        Accessible.name: T.t('Скорость воспроизведения') + ' ' + text
+        onClicked: bar.host.tool = 'speed'
+    }
+    TransportButton {
+        objectName: 'video-pip'
+        visible: app.embeddedVideo
+        glyph: bar.mini ? 'open_in_full' : 'picture_in_picture_alt'
+        hint: bar.mini ? T.t('Вернуться в плеер') : T.t('Картинка в картинке')
+        onClicked: bar.host.setMini(!bar.mini)
     }
     TransportButton {
         objectName: 'video-tracks'
@@ -183,7 +214,7 @@ RowLayout {
     }
     TransportButton {
         objectName: 'video-fullscreen'
-        visible: app.embeddedVideo
+        visible: app.embeddedVideo && !bar.mini
         glyph: bar.expanded ? 'fullscreen_exit' : 'fullscreen'
         hint: bar.expanded ? T.t('Выйти из полноэкранного режима (Esc)') : T.t('На весь экран (F)')
         onClicked: bar.host.setCinema(!bar.expanded)

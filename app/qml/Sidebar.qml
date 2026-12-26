@@ -151,10 +151,11 @@ Rectangle {
         }
         GroupTitle { label: T.t('МЕДИАТЕКА') }
         Entry { section: 'continue'; glyph: 'history'; text: T.t('Продолжить просмотр'); count: app.counts.continue }
-        Entry { section: 'backlog'; glyph: 'bookmark'; text: T.t('На потом'); count: app.recommendations.backlogKeys.length }
         Entry { section: 'movie'; glyph: 'movie'; text: T.t('Фильмы'); count: app.counts.movie }
         Entry { section: 'series'; glyph: 'tv'; text: T.t('Сериалы'); count: app.counts.series }
         Entry { section: 'anime'; glyph: 'auto_awesome'; text: T.t('Аниме'); count: app.counts.anime }
+        Entry { section: 'backlog'; glyph: 'bookmark'; text: T.t('На потом'); count: app.recommendations.backlogKeys.length }
+        Entry { section: 'calendar'; glyph: 'event'; text: T.t('Календарь релизов') }
         Entry { section: 'library'; glyph: 'video_library'; text: T.t('Вся библиотека'); count: app.counts.all }
         GroupTitle { label: T.t('ПРОСМОТР'); visible: app.features.history !== false || app.features.stats !== false }
         Entry { section: 'history'; glyph: 'schedule'; text: T.t('История') }

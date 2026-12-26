@@ -22,6 +22,18 @@ Start playback from the library to watch inside BetterMPV on Windows. Double-cli
 
 The player shows elapsed time to the left of the seek bar and time remaining to the right. Press **↑** or **↓** to adjust the player volume in steps of five percentage points, including in fullscreen.
 
+Use the speed button on the playback bar for 0.5× to 3× playback. Enter a custom value with a decimal point or comma. During embedded playback, hold Space or the left mouse button over the video for 2× speed, then release to restore your previous speed. At 2× or faster the hold uses 3×. A short press still pauses or resumes.
+
+**Choose episode** opens a list across seasons, including in fullscreen. Missing files are disabled. **Picture in picture** turns the player window into a resizable always-on-top mini player. Press Esc, double-click the video or use the return button to restore the full window.
+
+### Shows and releases
+
+- Click a star to set your personal score from 1 to 10. **Watch status** lets you mark the selected season or the entire show watched or unwatched. Both choices reset saved positions and keep viewing history.
+- Turn on **Settings → Playback → Spoiler protection** to hide episode stills, titles and ratings until an episode is finished. Use the eye beside an episode to reveal its details until you hide them again or restart.
+- For a scanned title, choose **… → Fix match**, search TMDB, select the matching release and save. This changes metadata without renaming files or replacing progress. Choose **Restore automatic matching** in the same dialog to undo it.
+- Select **Follow releases** on a series or anime. **Release calendar** remembers your choices locally and groups upcoming episodes by show, soonest first. Click an episode count to expand the schedule. Select **Following** to stop tracking a show.
+- The calendar requests show and season details from TMDB when opened with downloads enabled and a token configured. Dates are cached locally for offline viewing. Use **Refresh** for an immediate update. Episodes with no published air date have no estimated date.
+
 In **History**, each movie or episode appears once per day. The row shows the first start time and total time watched. Select the session count to see each start time and duration. The arrow at the right opens the title in your library.
 
 In **Хранилище**, the trash icon lists the video's paths and total size. **Удалить навсегда** permanently deletes only the listed video files, bypassing the Recycle Bin. For a series this includes every listed episode across all seasons. Close the current title before deleting it. Other files and folders are kept.
@@ -30,11 +42,11 @@ After updating, scan your library once while your files are still on disk. Bette
 
 Missing titles keep their category, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards.
 
-Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
+Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
 With TMDB enabled and a token configured, the add and edit dialog searches TMDB after you pause for 350 ms with at least two characters. Partial titles and spelling variants may be sent to TMDB. Click a match, press Tab for the first match, or use ↑ and ↓ followed by Enter. Check the year and format, especially for remakes and anime films. Save to remember the exact TMDB release. Editing the text or changing category clears that selection. You can also save manually without selecting a match. When localized metadata is available, the title and artwork follow the interface language. The saved text remains searchable and available in the editor.
 
-Choose **My rating** on a title page to score it from 1 to 10. Use the × beside the numbers to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
+Use the × beside the stars to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
 
 If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
 

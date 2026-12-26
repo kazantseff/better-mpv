@@ -202,10 +202,20 @@ class Journal:
             WHERE progress.updated < excluded.updated
         """, (path, p["updated"], p["position"], p["duration"], p["finished"]))
 
+    def _remove_title_options(self, db, keys):
+        updates = {}
+        for name in ("matches", "following"):
+            before = self.options.get(name, {})
+            if before.keys() & keys:
+                updates[name] = {k: v for k, v in before.items() if k not in keys}
+                db.execute("INSERT OR REPLACE INTO options VALUES (?,?)", (name, json.dumps(updates[name])))
+        return updates
+
     def remove_titles(self, keys, erase):
         groups = self.options.get("collections", {})
         remaining = {name: [key for key in members if key not in keys] for name, members in groups.items()}
         with self.db() as db:
+            updates = self._remove_title_options(db, set(keys))
             now = time.time()
             for key in keys:
                 row = db.execute("DELETE FROM retained_movies WHERE id=? RETURNING path, NULL", (key,)).fetchone()
@@ -225,6 +235,7 @@ class Journal:
                     db.execute("INSERT OR REPLACE INTO cleared_movies VALUES (?,?)", (key, now))
             if remaining != groups:
                 db.execute("INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),))
+        self.options.update(updates)
         if remaining != groups:
             self.options["collections"] = remaining
 
@@ -269,8 +280,10 @@ class Journal:
             if not db.execute("DELETE FROM library_entries WHERE id=?", (key,)).rowcount:
                 return False
             self._rate(db, key, 0)
+            updates = self._remove_title_options(db, {key})
             if remaining != groups:
                 db.execute("INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),))
+        self.options.update(updates)
         if remaining != groups:
             self.options["collections"] = remaining
         return True
@@ -530,7 +543,7 @@ class Journal:
                     changed = True
         return changed
 
-    def history(self, views, limit):
+    def history(self, views, limit, episode_display=None):
         """One card per file and recorded local day, newest activity first."""
         views = views or {}
         library = {}
@@ -566,6 +579,8 @@ class Journal:
                         label = tr("Фильм")
                     else:
                         label = ep.get("label") or label or ""
+                    if ep and episode_display and view.get("kind") != "movie":
+                        ep = episode_display(ep)
                     episode_title = str(ep.get("episodeTitle") or "").strip()
                     if episode_title and episode_title != label:
                         label = f"{label} · {episode_title}" if label else episode_title

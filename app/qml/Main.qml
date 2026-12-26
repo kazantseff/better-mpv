@@ -7,8 +7,8 @@ ApplicationWindow {
     visible: true
     width: 1400
     height: 900
-    minimumWidth: 1020
-    minimumHeight: 700
+    minimumWidth: mini ? 340 : 1020
+    minimumHeight: mini ? 220 : 700
     title: T.t('BetterMPV — Центр управления')
     color: T.bg
     palette.highlight: T.accent
@@ -28,18 +28,57 @@ ApplicationWindow {
     FontLoader { id: icons; source: Qt.resolvedUrl('media/Round.ttf') }
     readonly property string iconFamily: icons.status === FontLoader.Ready ? icons.name : ''
 
+    property bool mini: false
+    property rect savedRect
+    property int savedFlags
+    property bool miniMaximized
+    property string tool: ''
+    readonly property bool inStage: cinema || mini
+    function setMini(on) {
+        if (mini === on || (on && !live)) return
+        tool = ''
+        tracksOpen = false
+        if (on) {
+            if (cinema) setCinema(false)
+            miniMaximized = visibility === Window.Maximized
+            if (miniMaximized) showNormal()
+            savedRect = Qt.rect(x, y, width, height)
+            savedFlags = flags
+            mini = true
+            flags = savedFlags | Qt.WindowStaysOnTopHint
+            width = 480
+            height = 315
+            x = savedRect.x + savedRect.width - width - 18
+            y = savedRect.y + savedRect.height - height - 18
+            showNormal()
+            cinemaInput.forceActiveFocus()
+        } else {
+            flags = savedFlags
+            mini = false
+            width = savedRect.width
+            height = savedRect.height
+            x = savedRect.x
+            y = savedRect.y
+            if (miniMaximized) showMaximized()
+            else showNormal()
+        }
+        controlsShown = true
+    }
+
     property bool cinema: false
     property bool restoreMaximized: false
     property bool controlsShown: true
     property bool tracksOpen: false
-    readonly property Item videoOverlay: tracksOpen && cinema ? trackPicker : null
+    readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
     readonly property bool live: app.page === 'player' && app.embeddedVideo
     readonly property Item videoTarget: !live || app.playerBusy || folders.visible || picks.visible ||
-        !pages.item || pages.item.videoBlocked ? null : cinema ? stage : (pages.item.videoSlot ?? null)
-    readonly property Item videoClip: cinema ? unobscured : pages
+        !pages.item || pages.item.videoBlocked ? null : mini ? unobscured : cinema ? stage : (pages.item.videoSlot ?? null)
+    readonly property Item videoClip: inStage ? unobscured : pages
     readonly property Item transportDock: dock
     function setCinema(on) {
+        if (on && mini) setMini(false)
         if (cinema === on || (on && !live)) return
+        tool = ''
         if (on) {
             restoreMaximized = visibility === Window.Maximized
             cinema = true
@@ -54,7 +93,17 @@ ApplicationWindow {
             else showNormal()
         }
     }
-    onLiveChanged: if (!live) setCinema(false)
+    readonly property bool keepVideoMode: live || app.playerBusy
+    onKeepVideoModeChanged: if (!keepVideoMode) {
+        setCinema(false)
+        setMini(false)
+    }
+    onTracksOpenChanged: if (tracksOpen) tool = ''
+    onToolChanged: if (tool) tracksOpen = false
+    Connections {
+        target: app
+        function onPageChanged() { win.tool = '' }
+    }
 
     readonly property bool compactSidebar: width < 1140
     readonly property int sideWidth: compactSidebar ? 72 : 268
@@ -62,6 +111,7 @@ ApplicationWindow {
     readonly property var pageComponent: {
         switch (app.page) {
         case 'continue': return home
+        case 'calendar': return calendarPage
         case 'backlog': return backlog
         case 'settings': return settingsPage
         case 'storage': return storage
@@ -80,15 +130,17 @@ ApplicationWindow {
 
     Shortcut {
         sequence: 'Esc'
-        enabled: !win.cinema && app.search.length > 0 && !app.playerBusy && !folders.visible && !picks.visible
+        enabled: !win.inStage && !win.tool && app.search.length > 0 && !app.playerBusy && !folders.visible && !picks.visible
         onActivated: app.clearSearch()
     }
 
     Shortcut {
         sequence: 'Esc'
-        enabled: win.cinema
+        enabled: win.inStage || !!win.tool
         onActivated: {
-            if (win.tracksOpen) win.tracksOpen = false
+            if (win.tool) win.tool = ''
+            else if (win.mini) win.setMini(false)
+            else if (win.tracksOpen) win.tracksOpen = false
             else win.setCinema(false)
         }
     }
@@ -97,14 +149,11 @@ ApplicationWindow {
         enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
         onActivated: win.setCinema(!win.cinema)
     }
-    Shortcut {
-        sequence: 'Space'
-        enabled: win.live && !!win.videoTarget && (win.cinema || !bar.searchFocused)
-        onActivated: app.togglePause()
-    }
+    Component.onCompleted: app.bindPlaybackKeys(win)
+    readonly property bool spaceEnabled: live && !!videoTarget && !tool && (inStage || !bar.searchFocused)
     readonly property bool volumeKeys: app.page === 'player' && app.playerPanel.hasCurrent &&
-        !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen &&
-        (cinema || !bar.searchFocused)
+        !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen && !tool &&
+        (inStage || !bar.searchFocused)
     Shortcut {
         sequence: 'Up'
         enabled: win.volumeKeys
@@ -175,7 +224,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 700
         color: 'black'
-        visible: win.cinema
+        visible: win.inStage
         Item {
             id: unobscured
             width: parent.width
@@ -202,7 +251,7 @@ ApplicationWindow {
             width: parent.width
             height: dock.implicitHeight + 12
             color: T.panel
-            visible: win.controlsShown || win.tracksOpen
+            visible: win.controlsShown || win.tracksOpen || !!win.tool
             MouseArea { anchors.fill: parent }
             ColumnLayout {
                 id: dock
@@ -210,6 +259,24 @@ ApplicationWindow {
                 width: parent.width - 36
             }
         }
+    }
+
+    MouseArea {
+        z: 710
+        anchors.fill: parent
+        visible: !!win.tool
+        onClicked: win.tool = ''
+    }
+    PlaybackTools {
+        id: tools
+        z: 720
+        visible: !!win.tool
+        anchors.right: parent.right
+        anchors.rightMargin: 24
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: win.cinema ? bottomBar.height + 8 : Math.max(20, (win.height - height) / 2)
+        mode: win.tool
+        onDismiss: win.tool = ''
     }
 
     BusyIndicator {
@@ -281,8 +348,8 @@ ApplicationWindow {
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 32
-        width: 610; height: 82; radius: T.radiusLg
+        anchors.bottomMargin: win.mini ? 62 : 32
+        width: Math.min(610, win.width - 16); height: 82; radius: T.radiusLg
         visible: !!app.countdown.seconds
         color: T.panel
         border.color: T.accentBorder
@@ -321,6 +388,7 @@ ApplicationWindow {
 
     Component { id: settingsPage; SettingsPage {} }
     Component { id: storage; StoragePage {} }
+    Component { id: calendarPage; ReleaseCalendar {} }
     Component { id: backlog; BacklogPage { onDiscover: picks.open() } }
     Component { id: history; HistoryPage {} }
     Component { id: stats; ScrollingPage { page: Component { StatsPage {} } } }

@@ -11,6 +11,8 @@ Popup {
     focus: true
     modal: true
     closePolicy: Popup.CloseOnEscape
+    property bool correcting: false
+    property bool hasOverride: false
     property string key
     property string kind
     property bool removing
@@ -73,11 +75,13 @@ Popup {
     }
     onClosed: dismiss()
 
-    function begin(category, name, entry) {
+    function begin(category, name, entry, fix = false) {
+        correcting = fix
+        hasOverride = !!entry?.tmdbRef
         key = entry?.id || ''
         kind = ['movie', 'series', 'anime'].includes(category) ? category : 'movie'
         field.text = name
-        reference = entry?.tmdbRef || ''
+        reference = fix ? '' : entry?.tmdbRef || ''
         watched.checked = !!entry?.watched
         rating.score = entry?.personalRating || 0
         removing = false
@@ -88,11 +92,20 @@ Popup {
     }
 
     function save() {
+        if (correcting) {
+            if (reference) applyMatch(reference)
+            return
+        }
         error = app.saveEntry(key, kind, field.text, watched.checked, watched.checked ? rating.score : 0, reference)
         if (!error) {
             close()
             saved()
         }
+    }
+
+    function applyMatch(ref) {
+        error = app.fixMatch(key, ref)
+        if (!error) close()
     }
 
     background: Rectangle { radius: T.radiusLg; color: T.panel; border.color: T.line }
@@ -101,7 +114,7 @@ Popup {
         RowLayout {
             Text {
                 Layout.fillWidth: true
-                text: editor.key ? T.t('Изменить запись') : T.t('Добавить без файла')
+                text: editor.correcting ? T.t('Исправить совпадение') : editor.key ? T.t('Изменить запись') : T.t('Добавить без файла')
                 color: T.ink
                 font.family: T.display
                 font.pixelSize: 26
@@ -110,6 +123,7 @@ Popup {
             IconButton { glyph: 'close'; hint: T.t('Закрыть'); flatStyle: true; onClicked: editor.close() }
         }
         RowLayout {
+            visible: !editor.correcting
             enabled: !editor.removing
             Repeater {
                 model: [T.t('Фильм'), T.t('Сериал'), T.t('Аниме')]
@@ -246,15 +260,16 @@ Popup {
                     (editor.reference.startsWith('movie:') ? T.t('Фильм') : T.t('Сериал'))
                 switch (editor.searchState) {
                 case 'busy': return T.t('Поиск в TMDB…')
-                case 'empty': return T.t('Совпадений нет. Измените запрос или сохраните название вручную.')
+                case 'empty': return editor.correcting ? T.t('Совпадений нет. Измените запрос.') : T.t('Совпадений нет. Измените запрос или сохраните название вручную.')
                 case 'token': return T.t('Для подсказок нужен токен TMDB.')
-                case 'network': return T.t('TMDB недоступен. Название можно сохранить вручную.')
+                case 'network': return editor.correcting ? T.t('TMDB недоступен') : T.t('TMDB недоступен. Название можно сохранить вручную.')
                 default: return ''
                 }
             }
         }
         CheckBox {
             id: watched
+            visible: !editor.correcting
             objectName: 'entry-watched'
             enabled: !editor.removing
             text: T.t('Просмотрено')
@@ -263,13 +278,14 @@ Popup {
         }
         PersonalRating {
             id: rating
-            visible: watched.checked
+            visible: !editor.correcting && watched.checked
             enabled: !editor.removing
             onPicked: value => score = value
         }
         Text {
             Layout.fillWidth: true
-            text: editor.removing ? T.t('Удалить запись и личную оценку из библиотеки?') :
+            text: editor.correcting ? (editor.error || (app.features.online ? T.t('Выберите совпадение в TMDB') : T.t('Включите загрузку TMDB в настройках.'))) :
+                  editor.removing ? T.t('Удалить запись и личную оценку из библиотеки?') :
                   editor.error || (rating.score && !watched.checked ? T.t('При сохранении оценка будет снята.') :
                   T.t('Запись сохранится без видеофайла. Время просмотра не изменится.'))
             textFormat: Text.PlainText
@@ -280,7 +296,12 @@ Popup {
         }
         RowLayout {
             UiButton {
-                visible: !!editor.key
+                visible: editor.correcting && editor.hasOverride
+                text: T.t('Вернуть автопоиск')
+                onClicked: editor.applyMatch('')
+            }
+            UiButton {
+                visible: !!editor.key && !editor.correcting
                 ink: T.danger
                 text: editor.removing ? T.t('Подтвердить удаление') : T.t('Удалить')
                 onClicked: {
@@ -300,7 +321,7 @@ Popup {
                 objectName: 'entry-save'
                 visible: !editor.removing
                 text: T.t('Сохранить')
-                enabled: !!field.text.trim()
+                enabled: editor.correcting ? !!editor.reference : !!field.text.trim()
                 primary: true
                 onClicked: editor.save()
             }

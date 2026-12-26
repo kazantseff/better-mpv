@@ -1,0 +1,145 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Rectangle {
+    id: sheet
+    required property string mode
+    signal dismiss()
+    readonly property bool speedMode: mode === 'speed'
+    readonly property var current: app.playerPanel.current || ({})
+    readonly property real rate: app.playerPanel.speed || 1
+    width: Math.min(parent.width - 48, speedMode ? 440 : 530)
+    height: speedMode ? 262 : Math.min(parent.height - 110, 82 + 48 * Math.max(1, episodes.count))
+    color: T.panel
+    border.color: T.line
+    radius: T.radiusLg
+    MouseArea { anchors.fill: parent }
+    function apply(value) {
+        if (value >= 0.5 && value <= 3) {
+            app.setSpeed(value)
+            dismiss()
+        }
+    }
+    function populate() {
+        if (!mode) return
+        if (mode === 'speed') {
+            custom.text = String(Number(rate.toFixed(3)))
+            return
+        }
+        const rows = app.playbackEpisodes()
+        episodes.model = rows
+        const norm = path => String(path).split('\\').join('/').toLowerCase()
+        let index = rows.findIndex(row => norm(row.path) === norm(current.path))
+        episodes.currentIndex = index
+        if (index >= 0) Qt.callLater(() => episodes.positionViewAtIndex(index, ListView.Center))
+    }
+    onModeChanged: populate()
+    onVisibleChanged: if (!visible) custom.focus = false
+    Connections {
+        target: app
+        function onOptionsChanged() { if (sheet.mode === 'episodes') sheet.populate() }
+        function onContinueShowsChanged() { if (sheet.mode === 'episodes') sheet.populate() }
+        function onPlayerPanelChanged() {
+            if (sheet.mode && !app.playerPanel.hasCurrent) sheet.dismiss()
+        }
+    }
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 16
+        spacing: 10
+        RowLayout {
+            Text {
+                Layout.fillWidth: true
+                text: sheet.speedMode ? T.t('Скорость воспроизведения') : T.t('Выбрать серию')
+                font.family: T.family
+                font.pixelSize: 18
+                font.bold: true
+                color: T.ink
+            }
+            IconButton { glyph: 'close'; hint: T.t('Закрыть'); flatStyle: true; onClicked: sheet.dismiss() }
+        }
+        GridLayout {
+            visible: sheet.speedMode
+            columns: 4
+            Layout.fillWidth: true
+            Repeater {
+                model: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3]
+                UiButton {
+                    required property real modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    text: modelData + '×'
+                    checked: sheet.rate === modelData
+                    onClicked: sheet.apply(modelData)
+                }
+            }
+        }
+        RowLayout {
+            visible: sheet.speedMode
+            TextField {
+                id: custom
+                objectName: 'custom-speed'
+                Layout.fillWidth: true
+                Layout.preferredHeight: 42
+                readonly property real value: Number(text.replace(',', '.'))
+                validator: RegularExpressionValidator { regularExpression: /[0-3]?([.,][0-9]{0,3})?/ }
+                selectByMouse: true
+                onActiveFocusChanged: if (activeFocus) selectAll()
+                onAccepted: sheet.apply(value)
+                placeholderText: '0.5 – 3×'
+                Accessible.name: T.t('Введите скорость от 0,5 до 3')
+                font.family: T.family
+                font.pixelSize: 16
+                color: T.ink
+                background: Rectangle {
+                    radius: T.radius
+                    color: T.bg
+                    border.color: custom.activeFocus ? T.accent : T.line
+                }
+            }
+            UiButton {
+                objectName: 'apply-speed'
+                text: T.t('Применить скорость')
+                primary: true
+                enabled: custom.value >= 0.5 && custom.value <= 3
+                onClicked: sheet.apply(custom.value)
+            }
+        }
+        Text {
+            visible: sheet.speedMode
+            Layout.fillWidth: true
+            text: T.t('Держите пробел или кнопку мыши для ускорения')
+            color: T.muted
+            font.family: T.family
+            font.pixelSize: 13
+        }
+        ListView {
+            id: episodes
+            visible: !sheet.speedMode
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            delegate: UiButton {
+                required property int index
+                required property var modelData
+                objectName: 'quick-episode-' + index
+                width: episodes.width - 10
+                height: 46
+                alignStart: true
+                flatStyle: true
+                checked: ListView.isCurrentItem
+                enabled: !modelData.missing
+                glyph: checked ? 'play_arrow' : modelData.finished ? 'check' : 'movie'
+                text: [modelData.label, modelData.episodeTitle || modelData.filename,
+                       modelData.missing ? T.t('Нет на диске') : ''].filter(Boolean).join(' · ')
+                onClicked: {
+                    if (!checked) app.playEpisode(modelData.path, sheet.current.showId, modelData.finished)
+                    sheet.dismiss()
+                }
+            }
+        }
+    }
+}

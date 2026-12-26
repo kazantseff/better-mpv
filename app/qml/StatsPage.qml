@@ -77,17 +77,20 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true; spacing: 7
                 Column {
+                    spacing: chart.rowHeight
                     Repeater {
-                        model: [T.t('Пн'),'',T.t('Ср'),'',T.t('Пт'),'',T.t('Вс')]
+                        model: [T.t('Пн'), T.t('Ср'), T.t('Пт'), T.t('Вс')]
                         Copy {
                             required property string modelData
-                            text: modelData; color: T.muted; font.pixelSize: 13; height: 22
+                            text: modelData; color: T.muted; font.pixelSize: 13; height: chart.rowHeight
                             verticalAlignment: Text.AlignVCenter
                         }
                     }
                 }
                 Grid {
                     id: chart
+                    objectName: 'viewing-calendar'
+                    readonly property int rowHeight: 22
                     Layout.fillWidth: true
                     rows: 7; columns: 26; flow: Grid.TopToBottom
                     Repeater {
@@ -95,7 +98,7 @@ ColumnLayout {
                         Item {
                             id: cell
                             required property var modelData
-                            width: chart.width / 26; height: 22
+                            width: chart.width / 26; height: chart.rowHeight
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: cell.modelData.level ? 13 + cell.modelData.level * 5 : 10

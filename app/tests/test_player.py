@@ -62,6 +62,20 @@ class PlayerTests(unittest.TestCase):
             self.ipc.get_properties(("path", "duration"))
         self.assertFalse(self.ipc._pending)
 
+    def test_temporary_speed_restores_actual_rate(self):
+        ipc = Mock()
+        ipc.get_property.return_value = 1.375
+        for speed in (0.5, 1.375, 3):
+            self.player._dispatch(ipc, "speed", {"value": speed})
+            ipc.command.assert_called_with(["set_property", "speed", speed])
+        for speed in (0, 3.01, float("nan")):
+            with self.assertRaises(PlayerError):
+                self.player._dispatch(ipc, "speed", {"value": speed})
+        self.player._dispatch(ipc, "boost", {})
+        ipc.command.assert_called_with(["set_property", "speed", 2])
+        self.player._dispatch(ipc, "end_boost", {})
+        ipc.command.assert_called_with(["set_property", "speed", 1.375])
+
     def test_player_snapshot(self):
         values = {"path": "clip.mkv", "time-pos": 0.125, "volume": 0, "playlist-pos": 0,
                   "user-data/better_mpv/sleep_remaining": "nan", "vf": [{"label": "censor_blur"}],

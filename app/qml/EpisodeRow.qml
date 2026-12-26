@@ -102,7 +102,7 @@ Rectangle {
                 readonly property bool hasTitle: !!(root.ep && root.ep.episodeTitle)
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                text: titleText.hasTitle ? String(root.ep.episodeTitle) : String(root.ep && root.ep.filename || '')
+                text: root.ep.concealed ? T.t('Серия скрыта') : titleText.hasTitle ? String(root.ep.episodeTitle) : String(root.ep && root.ep.filename || '')
                 color: titleText.hasTitle ? T.ink : T.ink2
                 font.family: T.family
                 font.pixelSize: titleText.hasTitle ? 15 : 14
@@ -127,6 +127,13 @@ Rectangle {
             }
         }
 
+        IconButton {
+            visible: !!(root.ep.concealed || root.ep.revealed)
+            objectName: 'reveal-episode'
+            glyph: root.ep.concealed ? 'visibility' : 'visibility_off'
+            hint: root.ep.concealed ? T.t('Показать до перезапуска') : T.t('Скрыть спойлеры')
+            onClicked: app.revealEpisode(root.ep.path)
+        }
         MarkButton {
             visible: app.features.marks
             showKey: root.showId

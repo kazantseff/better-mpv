@@ -17,13 +17,14 @@ import threading
 import time
 from typing import Any
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, QUrl
+from PySide6.QtCore import QEvent, QAbstractListModel, QModelIndex, Qt, QUrl
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 import links
 import storage_delete
 import viewmodel as vm
 from personal import PersonalBridge
+from releases import ReleaseCalendar
 from recommendations import Recommendations
 from config import APP_VERSION, load_settings, save_library_folders
 from media import (
@@ -34,7 +35,7 @@ from player import PlayerError, PlayerManager, default_state
 from tmdb import MetadataService, ProviderError, probe_providers
 
 LIST_PAGES = ("continue", "series", "anime", "movie", "library")
-NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog")
+NAV_PAGES = LIST_PAGES + ("player", "status", "history", "stats", "storage", "settings", "backlog", "calendar")
 VALID_PAGES = NAV_PAGES + ("show",)
 
 
@@ -157,7 +158,14 @@ class ControlBridge(PersonalBridge):
         self.logger = logger or setup_logger(self.settings["control_dir"])
         self.library = MediaLibrary(self.settings)
         self._init_personal()
+        self._revealed = set()
+        self._holding = False
+        self._space_down = False
+        self._space_timer = QTimer(self)
+        self._space_timer.setSingleShot(True)
+        self._space_timer.timeout.connect(lambda: self.fastForward(True))
         self.tmdb = MetadataService(self.settings)
+        self._calendar = ReleaseCalendar(self)
         self._suggestion_seq = 0
         self._suggestion_slots = threading.BoundedSemaphore(2)
         self._recommendations = Recommendations(self)
@@ -407,7 +415,48 @@ class ControlBridge(PersonalBridge):
         if not 0 <= season_index < len(seasons):
             return {}
         episodes = seasons[season_index]["episodes"]
-        return episodes[index] if 0 <= index < len(episodes) else {}
+        return self._episode_display(episodes[index]) if 0 <= index < len(episodes) else {}
+
+    def _episode_display(self, episode):
+        if not self.features["spoilers"] or episode.get("finished"):
+            return episode
+        if normalize_key(episode["path"]) in self._revealed:
+            return dict(episode, revealed=True)
+        return dict(episode, concealed=True, episodeTitle="", filename="", stillUrl="",
+                    hasRating=False, ratingText="", ratingVotes=0, rating=0, ratingSource="")
+
+    @Slot(str)
+    def revealEpisode(self, path):
+        key = normalize_key(path)
+        self._revealed.symmetric_difference_update({key})
+        self.selectedShowChanged.emit()
+        self._refresh_player_view()
+
+    @Slot(result="QVariantList")
+    def playbackEpisodes(self):
+        current = self._player_view.get("current") or {}
+        show = self._by_id.get(current.get("showId"), {})
+        return [self._episode_display(ep) for season in show.get("seasons", [])
+                for ep in season["episodes"]]
+
+    def _player_snapshot(self):
+        view = vm.build_player_view(self._player_raw, self._episode_index, self.tmdb)
+        cur = view.get("current")
+        if not self.features["spoilers"] or not cur or not cur.get("inLibrary") or cur["kind"] == "movie":
+            return view
+        hit = self._episode_index[normalize_key(cur["path"])]
+
+        def hidden(ep):
+            return (ep and not (ep.get("progress") or {}).get("finished")
+                    and normalize_key(ep["path"]) not in self._revealed)
+
+        if hidden(hit["episode"]):
+            cur.update(episodeTitle="", stillUrl="", filename="", subtitle=cur["label"],
+                       hasRating=False, ratingText="", ratingVotes=0, rating=0, ratingSource="")
+        if hidden(hit.get("next")):
+            cur["next"].update(title="", filename="")
+            view["nextLabel"] = cur["next"]["label"]
+        return view
 
     @Property("QVariantMap", notify=playerChanged)
     def playbackSummary(self) -> dict[str, Any]:
@@ -1022,7 +1071,7 @@ class ControlBridge(PersonalBridge):
             self._reload_timer.start(max(0, int(delay_ms)))
 
     def _refresh_player_view(self) -> None:
-        view = vm.build_player_view(self._player_raw, self._episode_index, self.tmdb)
+        view = self._player_snapshot()
         if view != self._player_view:
             self._player_view = view
             self.playerChanged.emit()
@@ -1258,13 +1307,14 @@ class ControlBridge(PersonalBridge):
         old_paused = self._player_raw.get("paused")
         old_running = bool(self._player_raw.get("running"))
         self._player_raw = raw
-        self._player_view = vm.build_player_view(raw, self._episode_index, self.tmdb)
+        self._player_view = self._player_snapshot()
         self.playerChanged.emit()
         self._update_header()
         self._request_current_episode_ratings(raw)
         new_playing_path = raw.get("path") if (raw.get("running") and not raw.get("idle")) else ""
         playing_changed = old_playing_path != new_playing_path or old_running != bool(raw.get("running"))
         if playing_changed:
+            self._cancel_hold()
             self._sync_media_title(force=True)
         else:
             self._sync_media_title()
@@ -1327,6 +1377,8 @@ class ControlBridge(PersonalBridge):
                 subtitle = tr('Поиск «{}» · найдено {}').format(query, len(self._library_views))
             else:
                 subtitle = tr('В библиотеке: {}  ·  Видеофайлов: {}').format(total, episodes)
+        elif self._page == "calendar":
+            title, subtitle = tr("Календарь релизов"), tr("Даты выхода серий по данным TMDB")
         elif self._page == "backlog":
             title, subtitle = tr("На потом"), tr("Сохранённые рекомендации ChatGPT")
         elif self._page == "history":
@@ -1482,6 +1534,31 @@ class ControlBridge(PersonalBridge):
 
         threading.Thread(target=lookup, name="title-search", daemon=True).start()
         return seq
+
+    @Property(QObject, constant=True)
+    def releases(self):
+        return self._calendar
+
+    @Slot(str, str, result=str)
+    def fixMatch(self, key, ref):
+        show = self._built_by_id.get(key)
+        if not show or show.get("fileless"):
+            return tr("Обновите библиотеку и повторите попытку")
+        if ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", ref)
+                    or (show["kind"] != "anime" and ref.startswith("movie:") != (show["kind"] == "movie"))):
+            return tr("Выберите совпадение в TMDB")
+        matches = dict(self.journal.options.get("matches", {}))
+        if ref:
+            matches[key] = ref
+        else:
+            matches.pop(key, None)
+        if not self._save("matches", matches):
+            return tr("Не удалось сохранить запись")
+        self._reload_library()
+        corrected = dict(show, tmdb_ref=ref)
+        if self.features["online"] and show["kind"] != "movie" and not ref.startswith("movie:"):
+            self.tmdb.request_episode_ratings(corrected, self._show_seasons(corrected), priority=True)
+        return ""
 
     @Slot(str, str, str, bool, int, str, result=str)
     def saveEntry(self, key, kind, title, watched, score, tmdb_ref=""):
@@ -1901,8 +1978,9 @@ class ControlBridge(PersonalBridge):
     def _on_play_finished(self, ok: bool, message: str) -> None:
         self._player_busy = False
         self._player_busy_text = ""
-        self._emit_busy()
+        # Publish the loaded file before the UI decides whether to leave fullscreen.
         self._sync_player()
+        self._emit_busy()
         self._sync_media_title(force=True)
         if not ok:
             self.toast.emit(message or tr("Не удалось открыть видео"), "error")
@@ -2095,6 +2173,48 @@ class ControlBridge(PersonalBridge):
         if self.embeddedVideo and key in {"F6", "F7", "F8", "ENTER", "ESC",
                                           "LEFT", "RIGHT", "m", "j", "v", "a", "s", "[", "]"}:
             self._command("keypress", {"key": key})
+
+    @Slot(float)
+    def setSpeed(self, speed):
+        if 0.5 <= speed <= 3:
+            self._command("speed", {"value": speed})
+
+    @Slot(bool)
+    def fastForward(self, held):
+        if held == self._holding:
+            return
+        if held and (not self.embeddedVideo or self._player_busy or self._player_raw.get("paused")):
+            return
+        self._holding = held
+        self._command("boost" if held else "end_boost")
+
+    def _cancel_hold(self):
+        self._space_down = False
+        self._space_timer.stop()
+        self.fastForward(False)
+
+    @Slot(QObject)
+    def bindPlaybackKeys(self, window):
+        window.installEventFilter(self)
+
+    def eventFilter(self, source, event):
+        # A Shortcut fires on press and auto-repeat. Space needs both edges.
+        if event.type() == QEvent.WindowDeactivate:
+            self._cancel_hold()
+        elif event.type() in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_Space:
+            if self._space_down:
+                if event.type() == QEvent.KeyRelease and not event.isAutoRepeat():
+                    tap = self._space_timer.isActive()
+                    self._cancel_hold()
+                    if tap and source.property("spaceEnabled"):
+                        self.togglePause()
+                return True
+            if (event.type() == QEvent.KeyPress and not event.isAutoRepeat()
+                    and not event.modifiers() and source.property("spaceEnabled")):
+                self._space_down = True
+                self._space_timer.start(350)
+                return True
+        return False
 
     @Slot()
     def togglePause(self) -> None:

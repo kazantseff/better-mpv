@@ -663,6 +663,7 @@ def _apply_progress_to_shows(
     raw_shows: list[dict[str, Any]],
     resolved_map: dict[str, dict[str, Any]],
     threshold: float,
+    spoilers: bool = False,
 ) -> list[dict[str, Any]]:
     shows: list[dict[str, Any]] = []
     for raw in raw_shows:
@@ -673,6 +674,9 @@ def _apply_progress_to_shows(
 
         for ep in raw["episodes"]:
             ep_copy = dict(ep)
+            if spoilers and raw["kind"] != "movie" and not ep["episode"] and not ep["season"]:
+                # Unnumbered files normally use the filename as the label, even in Continue.
+                ep_copy["label"] = f"#{len(episodes) + 1}"
             entry = resolved_map.get(normalize_key(ep["path"]))
             if entry:
                 pos = entry["position"]
@@ -922,23 +926,29 @@ class MediaLibrary:
         if getattr(self, "journal", None):
             self.journal.merge(resolved_map, self._index[0])
         threshold = end_threshold(self.settings)
+        spoilers = self.settings.get("features", {}).get("spoilers", False)
+        if spoilers != getattr(self, "_spoilers", False):
+            self._per_show.clear()
+        self._spoilers = spoilers
         groups: dict[str, dict] = {}
         for path, entry in resolved_map.items():
             show_id = self._index[0][path]["show_id"]
             groups.setdefault(show_id, {})[path] = entry
         shows = []
         entries, ratings = self.journal.library_extras() if getattr(self, "journal", None) else ([], {})
+        matches = self.journal.options.get("matches", {}) if getattr(self, "journal", None) else {}
         for source in self._catalog:
             key = source["id"]
             group = groups.get(key, {})
             old = self._per_show.get(key)
             if old is None or old[1] != threshold or old[0] != group:
-                show = _apply_progress_to_shows([source], group, threshold)[0]
+                show = _apply_progress_to_shows([source], group, threshold, spoilers)[0]
                 self._per_show[key] = (group, threshold, show)
             else:
                 show = old[2]
-            if show.get("personal_rating", 0) != ratings.get(key, 0):
-                show = dict(show, personal_rating=ratings.get(key, 0))
+            if (show.get("personal_rating", 0) != ratings.get(key, 0)
+                    or show.get("tmdb_ref", "") != matches.get(key, "")):
+                show = dict(show, personal_rating=ratings.get(key, 0), tmdb_ref=matches.get(key, ""))
                 self._per_show[key] = (group, threshold, show)
             shows.append(show)
         # Fileless titles never enter the filesystem index, resume matching or missing-file cleanup.

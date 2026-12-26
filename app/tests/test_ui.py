@@ -132,6 +132,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.libraryCard(0)["tmdbRef"], "movie:2")
         app.openShow(app.libraryCard(0)["id"])
         QTest.qWait(60)
+        self.click(self.find("objectName", "show-more"))
         self.click(self.find("objectName", "entry-edit"))
         QTest.keyClick(self.window, Qt.Key_E)
         self.click(self.find("objectName", "entry-save"))
@@ -196,6 +197,7 @@ class WindowTests(unittest.TestCase):
             self.click(self.find("objectName", "score-3"))
             self.wait_for(lambda: not app.scanActive)
             self.assertEqual(app.selectedOverview["personalRating"], 3)
+            self.click(self.find("objectName", "show-more"))
             self.click(self.find("objectName", "entry-edit"))
             self.click(self.find("text", "Удалить"))
             self.click(self.find("text", "Подтвердить удаление"))
@@ -553,6 +555,23 @@ class WindowTests(unittest.TestCase):
                     if roots:
                         self.find("title", app.libraryCard(0)["displayTitle"])
 
+    def test_viewing_calendar_labels_align_with_alternate_rows(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        self.app.navigate("stats")
+        for language, labels in (("ru", ("Пн", "Ср", "Пт", "Вс")), ("en", ("Mon", "Wed", "Fri", "Sun"))):
+            self.app.setLanguage(language)
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(60)
+                chart = self.find("objectName", "viewing-calendar")
+                cells = [cell for cell in chart.childItems() if cell.property("modelData")]
+                self.assertEqual(len(cells), 26 * 7)
+                for label, cell in zip(labels, cells[:7:2]):
+                    text = self.find("text", label)
+                    self.assertAlmostEqual(text.mapToScene(text.boundingRect().center()).y(),
+                                           cell.mapToScene(cell.boundingRect().center()).y(), delta=0.5)
+
     def test_new_controls(self):
         app = self.app
         key = app.latestCard["id"]
@@ -572,10 +591,11 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.collections["Offline"], [])
         QTest.keyClick(self.window, Qt.Key_Escape)
         QTest.qWait(50)
+        self.click(self.find("objectName", "watch-status"))
         self.click(self.find("text", "Весь сериал"))
         self.click(self.find("text", "Просмотрено"))
         self.assertEqual(app.selectedOverview["watchedCount"], 2)
-        self.click(self.find("text", "Сезон 1"))
+        self.click(self.find("objectName", "watch-status"))
         self.click(self.find("text", "Не просмотрено"))
         self.assertEqual(app.selectedOverview["watchedCount"], 1)
         self.click(self.find("section", "history"))
@@ -772,7 +792,9 @@ class WindowTests(unittest.TestCase):
             self.window.resize(width, height)
             QTest.qWait(60)
             entries = [item for item in walk(self.window.contentItem()) if item.property("section")]
-            self.assertEqual(len(entries), 12)
+            self.assertEqual(len(entries), 13)
+            self.assertEqual([item.property("section") for item in entries[:6]],
+                             ["continue", "movie", "series", "anime", "backlog", "calendar"])
             self.assertNotIn("recent", [item.property("section") for item in entries])
             bottom = 0
             for entry in entries:
@@ -1260,6 +1282,7 @@ class WindowTests(unittest.TestCase):
                 self.find("text", "Сезон 2  0/1")
                 self.assertFalse(any(item.property("glyph") in ("play_arrow", "restart_alt", "skip_next")
                                      for item in walk(self.window.contentItem())))
+            self.click(self.find("objectName", "show-more"))
             self.click(self.find("objectName", "remove-title"))
             self.click(self.find("objectName", "confirm-removal"))
             self.assertEqual(app.page, kind)
@@ -1335,6 +1358,7 @@ class WindowTests(unittest.TestCase):
         self.assertIn(key, app._by_id)
         app.openShow(key)
         QTest.qWait(60)
+        self.click(self.find("objectName", "show-more"))
         self.click(self.find("objectName", "remove-title"))
         self.assertFalse(self.find("objectName", "erase-watch-data").property("checked"))
         self.click(self.find("objectName", "confirm-removal"))
@@ -1499,6 +1523,179 @@ class WindowTests(unittest.TestCase):
         app.navigate("storage")
         app.confirmDeletion(token)
         self.assertTrue(Path(self.first).exists())
+
+    def test_release_calendar_follow_and_locale(self):
+        from journal import Journal
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        key = app.latestCard["id"]
+        raw = app._built_by_id[key]
+        title = "Длинное название для проверки календаря " * 5
+        app.tmdb._meta["shows"][app.tmdb.cache_key(raw)] = dict(title=title, tmdb_id=72)
+        app._rebuild_views_only()
+        requests = []
+        app.tmdb.upcoming = lambda number, day: requests.append(number) or [
+            dict(day=day.isoformat(), label="S04E01"), dict(day=day.isoformat(), label="S04E02")]
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.navigate("calendar")
+            QTest.qWait(60)
+            self.find("text", "Вы пока не следите за сериалами")
+            app.openShow(key)
+            QTest.qWait(60)
+            self.click(self.find("objectName", "follow-releases"))
+            self.assertIn(key, Journal(app.settings["control_dir"]).options["following"])
+            app.navigate("calendar")
+            self.wait_for(lambda: not app.releases.busy)
+            QTest.qWait(60)
+            self.assertEqual(len(app.releases.rows), 1)
+            self.find("text", title)
+            self.find("text", "S04E01")
+            self.assertFalse(any(i.property("text") == "S04E02" for i in walk(self.window.contentItem())))
+            self.click(self.find("objectName", "release-toggle-0"))
+            self.find("text", "S04E02")
+            self.click(self.find("objectName", "release-summary-0"))
+            self.assertFalse(any(i.property("text") == "S04E02" for i in walk(self.window.contentItem())))
+            self.click(self.find("hint", "Перестать следить"))
+            self.assertFalse(app.following)
+        self.assertEqual(requests, [72])
+        app.setLanguage("en")
+        QTest.qWait(60)
+        self.find("text", "Release calendar")
+        self.find("text", "No shows followed yet")
+
+    def test_calendar_sorts_followed_shows_and_keeps_dates_offline(self):
+        from datetime import date, timedelta
+        from tmdb import ProviderError
+
+        app = self.app
+        keys = [v["id"] for v in app._all_views[:3]]
+        for number, key in enumerate(keys, 1):
+            self.assertFalse(app.fixMatch(key, f"tv:{number}"))
+            app.followReleases(key, True)
+        today = date.today()
+        app.tmdb.upcoming = lambda number, day: [] if number == 1 else [
+            dict(day=(day + timedelta(days=4 - number)).isoformat(), label="S01E02")]
+        app.navigate("calendar")
+        self.wait_for(lambda: not app.releases.busy)
+        rows = app.releases.rows
+        self.assertEqual([row["key"] for row in rows], keys[::-1])
+        self.assertFalse(rows[-1]["day"])
+
+        def unavailable(number, day):
+            raise ProviderError("offline")
+
+        app.tmdb.upcoming = unavailable
+        app.releases.refresh(True)
+        self.wait_for(lambda: not app.releases.busy)
+        self.assertEqual(app.releases.rows[0]["note"], "TMDB недоступен")
+        app.setFeature("online", False)
+        self.assertEqual(app.releases.rows[0]["day"], (today + timedelta(days=1)).isoformat())
+        app.followReleases(keys[2], False)
+        self.assertEqual(len(app.releases.rows), 2)
+
+    def test_correct_scanned_match_and_hide_spoilers(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.openShow(key)
+        QTest.qWait(50)
+        self.click(self.find("objectName", "show-more"))
+        self.click(self.find("objectName", "fix-match"))
+        self.assertFalse(self.find("objectName", "entry-save").isEnabled())
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        self.click(self.find("objectName", "score-7"))
+        self.assertEqual(app.selectedOverview["personalRating"], 7)
+        self.click(self.find("objectName", "clear-rating"))
+        self.assertEqual(app.selectedOverview["personalRating"], 0)
+        self.assertTrue(app.fixMatch(key, "movie:42"))
+        self.assertTrue(app.fixMatch(key, "tv:0"))
+        self.assertFalse(app.fixMatch(key, "tv:42"))
+        app._reload_library(True)
+        self.assertEqual(app.selectedOverview["tmdbRef"], "tv:42")
+        self.assertEqual(app.tmdb.series_id(app._built_by_id[key]), 42)
+        self.assertEqual(app.selectedEpisode(0, 0)["percentInt"], 7)
+        app.tmdb.episode_title = lambda *a: "Секрет"
+        app.tmdb.episode_rating = lambda *a: {"rating": 8.5, "votes": 15}
+        app._rebuild_views_only()
+        app.setFeature("spoilers", True)
+        QTest.qWait(60)
+        self.assertFalse(app.playerPanel["current"]["hasRating"])
+        self.assertNotIn("Секрет", app._desired_media_title()[1])
+        self.assertNotIn("Секрет", app.playerPanel["nextLabel"])
+        with app.journal.db() as db:
+            db.execute("""INSERT INTO sessions(path,series,title,label,started,seconds,day,finished)
+                          VALUES(?,?,?,?,?,?,?,0)""", (self.first, key, "Sample", "S01E01", time.time(),
+                                                       16, "2035-01-03"))
+        self.assertNotIn("Секрет", app.history["rows"][0]["label"])
+        self.assertFalse(app.selectedEpisode(0, 0)["filename"])
+        self.assertTrue(all(ep["concealed"] for ep in app.playbackEpisodes()))
+        self.window.resize(1400, 900)
+        QTest.qWait(100)
+        self.click(self.find("objectName", "reveal-episode"))
+        self.assertEqual(app.selectedEpisode(0, 0)["episodeTitle"], "Секрет")
+        self.assertIn("Секрет", app._desired_media_title()[1])
+        self.assertTrue(app.selectedEpisode(1, 0)["concealed"])
+        app.markProgress(key, self.second, -1, True)
+        self.assertTrue(app.selectedEpisode(1, 0)["finished"])
+        self.assertEqual(app.selectedEpisode(1, 0)["episodeTitle"], "Секрет")
+        self.assertFalse(app.fixMatch(key, ""))
+        self.assertFalse(app.selectedOverview["tmdbRef"])
+
+    def test_hold_speed_mini_and_episode_switch(self):
+        self.raw.update(embedded=True, speed=1.25)
+        self.app._sync_player()
+        self.app.navigate("player")
+        QTest.qWait(80)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            slot = self.find("objectName", "videoSlot")
+            self.assertGreater(slot.width(), 580 if width == 1020 else 700)
+            pip = self.find("objectName", "video-pip")
+            self.assertLess(pip.mapToScene(pip.boundingRect().center()).y(), height)
+            self.click(pip)
+            self.assertTrue(self.window.property("mini"))
+            self.assertLess(self.window.width(), 600)
+            self.assertTrue(self.window.flags() & Qt.WindowStaysOnTopHint)
+            self.click(self.find("objectName", "video-pip"))
+            self.assertEqual((self.window.width(), self.window.height()), (width, height))
+        # Qt offscreen cannot propagate the PiP minimum-size hints to an OS window.
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        QTest.keyClick(self.window, Qt.Key_Space)
+        QTest.keyPress(self.window, Qt.Key_Space)
+        QTest.qWait(450)
+        QTest.keyRelease(self.window, Qt.Key_Space)
+        point = slot.mapToScene(slot.boundingRect().center()).toPoint()
+        QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(450)
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(450)
+        self.assertEqual([cmd for cmd, _ in self.commands],
+                         ["play_pause", "boost", "end_boost", "boost", "end_boost"])
+        self.click(self.find("objectName", "video-speed"))
+        field = self.find("objectName", "custom-speed")
+        self.assertEqual(field.property("text"), "1.25")
+        field.setProperty("text", "3.2")
+        self.assertFalse(self.find("objectName", "apply-speed").isEnabled())
+        field.setProperty("text", "1,325")
+        self.click(self.find("objectName", "apply-speed"))
+        self.assertEqual(self.commands[-1], ("speed", {"value": 1.325}))
+        self.click(self.find("objectName", "video-fullscreen"))
+        self.click(self.find("objectName", "quick-episodes"))
+        played = []
+        self.app._start_play = lambda *args: played.append(args)
+        self.click(self.find("objectName", "quick-episode-1"))
+        self.assertEqual(played[0][0], self.second)
+        self.assertTrue(self.window.property("cinema"))
+        # During loadfile, mpv can temporarily report idle before the next snapshot.
+        self.app._player_busy = True
+        self.app._emit_busy()
+        self.raw.update(idle=True)
+        self.app._sync_player()
+        self.raw.update(idle=False, path=self.second)
+        self.app._on_play_finished(True, "")
+        self.assertTrue(self.window.property("cinema"))
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True

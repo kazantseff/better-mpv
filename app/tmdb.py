@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from datetime import date
 import difflib
 import json
 import os
@@ -488,6 +489,9 @@ class MetadataService:
         return result
 
     def _tmdb_id_for(self, key: str, show: dict[str, Any] | None = None) -> int:
+        if show and show.get("tmdb_ref"):
+            category, number = show["tmdb_ref"].split(":")
+            return int(number) if category == "tv" else 0
         with self._lock:
             show_entry = self._meta["shows"].get(key)
             if isinstance(show_entry, dict):
@@ -617,7 +621,7 @@ class MetadataService:
         self, show: dict[str, Any], seasons: Any, *, priority: bool = False, force: bool = False,
     ) -> bool:
         """Поставить сезоны в фоновую очередь оценок (OMDb/IMDb, резервно TMDB)."""
-        if not isinstance(show, dict):
+        if not isinstance(show, dict) or show.get("tmdb_ref", "").startswith("movie:"):
             return False
         if not self._downloads:
             return False
@@ -1152,6 +1156,49 @@ class MetadataService:
             if best and best[0] >= 0.55:
                 return best[1]
         return None
+
+    def series_id(self, show):
+        if show.get("kind") == "movie" or show.get("tmdb_ref", "").startswith("movie:"):
+            return 0
+        if show.get("tmdb_ref"):
+            return int(show["tmdb_ref"].split(":")[1])
+        return parse_int((self.cached(show) or {}).get("tmdb_id"), 0)
+
+    def upcoming(self, series_id, today):
+        """Use broadcast dates as supplied, without guessing time zones or weekly intervals."""
+        token = self._token()
+        if not self._downloads or not token:
+            raise ProviderError("no_token")
+        show = self._fetch_details(series_id, token)
+        if not show:
+            raise ProviderError("details_failed")
+        episodes = {}
+
+        def add(ep):
+            try:
+                day = date.fromisoformat(ep.get("air_date") or "")
+            except (TypeError, ValueError):
+                return
+            season = parse_int(ep.get("season_number"), 0)
+            number = parse_int(ep.get("episode_number"), 0)
+            if day >= today and season > 0 and number > 0:
+                episodes[season, number] = dict(day=day.isoformat(), label=f"S{season:02}E{number:02}")
+
+        upcoming = show.get("next_episode_to_air") or {}
+        add(upcoming)
+        seasons = {parse_int(upcoming.get("season_number"), 0)}
+        if show.get("status") not in ("Ended", "Canceled"):
+            seasons.add(parse_int(show.get("number_of_seasons"), 0))
+        seasons.update(parse_int(s.get("season_number"), 0) for s in show.get("seasons") or []
+                       if str(s.get("air_date") or "") >= today.isoformat())
+        for season in sorted(seasons):
+            if season <= 0 or not self._downloads:
+                continue
+            url = f"{TMDB_BASE}/tv/{series_id}/season/{season}?language={self.locale}"
+            data = http_json(url, {"Authorization": "Bearer " + token}, timeout=self.timeout)
+            for ep in data.get("episodes") or []:
+                add(ep)
+        return [episodes[key] for key in sorted(episodes)]
 
     def _fetch_details(self, tmdb_id: int, token: str, category="tv") -> dict[str, Any] | None:
         headers = {"Authorization": "Bearer " + token}

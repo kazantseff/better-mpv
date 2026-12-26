@@ -100,80 +100,88 @@ ListView {
             show: page.show
         }
 
-        RowLayout {
+        ShowActions {
             visible: page.hasShow
             Layout.fillWidth: true
-            PersonalRating {
-                visible: !page.show.fileless || !!page.show.watched
-                score: page.show.personalRating || 0
-                onPicked: value => app.rateTitle(page.show.id, value)
-            }
-            Item { Layout.fillWidth: true }
-            UiButton {
-                objectName: 'entry-edit'
-                visible: !!page.show.fileless
-                text: T.t('Изменить запись')
-                glyph: 'edit'
-                onClicked: editor.begin(page.show.kind, page.show.folder, page.show)
-            }
-            LibraryEntry { id: editor }
+            show: page.show
+        }
+        Rectangle {
+            visible: page.hasShow && !page.show.fileless
+            Layout.fillWidth: true
+            height: 1
+            color: T.raised
         }
         RowLayout {
-            visible: page.hasShow
+            visible: page.hasShow && !page.show.fileless && (!page.movie || app.features.marks)
             Layout.fillWidth: true
-            UiButton {
-                visible: app.features.collections
-                text: T.t('Коллекции'); glyph: 'collections_bookmark'
-                onClicked: groups.open()
-            }
-            UiButton {
-                text: 'The Pirate Bay'; glyph: 'open_in_new'
-                onClicked: app.openTrackerForShow(page.show.id)
-            }
-            Collections { id: groups; showKey: page.show.id || '' }
-            UiButton {
-                visible: !!page.show.missing
-                objectName: 'remove-title'
-                text: T.t('Убрать из библиотеки')
-                onClicked: removal.ask([{id: page.show.id, title: page.show.displayTitle}])
-            }
-            RemoveTitles { id: removal }
-            Item { Layout.fillWidth: true }
-            MarkButton {
-                visible: app.features.marks && !page.show.fileless
-                title: page.movie ? T.t('Прогресс') : T.t('Весь сериал'); showKey: page.show.id || ''
-                done: page.show.watchedCount === page.show.episodeCount
-            }
-            MarkButton {
-                visible: app.features.marks && !page.movie && !page.show.fileless
-                title: page.currentSeason.label || T.t('Сезон'); showKey: page.show.id || ''
-                season: page.season
-                done: page.currentSeason.watchedCount === page.currentSeason.episodeCount
-            }
-        }
-
-        Flow {
-            visible: page.hasShow && !page.movie && page.seasons.length > 0
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            Layout.bottomMargin: 2
-            spacing: 10
-
-            Repeater {
-                model: page.seasons.length
-                UiButton {
-                    required property int index
-                    readonly property var modelData: page.seasons[index] || ({})
-                    text: (modelData.label || '') + '  ' + (modelData.progressText || '')
-                    checked: Number(page.season) === Number(modelData.season)
-                    onClicked: {
-                        page.season = modelData.season
-                        app.requestSeasonRatings(Number(page.season))
+            spacing: 12
+            Flow {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 12
+                Repeater {
+                    model: page.movie ? 0 : page.seasons.length
+                    Button {
+                        id: tab
+                        required property int index
+                        readonly property var dataRow: page.seasons[index] || ({})
+                        text: (dataRow.label || '') + '  ' + (dataRow.progressText || '')
+                        checked: Number(page.season) === Number(dataRow.season)
+                        implicitHeight: 40
+                        padding: 6
+                        hoverEnabled: true
+                        contentItem: Row {
+                            spacing: 10
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: tab.dataRow.label || ''
+                                color: tab.checked || tab.hovered ? T.accent : T.ink2
+                                font.family: T.family
+                                font.pixelSize: 15
+                                font.bold: tab.checked
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: tab.dataRow.progressText || ''
+                                color: T.muted
+                                font.family: T.mono
+                                font.pixelSize: 14
+                            }
+                        }
+                        background: Rectangle {
+                            color: tab.hovered ? T.hover : T.transparent
+                            radius: T.radius
+                            border.color: tab.visualFocus ? T.accent : T.transparent
+                            Rectangle {
+                                visible: tab.checked
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: 2
+                                color: T.accent
+                            }
+                        }
+                        onClicked: {
+                            page.season = dataRow.season
+                            app.requestSeasonRatings(Number(page.season))
+                        }
                     }
                 }
             }
+            MarkButton {
+                objectName: 'watch-status'
+                visible: app.features.marks
+                title: T.t('Изменить статус просмотра')
+                text: T.t('Статус просмотра')
+                flatStyle: true
+                glyph: 'playlist_add_check'
+                ink: T.ink2
+                showKey: page.show.id || ''
+                done: page.show.watchedCount === page.show.episodeCount
+                season: page.movie ? -1 : page.season
+                seasonTitle: page.movie ? '' : (page.currentSeason.label || '')
+                seasonDone: page.currentSeason.watchedCount === page.currentSeason.episodeCount
+            }
         }
-        Item { Layout.preferredHeight: 0 }
     }
 
     delegate: EpisodeRow {

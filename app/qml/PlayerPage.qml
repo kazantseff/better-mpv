@@ -5,7 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: page
     readonly property var host: Window.window
-    readonly property bool expanded: !!host && host.cinema
+    readonly property bool expanded: !!host && host.inStage
     readonly property Item videoSlot: video
     readonly property bool videoBlocked: subtitleEditor.visible
 
@@ -169,7 +169,8 @@ ColumnLayout {
                     objectName: 'videoSlot'
                     visible: app.embeddedVideo
                     color: 'black'
-                    Layout.preferredWidth: Math.min(720, nowCol.width * 0.53)
+                    Layout.preferredWidth: Math.min(nowCol.width - 245,
+                        Math.round(nowCol.width * 0.73), Math.max(580, (Window.height - 330) * 16 / 9))
                     Layout.preferredHeight: Math.round(Layout.preferredWidth * 9 / 16)
                     VideoGestures { anchors.fill: parent }
                 }
