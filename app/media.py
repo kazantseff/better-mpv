@@ -928,6 +928,7 @@ class MediaLibrary:
             groups.setdefault(show_id, {})[path] = entry
         shows = []
         entries, ratings = self.journal.library_extras() if getattr(self, "journal", None) else ([], {})
+        matches = self.journal.options.get("matches", {}) if getattr(self, "journal", None) else {}
         for source in self._catalog:
             key = source["id"]
             group = groups.get(key, {})
@@ -937,8 +938,9 @@ class MediaLibrary:
                 self._per_show[key] = (group, threshold, show)
             else:
                 show = old[2]
-            if show.get("personal_rating", 0) != ratings.get(key, 0):
-                show = dict(show, personal_rating=ratings.get(key, 0))
+            if (show.get("personal_rating", 0) != ratings.get(key, 0)
+                    or show.get("tmdb_ref", "") != matches.get(key, "")):
+                show = dict(show, personal_rating=ratings.get(key, 0), tmdb_ref=matches.get(key, ""))
                 self._per_show[key] = (group, threshold, show)
             shows.append(show)
         # Fileless titles never enter the filesystem index, resume matching or missing-file cleanup.

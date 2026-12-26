@@ -1483,6 +1483,27 @@ class ControlBridge(PersonalBridge):
         threading.Thread(target=lookup, name="title-search", daemon=True).start()
         return seq
 
+    @Slot(str, str, result=str)
+    def fixMatch(self, key, ref):
+        show = self._built_by_id.get(key)
+        if not show or show.get("fileless"):
+            return tr("Обновите библиотеку и повторите попытку")
+        if ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", ref)
+                    or (show["kind"] != "anime" and ref.startswith("movie:") != (show["kind"] == "movie"))):
+            return tr("Выберите совпадение в TMDB")
+        matches = dict(self.journal.options.get("matches", {}))
+        if ref:
+            matches[key] = ref
+        else:
+            matches.pop(key, None)
+        if not self._save("matches", matches):
+            return tr("Не удалось сохранить запись")
+        self._reload_library()
+        corrected = dict(show, tmdb_ref=ref)
+        if self.features["online"] and show["kind"] != "movie" and not ref.startswith("movie:"):
+            self.tmdb.request_episode_ratings(corrected, self._show_seasons(corrected), priority=True)
+        return ""
+
     @Slot(str, str, str, bool, int, str, result=str)
     def saveEntry(self, key, kind, title, watched, score, tmdb_ref=""):
         """Return a localized error to the editor, or an empty string on success."""

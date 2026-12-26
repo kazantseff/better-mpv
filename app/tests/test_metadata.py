@@ -16,6 +16,12 @@ class MetadataTests(unittest.TestCase):
         self.meta._token = Mock(return_value="")
         self.show = {"folder": "Example"}
 
+    def test_corrected_identity_takes_precedence_over_episode_mapping(self):
+        show = dict(self.show, tmdb_ref="tv:42", kind="series")
+        with patch.object(self.meta, "_mapping_for", return_value={"tmdb_id": 88}):
+            self.assertEqual(self.meta._tmdb_id_for(self.meta.cache_key(show), show), 42)
+            self.assertEqual(self.meta.series_id(show), 42)
+
     def test_missing_credentials_do_not_launch_worker(self):
         self.assertFalse(self.meta.prefetch([self.show] * 100))
         self.meta._token.assert_called_once()

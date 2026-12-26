@@ -101,6 +101,13 @@ RowLayout {
             contentItem: ColumnLayout {
                 spacing: 2
                 MenuAction {
+                    objectName: 'fix-match'
+                    visible: !actions.show.fileless
+                    text: T.t('Исправить совпадение')
+                    glyph: 'search'
+                    onClicked: editor.begin(actions.show.kind, actions.show.folder, actions.show, true)
+                }
+                MenuAction {
                     objectName: 'entry-edit'
                     visible: !!actions.show.fileless
                     text: T.t('Изменить запись')

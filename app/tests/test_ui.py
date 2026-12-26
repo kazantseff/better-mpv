@@ -1510,10 +1510,23 @@ class WindowTests(unittest.TestCase):
         key = app.latestCard["id"]
         app.openShow(key)
         QTest.qWait(50)
+        self.click(self.find("objectName", "show-more"))
+        self.click(self.find("objectName", "fix-match"))
+        self.assertFalse(self.find("objectName", "entry-save").isEnabled())
+        QTest.keyClick(self.window, Qt.Key_Escape)
         self.click(self.find("objectName", "score-7"))
         self.assertEqual(app.selectedOverview["personalRating"], 7)
         self.click(self.find("objectName", "clear-rating"))
         self.assertEqual(app.selectedOverview["personalRating"], 0)
+        self.assertTrue(app.fixMatch(key, "movie:42"))
+        self.assertTrue(app.fixMatch(key, "tv:0"))
+        self.assertFalse(app.fixMatch(key, "tv:42"))
+        app._reload_library(True)
+        self.assertEqual(app.selectedOverview["tmdbRef"], "tv:42")
+        self.assertEqual(app.tmdb.series_id(app._built_by_id[key]), 42)
+        self.assertEqual(app.selectedEpisode(0, 0)["percentInt"], 7)
+        self.assertFalse(app.fixMatch(key, ""))
+        self.assertFalse(app.selectedOverview["tmdbRef"])
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True

@@ -488,6 +488,9 @@ class MetadataService:
         return result
 
     def _tmdb_id_for(self, key: str, show: dict[str, Any] | None = None) -> int:
+        if show and show.get("tmdb_ref"):
+            category, number = show["tmdb_ref"].split(":")
+            return int(number) if category == "tv" else 0
         with self._lock:
             show_entry = self._meta["shows"].get(key)
             if isinstance(show_entry, dict):
@@ -617,7 +620,7 @@ class MetadataService:
         self, show: dict[str, Any], seasons: Any, *, priority: bool = False, force: bool = False,
     ) -> bool:
         """Поставить сезоны в фоновую очередь оценок (OMDb/IMDb, резервно TMDB)."""
-        if not isinstance(show, dict):
+        if not isinstance(show, dict) or show.get("tmdb_ref", "").startswith("movie:"):
             return False
         if not self._downloads:
             return False
@@ -1152,6 +1155,13 @@ class MetadataService:
             if best and best[0] >= 0.55:
                 return best[1]
         return None
+
+    def series_id(self, show):
+        if show.get("kind") == "movie" or show.get("tmdb_ref", "").startswith("movie:"):
+            return 0
+        if show.get("tmdb_ref"):
+            return int(show["tmdb_ref"].split(":")[1])
+        return parse_int((self.cached(show) or {}).get("tmdb_id"), 0)
 
     def _fetch_details(self, tmdb_id: int, token: str, category="tv") -> dict[str, Any] | None:
         headers = {"Authorization": "Bearer " + token}
