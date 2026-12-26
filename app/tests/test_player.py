@@ -17,6 +17,16 @@ class PlayerTests(unittest.TestCase):
         self.addCleanup(self.ipc.close)
         self.addCleanup(self.player.shutdown)
 
+    def test_empty_snapshot_has_fresh_track_list_and_idle_defaults(self):
+        state = default_state()
+        state["tracks"].append({"type": "audio"})
+        idle = default_state()
+        self.assertEqual(idle["tracks"], [])
+        self.assertTrue(idle["idle"])
+        self.assertFalse(idle["connected"] or idle["running"])
+        self.assertEqual((idle["volume"], idle["speed"], idle["playlist_pos"]), (100, 1, -1))
+        self.assertFalse({"embedded", "levels", "delay", "night"} & idle.keys())
+
     def test_native_video_is_parented_from_first_launch(self):
         self.player.video_handle = 42
         args = self.player._build_args("mpv", "test")

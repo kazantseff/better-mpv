@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any, NotRequired, TypedDict
+
+from config import number as number
 
 from .ipc import MpvIpc
 
@@ -42,55 +43,11 @@ class PlayerState(TypedDict):
     levels: NotRequired[bool]
 
 
-def default_state() -> PlayerState:
-    return {
-        "running": False,
-        "connected": False,
-        "idle": True,
-        "path": "",
-        "filename": "",
-        "media_title": "",
-        "position": 0.0,
-        "duration": 0.0,
-        "paused": False,
-        "speed": 1.0,
-        "volume": 100.0,
-        "mute": False,
-        "aid": "no",
-        "sid": "no",
-        "vid": "no",
-        "sub_visibility": False,
-        "tracks": [],
-        "vf_active": False,
-        "af_night": False,
-        "sleep_active": False,
-        "sleep_remaining": 0,
-        "intro_skip_active": False,
-        "intro_skip_kind": "",
-        "watch_time": False,
-        "playlist_pos": -1,
-        "playlist_count": 0,
-        "pid": None,
-    }
-
-
-def number(value: Any, default: float = 0.0) -> float:
-    try:
-        if value is None or isinstance(value, bool):
-            return default
-        number = float(value)
-        return number if math.isfinite(number) else default
-    except (TypeError, ValueError, OverflowError):
-        return default
-
-
 def has_label(filters: Any, label: str) -> bool:
-    if not isinstance(filters, list):
-        return False
-    for item in filters:
-        if isinstance(item, dict) and item.get("label") == label and item.get("enabled", True) is not False:
-            return True
-    return False
+    return isinstance(filters, list) and any(
+        isinstance(item, dict) and item.get("label") == label and item.get("enabled", True) is not False
+        for item in filters
+    )
 
 
 SNAPSHOT_PROPERTIES = tuple(
@@ -105,7 +62,25 @@ SNAPSHOT_PROPERTIES = tuple(
 def read_snapshot(
     ipc: MpvIpc, *, embedded: bool, process_id: int | None, level_label: str, night_label: str
 ) -> PlayerState:
-    prop = ipc.get_properties(SNAPSHOT_PROPERTIES).get
+    props = ipc.get_properties(SNAPSHOT_PROPERTIES)
+    state = _snapshot(
+        props, running=True, connected=not ipc.closed.is_set(), process_id=process_id, night_label=night_label
+    )
+    state["embedded"] = embedded
+    state["night"] = props.get("user-data/night-next")
+    state["levels"] = has_label(props.get("af"), level_label)
+    state["delay"] = number(props.get("sub-delay"))
+    return state
+
+
+def default_state() -> PlayerState:
+    return _snapshot({}, running=False, connected=False, process_id=None, night_label="")
+
+
+def _snapshot(
+    props: dict[str, Any], *, running: bool, connected: bool, process_id: int | None, night_label: str
+) -> PlayerState:
+    prop = props.get
 
     def text(key: str) -> str:
         value = prop(key)
@@ -120,10 +95,8 @@ def read_snapshot(
     aid, sid, vid = prop("aid"), prop("sid"), prop("vid")
 
     return {
-        "embedded": embedded,
-        "night": prop("user-data/night-next"),
-        "running": True,
-        "connected": not ipc.closed.is_set(),
+        "running": running,
+        "connected": connected,
         "idle": idle,
         "path": path,
         "filename": text("filename"),
@@ -142,20 +115,13 @@ def read_snapshot(
             {
                 "id": track.get("id"),
                 "type": track["type"],
-                "lang": track.get("lang") or "",
-                "title": track.get("title") or "",
-                "selected": bool(track.get("selected")),
-                "external": bool(track.get("external")),
-                "default": bool(track.get("default")),
-                "forced": bool(track.get("forced")),
-                "codec": track.get("codec") or "",
+                **{key: track.get(key) or "" for key in ("lang", "title", "codec")},
+                **{key: bool(track.get(key)) for key in ("selected", "external", "default", "forced")},
             }
             for track in (tracks if isinstance(tracks, list) else [])
             if isinstance(track, dict) and track.get("type") in ("audio", "sub")
         ],
         "vf_active": has_label(prop("vf"), "censor_blur"),
-        "levels": has_label(prop("af"), level_label),
-        "delay": number(prop("sub-delay")),
         "af_night": has_label(prop("af"), night_label),
         "sleep_active": bool(prop("user-data/better_mpv/sleep_active")),
         "sleep_remaining": max(0, int(number(prop("user-data/better_mpv/sleep_remaining"), 0.0))),

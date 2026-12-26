@@ -1,7 +1,6 @@
 """Validate and apply cumulative mpv events within the cursor transaction."""
 
 import json
-import math
 import os
 import re
 import time
@@ -9,21 +8,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from config import number as _finite
 from history import SAVE_PROGRESS, parse_day
 from library.progress import completed_watch, end_threshold
 from media import normalize_key
 
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
-
-
-def _finite(value, default=0.0):
-    try:
-        if value is None or isinstance(value, bool):
-            return default
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return number if math.isfinite(number) else default
 
 
 def _epoch(value, default):

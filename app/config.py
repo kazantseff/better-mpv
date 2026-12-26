@@ -109,10 +109,19 @@ def parse_bool(value: Any, default: bool = False) -> bool:
     return default
 
 
+def number(value: Any, default: float = 0.0) -> float:
+    try:
+        if value is None or isinstance(value, bool):
+            return default
+        result = float(value)
+        return result if math.isfinite(result) else default
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
 def parse_float(value: Any, default: float = 0.0) -> float:
     try:
-        number = float(str(value).strip())
-        return number if math.isfinite(number) else default
+        return number(str(value).strip(), default)
     except (TypeError, ValueError, OverflowError):
         return default
 
