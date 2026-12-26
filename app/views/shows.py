@@ -48,14 +48,14 @@ def episode_fields(tmdb: MetadataReader | None, show: LibraryShow, season: int, 
 
 def build_episode_view(episode: Episode, index: int) -> EpisodeView:
     progress = episode.get("progress")
-    number = int(episode.get("episode") or 0) or (index + 1)
+    number = int(episode.get("episode") or 0)
     finished = bool(progress and progress.get("finished"))
-    partial = bool(progress and not finished and float(progress.get("position") or 0) > 0)
     percent = float(progress.get("percent") or 0) if progress else 0.0
     percent_int = int(round(max(0.0, min(1.0, percent)) * 100))
     position = float(progress.get("position") or 0) if progress else 0.0
     duration = float(progress.get("duration") or 0) if progress else 0.0
 
+    partial = not finished and position > 0
     if partial:
         percent_int = min(percent_int, 99)
         state_label = f"{percent_int}%" if duration > 0 else tr("Начато")
@@ -66,29 +66,15 @@ def build_episode_view(episode: Episode, index: int) -> EpisodeView:
         state_label = tr("Просмотрено") if finished else tr("Не начато")
         progress_text = state_label if finished else ""
 
-    return {
-        "id": episode["id"],
-        "playCount": episode.get("watch_count", 0),
-        "path": episode["path"],
-        "filename": episode["filename"],
-        "missing": episode.get("missing", False),
-        "season": int(episode.get("season") or 0),
-        "episode": int(episode.get("episode") or 0),
-        "label": episode["label"],
-        "numberText": f"{number:02d}",
-        "hasProgress": bool(progress),
-        "finished": finished,
-        "partial": partial,
-        "percentInt": percent_int,
-        "state": "done" if finished else "partial" if partial else "idle",
-        "stateLabel": state_label,
-        "buttonLabel": tr("Продолжить") if partial else tr("Смотреть"),
-        "actionRestart": not partial,
-        "progressPercent": 100 if finished else percent_int if partial else 0,
-        "progressText": progress_text,
-        "green": finished,
-        **EMPTY_EPISODE,
-    }
+    season = int(episode.get("season") or 0)
+    return EpisodeView(id=episode["id"], path=episode["path"], filename=episode["filename"],
+                       playCount=episode.get("watch_count", 0), missing=episode.get("missing", False), season=season,
+                       episode=number, label=episode["label"], numberText=f"{number or index + 1:02d}",
+                       hasProgress=bool(progress), finished=finished, partial=partial, percentInt=percent_int,
+                       state="done" if finished else "partial" if partial else "idle", stateLabel=state_label,
+                       buttonLabel=tr("Продолжить") if partial else tr("Смотреть"), actionRestart=not partial,
+                       progressPercent=100 if finished else percent_int if partial else 0, progressText=progress_text,
+                       green=finished, **EMPTY_EPISODE)
 
 @lru_cache(maxsize=16384)
 def quality_labels(name):
@@ -113,56 +99,40 @@ def _build_seasons(show: LibraryShow, tmdb: MetadataReader | None) -> tuple[list
         episodes = by_season.get(season_number, [])
         count = int(season_info.get("episode_count") or len(episodes))
         watched = int(season_info.get("completed_episode_count") or 0)
-        seasons.append({
-            "season": season_number,
-            "label": season_info.get("label") or tr("Сезон {}").format(season_number),
-            "episodeCount": count,
-            "watchedCount": watched,
-            "progressText": f"{watched}/{count}",
-            "episodes": episodes,
-        })
+        seasons.append(
+            SeasonView(season=season_number, label=season_info.get("label") or tr("Сезон {}").format(season_number),
+                       episodeCount=count, watchedCount=watched, progressText=f"{watched}/{count}", episodes=episodes))
 
     return seasons, first_playable
 
 def _show_actions(show: LibraryShow, progress: ProgressView | None, first_playable: EpisodeView | None) -> ShowActions:
-    if progress:
-        primary_label = progress["primaryLabel"]
-        primary_path = progress["primaryPath"]
-        restart_label = progress["restartLabel"]
-        restart_path = progress["restartPath"]
-    else:
-        first_label = first_playable["label"] if first_playable else ""
-        primary_label = tr("Смотреть · {}").format(first_label) if first_label else tr("Смотреть")
-        primary_path = first_playable["path"] if first_playable else ""
-        restart_label = ""
-        restart_path = ""
-
     movie = show.get("kind") == "movie"
-    if movie:
-        primary_label = tr("Смотреть")
-        if progress:
-            primary_label = tr("Смотреть сначала") if progress["finished"] else tr("Продолжить")
-            progress.update({
-                "primaryLabel": primary_label,
-                "restartLabel": "" if progress["finished"] else tr("Сначала"),
-                "cardStatus": tr("Просмотрено")
-                if progress["finished"] else tr("{}% фильма").format(progress["percentInt"]),
-                "caption": tr("Просмотрено") if progress["finished"] else progress["caption"],
-                "statusLine": tr("Просмотрено") if progress["finished"] else progress["statusLine"],
-            })
-        restart_label = progress["restartLabel"] if progress else ""
     missing = show.get("missing", False)
-    fileless = bool(show.get("fileless"))
-    if fileless:
-        primary_label = ""
-    if missing:
-        primary_path = restart_path = restart_label = ""
-        if progress:
+    if progress:
+        if movie:
+            if progress["finished"]:
+                progress["primaryLabel"] = tr("Смотреть сначала")
+                progress["restartLabel"] = ""
+                progress["caption"] = progress["statusLine"] = progress["cardStatus"] = tr("Просмотрено")
+            else:
+                progress["primaryLabel"] = tr("Продолжить")
+                progress["restartLabel"] = tr("Сначала")
+                progress["cardStatus"] = tr("{}% фильма").format(progress["percentInt"])
+        if missing:
             progress.update({"primaryPath": "", "restartPath": "", "restartLabel": "", "showNext": False})
-    return {
-        "primaryLabel": primary_label, "primaryPath": primary_path, "restartLabel": restart_label,
-        "restartPath": restart_path
-    }
+        actions = ShowActions(primaryLabel=progress["primaryLabel"], primaryPath=progress["primaryPath"],
+                              restartLabel=progress["restartLabel"], restartPath=progress["restartPath"])
+    else:
+        label = first_playable["label"] if first_playable and not movie else ""
+        actions = ShowActions(primaryLabel=tr("Смотреть · {}").format(label) if label else tr("Смотреть"),
+                              primaryPath=first_playable["path"] if first_playable and not missing else "",
+                              restartLabel="", restartPath="")
+    if show.get("fileless"):
+        actions["primaryLabel"] = ""
+    return actions
+
+def category_label(kind: str) -> str:
+    return {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(kind, tr("Сериал"))
 
 def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetadataView:
     movie = show.get("kind") == "movie"
@@ -183,28 +153,16 @@ def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetada
     rating_text = f"{float(rating):.1f}" if isinstance(rating, (int, float)) and rating else ""
     year_text = str(year) if year else ""
 
-    return {
-        "catalogRef": show.get("tmdb_ref")
-        or (("movie:" if movie else "tv:") + str(meta["tmdb_id"]) if meta.get("tmdb_id") else ""),
-        "displayTitle": display_title,
-        "originalTitle": original_title,
-        "overview": overview,
-        "metaAvailable": meta_available,
-        "year": int(year) if year else 0,
-        "yearText": year_text,
-        "hasYear": bool(year_text),
-        "rating": float(rating) if isinstance(rating, (int, float)) else 0.0,
-        "ratingText": rating_text,
-        "hasRating": bool(rating_text),
-        "genres": genres,
-        "genresText": " · ".join(genres[:2]),
-        "posterUrl": poster_url,
-        "backdropUrl": backdrop_url,
-        "hue": hue_for(show.get("id") or title),
-        "initials": initials(display_title),
-        "hasPoster": bool(poster_url),
-        "hasBackdrop": bool(backdrop_url),
-    }
+    ref = show.get("tmdb_ref") or ""
+    if not ref and meta.get("tmdb_id"):
+        ref = ("movie:" if movie else "tv:") + str(meta["tmdb_id"])
+    return ShowMetadataView(catalogRef=ref, displayTitle=display_title, originalTitle=original_title, overview=overview,
+                            metaAvailable=meta_available, year=int(year) if year else 0, yearText=year_text,
+                            hasYear=bool(year_text), rating=float(rating) if isinstance(rating, (int, float)) else 0.0,
+                            ratingText=rating_text, hasRating=bool(rating_text), genres=genres,
+                            genresText=" · ".join(genres[:2]), posterUrl=poster_url, backdropUrl=backdrop_url,
+                            hue=hue_for(show.get("id") or title), initials=initials(display_title),
+                            hasPoster=bool(poster_url), hasBackdrop=bool(backdrop_url))
 
 def build_show_view(show: LibraryShow, tmdb: MetadataReader | None) -> ShowView:
     metadata = _show_metadata(show, tmdb)
@@ -216,33 +174,19 @@ def build_show_view(show: LibraryShow, tmdb: MetadataReader | None) -> ShowView:
     fileless = bool(show.get("fileless"))
     episode_count = int(show.get("episode_count") or len(show.get("episodes") or []))
     season_count = len(seasons)
-    return {
-        "id": show["id"],
-        "folder": show.get("folder") or "",
-        "kind": show.get("kind") or "series",
-        "missing": missing,
-        "fileless": fileless,
-        "tmdbRef": show.get("tmdb_ref", ""),
-        "watched": bool(show.get("is_watched"))
-        if fileless else bool(episode_count and show.get("completed_episode_count") == episode_count),
-        "personalRating": show.get("personal_rating", 0),
-        "playCount": show.get("watch_count", 0),
-        "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(show.get("kind") or "series", tr("Сериал")),
-        **metadata,
-        "episodeCount": episode_count,
-        "added": show.get("added", 0),
-        "episodeCountText": tr("Без файла") if fileless else
-        tr("Фильм") if movie else f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
-        "seasonCount": season_count,
-        "seasonCountText": f"{season_count} {plural(season_count, tr('сезон'), tr('сезона'), tr('сезонов'))}",
-        "watchedCount": int(show.get("completed_episode_count") or 0),
-        "startedCount": int(show.get("started_count") or 0),
-        "hasProgress": progress is not None,
-        "updated": float(show.get("updated") or 0),
-        "progress": progress,
-        "seasons": seasons,
-        **actions,
-    }
+    completed = show.get("completed_episode_count")
+    watched = bool(episode_count and completed == episode_count)
+    episodes_text = f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}"
+    seasons_text = f"{season_count} {plural(season_count, tr('сезон'), tr('сезона'), tr('сезонов'))}"
+    kind = show.get("kind") or "series"
+    return ShowView(id=show["id"], folder=show.get("folder") or "", kind=kind, missing=missing, fileless=fileless,
+                    tmdbRef=show.get("tmdb_ref", ""), watched=bool(show.get("is_watched")) if fileless else watched,
+                    personalRating=show.get("personal_rating", 0), playCount=show.get("watch_count", 0),
+                    kindLabel=category_label(kind), **metadata, episodeCount=episode_count, added=show.get("added", 0),
+                    episodeCountText=tr("Без файла") if fileless else tr("Фильм") if movie else episodes_text,
+                    seasonCount=season_count, seasonCountText=seasons_text, watchedCount=int(completed or 0),
+                    startedCount=int(show.get("started_count") or 0), hasProgress=progress is not None,
+                    updated=float(show.get("updated") or 0), progress=progress, seasons=seasons, **actions)
 
 def _episode_by_path(show: LibraryShow, path: Any) -> Episode | None:
     if not path:
@@ -357,39 +301,18 @@ def _progress_fields(progress: ProgressSummary) -> ProgressView:
     if not finished:
         percent_int = min(percent_int, 99)
 
-    return {
-        "activePath": progress["active_path"],
-        "activeLabel": active_label,
-        "activeSeason": progress.get("active_season") or 0,
-        "position": position,
-        "duration": duration,
-        "percent": percent,
-        "percentInt": percent_int,
-        "finished": finished,
-        "finishedCount": int(progress.get("finished_count") or 0),
-        "remaining": remaining,
-        "remainingLabel": "",
-        "remainingSeconds": 0.0,
-        "resumeKind": progress["resume_kind"],
-        "resumePath": progress["resume_path"],
-        "resumePosition": float(progress.get("resume_position") or 0),
-        "nextPath": progress.get("next_path") or "",
-        "nextLabel": progress.get("next_label") or "",
-        "primaryKind": "start",
-        "primaryLabel": tr("Смотреть · {}").format(active_label),
-        "primaryPath": progress["resume_path"] or progress["active_path"] or "",
-        "shortPrimary": tr("Смотреть"),
-        "statusLine": tr("Не начато · {}").format(active_label),
-        "cardStatus": tr("{} · не начато").format(active_label),
-        "caption": tr("Серия ещё не начата"),
-        "percentBar": 0,
-        "barGreen": False,
-        "showNext": False,
-        "restartLabel": "",
-        "restartPath": "",
-        "positionText": fmt_time(position),
-        "durationText": fmt_time(duration),
-    }
+    resume_at = float(progress.get("resume_position") or 0)
+    return ProgressView(
+        activePath=progress["active_path"], activeLabel=active_label, activeSeason=progress.get("active_season") or 0,
+        position=position, duration=duration, percent=percent, percentInt=percent_int, finished=finished,
+        finishedCount=int(progress.get("finished_count") or 0), remaining=remaining, remainingLabel="",
+        remainingSeconds=0.0, resumeKind=progress["resume_kind"], resumePath=progress["resume_path"],
+        resumePosition=resume_at, nextPath=progress.get("next_path") or "", nextLabel=progress.get("next_label") or "",
+        primaryKind="start", primaryLabel=tr("Смотреть · {}").format(active_label), primaryPath=progress["resume_path"]
+        or progress["active_path"] or "", shortPrimary=tr("Смотреть"),
+        statusLine=tr("Не начато · {}").format(active_label), cardStatus=tr("{} · не начато").format(active_label),
+        caption=tr("Серия ещё не начата"), percentBar=0, barGreen=False, showNext=False, restartLabel="",
+        restartPath="", positionText=fmt_time(position), durationText=fmt_time(duration))
 
 def build_progress_model(show: LibraryShow) -> ProgressView | None:
     progress = show.get("progress")

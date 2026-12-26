@@ -80,24 +80,26 @@ class ProgressView(ShowActions):
     positionText: str
     durationText: str
 
-class ShowMetadataView(TypedDict):
-    catalogRef: str
-    displayTitle: str
+class ArtworkView(TypedDict):
     originalTitle: str
-    overview: str
     metaAvailable: bool
-    year: int
     yearText: str
     hasYear: bool
+    posterUrl: str
+    backdropUrl: str
+    hue: int
+    initials: str
+
+class ShowMetadataView(ArtworkView):
+    catalogRef: str
+    displayTitle: str
+    overview: str
+    year: int
     rating: float
     ratingText: str
     hasRating: bool
     genres: list[str]
     genresText: str
-    posterUrl: str
-    backdropUrl: str
-    hue: int
-    initials: str
     hasPoster: bool
     hasBackdrop: bool
 
@@ -143,7 +145,7 @@ class NextEpisodeView(TypedDict):
     title: str
     filename: str
 
-class CurrentFileView(EpisodeFields):
+class CurrentFileView(EpisodeFields, ArtworkView):
     path: str
     filename: str
     showId: str
@@ -155,18 +157,10 @@ class CurrentFileView(EpisodeFields):
     season: int
     episodeNumber: int
     inLibrary: bool
-    posterUrl: str
-    backdropUrl: str
-    hue: int
-    initials: str
     next: NextEpisodeView | None
-    originalTitle: str
-    yearText: str
-    hasYear: bool
-    metaAvailable: bool
     subtitle: str
 
-class PlayerView(PlayerState):
+class PlaybackControls(TypedDict):
     playerState: str
     hasCurrent: bool
     current: CurrentFileView | None
@@ -194,3 +188,6 @@ class PlayerView(PlayerState):
     positionText: str
     remainingText: str
     durationText: str
+
+class PlayerView(PlayerState, PlaybackControls):
+    pass
