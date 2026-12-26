@@ -111,3 +111,10 @@ On Windows, the default configuration folder is `%APPDATA%\mpv`. The app stores 
 - [Manrope](../app/qml/media/manrope-OFL.txt) and [Oswald](../app/qml/media/oswald-OFL.txt) ship with their SIL Open Font Licenses. [Material Icons Round](../app/qml/media/LICENSE) ships with its Apache license.
 - Both cinema illustrations were generated for this interface. The preview uses an empty test library.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+### Automatic file relinking
+
+Scan once before moving videos. On the next scan, BetterMPV checks file size and a local
+fingerprint of up to three 64 KiB samples. A unique match in the same library category
+keeps the original card, metadata, history and preferences. Copies, ambiguous matches
+and empty files are skipped. A re-encode may need a new match. No video is modified.

@@ -257,6 +257,76 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.librarySize, 1)
         self.assertEqual(app._resume_target(str(video))[0], 25)
 
+    def test_relink_series_keeps_title_history_and_resume_across_renames(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"synthetic first episode")
+        other = self.add(name="S01E02.mkv")
+        other.write_bytes(b"synthetic second episode")
+        self.progress(video)
+        app._reload_library(True)
+        key = media.show_id_for(video.parent)
+        app.journal.rate(key, 9)
+        app.journal.mark([dict(path=str(other))], True)
+        app.journal.save("tracks/" + key, {"audio": {"id": 2}})
+        app.journal.save("matches", {key: "tv:101"})
+        with app.journal.db() as db:
+            db.execute("INSERT INTO sessions(path,series) VALUES (?,?)", (media.normalize_key(video), key))
+        video.parent.rename(self.series / "Renamed")
+        new = self.series / "Renamed" / "new.S01E01.mkv"
+        (new.parent / video.name).rename(new)
+        app._reload_library(True)
+        self.assertEqual(list(app._built_by_id), [key])
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+        self.assertEqual(app._built_by_id[key]["personal_rating"], 9)
+        self.assertEqual(app._built_by_id[key]["tmdb_ref"], "tv:101")
+        self.assertEqual(app._built_by_id[key]["episode_count"], 2)
+        with app.journal.db() as db:
+            self.assertEqual(db.execute("SELECT path FROM sessions").fetchone()[0], media.normalize_key(new))
+        moved = new.parent / "new.S01E02.mkv"
+        (new.parent / other.name).rename(moved)
+        app._reload_library(True)
+        self.assertEqual(app._built_by_id[key]["episode_count"], 2)
+        self.assertTrue(app._built_by_id[key]["episodes"][1]["progress"]["finished"])
+
+    def test_relink_movie_across_roots_and_restart(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"movie")
+        self.progress(video)
+        new = self.root / "Other" / "Renamed.mkv"
+        new.parent.mkdir()
+        roots = [dict(path=str(p), kind="movie") for p in (video.parent, new.parent)]
+        self.assertEqual(app.saveLibraryFolders(roots), "")
+        key = media.show_id_for(video)
+        original = app.tmdb.cache_key(app._built_by_id[key])
+        video.rename(new)
+        app._reload_library(True)
+        app = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
+        self.addCleanup(app.shutdown)
+        app.tmdb.prefetch = lambda shows: False
+        with patch("relink.open", side_effect=AssertionError("unchanged video reread")):
+            app._reload_library(True)
+        self.assertEqual(list(app._built_by_id), [key])
+        self.assertEqual(app.tmdb.cache_key(app._built_by_id[key]), original)
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+        video.write_bytes(b"different movie")
+        app._reload_library(True)
+        self.assertEqual(len(app._built_by_id), 2)
+        self.assertEqual(app._built_by_id[key]["show_dir"], str(new))
+
+    def test_relink_does_not_guess_between_duplicate_files(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"same")
+        app._reload_library(True)
+        video.unlink()
+        for name in ("Copy", "Another"):
+            self.add(name).write_bytes(b"same")
+        app._reload_library(True)
+        self.assertTrue(app._built_by_id[media.show_id_for(video.parent)]["missing"])
+        self.assertEqual(len(app._built_by_id), 3)
+
     def test_retained_movie_survives_restart_and_restores_at_same_path(self):
         app = self.app
         video = self.add("Film", "Example.mkv").resolve()

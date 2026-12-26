@@ -98,6 +98,11 @@ class Journal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS fingerprints (
+                    path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, digest TEXT,
+                    title_id TEXT, kind TEXT, folder TEXT);
+                CREATE TABLE IF NOT EXISTS moved_paths (path TEXT PRIMARY KEY, target TEXT);
+                CREATE TABLE IF NOT EXISTS original_titles (id TEXT PRIMARY KEY, folder TEXT);
                 CREATE TABLE IF NOT EXISTS discovered (path TEXT PRIMARY KEY, added REAL);
                 CREATE TABLE IF NOT EXISTS retained_movies (
                     id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT NOT NULL, added REAL);
@@ -132,6 +137,8 @@ class Journal:
             if "tail" not in ledger_columns:
                 db.execute("ALTER TABLE ledger_state ADD COLUMN tail BLOB")
             self.options = {k: json.loads(v) for k, v in db.execute("SELECT * FROM options")}
+        self.moved_paths = {}
+        self.original_titles = {}
         self.current = None
         self.last = None
 
@@ -146,7 +153,7 @@ class Journal:
         self.options[name] = value
 
     @staticmethod
-    def _save_card(db, show, prior):
+    def _save_card(db, show, prior, moved=None):
         added = show.get("added", prior[3] if prior else 0)
         row = (show["id"], show["show_dir"], show["root"], added)
         if show["kind"] == "movie":
@@ -155,7 +162,8 @@ class Journal:
             return
         # A series can disappear or return one season at a time.
         saved = json.loads(prior[5]) if prior and prior[4] == show["kind"] else {}
-        absent = {normalize_key(path): (path, stamp) for path, stamp in saved.items()}
+        absent = {normalize_key(path): (path, stamp) for path, stamp in saved.items()
+                  if normalize_key(path) not in (moved or {})}
         paths = {}
         for ep in show["episodes"]:
             path = ep["path"]
@@ -175,11 +183,11 @@ class Journal:
             series = {row[0]: row for row in db.execute("SELECT * FROM retained_series")}
             for show in shows:
                 saved = movies if show["kind"] == "movie" else series
-                absent = self._save_card(db, show, saved.pop(show["id"], None))
+                absent = self._save_card(db, show, saved.pop(show["id"], None), self.moved_paths)
                 if absent:
-                    missing.append((show["show_dir"], show["root"], show.get("added", 0), show["kind"], absent))
-        missing.extend((*row[1:], "movie", None) for row in movies.values())
-        missing.extend((*row[1:5], json.loads(row[5])) for row in series.values())
+                    missing.append((show["id"], show["show_dir"], show["root"], show.get("added", 0), show["kind"], absent))
+        missing.extend((*row, "movie", None) for row in movies.values())
+        missing.extend((*row[:5], json.loads(row[5])) for row in series.values())
         return missing
 
     def retain_title(self, show):
@@ -223,6 +231,9 @@ class Journal:
                     row = db.execute("DELETE FROM retained_series WHERE id=? RETURNING path, episodes", (key,)).fetchone()
                 if not row:
                     raise ValueError(tr("Обновите библиотеку и повторите попытку"))
+                db.execute("DELETE FROM original_titles WHERE id=?", (key,))
+                db.execute("DELETE FROM moved_paths WHERE target IN (SELECT path FROM fingerprints WHERE title_id=?)", (key,))
+                db.execute("DELETE FROM fingerprints WHERE title_id=?", (key,))
                 if erase:
                     paths = json.loads(row[1]) if row[1] else [row[0]]
                     if row[1]:
@@ -320,7 +331,8 @@ class Journal:
     def merge(self, entries, index):
         # An external deletion has no Storage confirmation to save mpv's
         # resume entry before it eventually drops out of the recent files.
-        missing = {path: p for path, p in entries.items() if index[path].get("missing")}
+        missing = {path: p for path, p in entries.items() if index[path].get("missing")
+                   or normalize_key(p.get("original_path")) in self.moved_paths}
         with self.db() as db:
             for path, stamp, pos, dur, done in db.execute("SELECT * FROM progress"):
                 if path not in index or entries.get(path, {}).get("updated", 0) > stamp:
