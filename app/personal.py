@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from playback.presentation import PlayerPresenter
     from playback.tracks import PlaybackStyles
 
-
 @dataclass(eq=False)
 class Preferences:
     catalog: CatalogState
@@ -33,33 +32,12 @@ class Preferences:
     def __post_init__(self) -> None:
         self.settings["language"] = i18n.read_preference(self.settings["control_dir"])
         i18n.set_language(self.language_id)
-        self.defaults = dict(
-            series=True,
-            anime=True,
-            autoScan=True,
-            tracks=True,
-            record=True,
-            progress=True,
-            online=True,
-            spoilers=False,
-            filters=True,
-            collections=True,
-            marks=True,
-            movie=True,
-            recent=True,
-            history=True,
-            stats=True,
-            storage=True,
-            resume=True,
-            levels=False,
-            custom=bool(self.options.get("sub_style")),
-            intro=parse_bool(self.settings["intro"].get("enabled"), True),
-            blur=True,
-            night=True,
-            sleep=True,
-            continuePage=True,
-            shortcuts=True,
-        )
+        self.defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True,
+                             online=True, spoilers=False, filters=True, collections=True, marks=True, movie=True,
+                             recent=True, history=True, stats=True, storage=True, resume=True, levels=False,
+                             custom=bool(self.options.get("sub_style")),
+                             intro=parse_bool(self.settings["intro"].get("enabled"), True), blur=True, night=True,
+                             sleep=True, continuePage=True, shortcuts=True)
         self.settings["features"] = self.defaults | self.options.get("features", {})
 
     @property
@@ -78,10 +56,8 @@ class Preferences:
             self.events.toast.emit(tr("Не удалось сохранить изменения: {}").format(exc), "error")
             return False
         statuses = ("Не начато", "В процессе", "Просмотрено")
-        status = next(
-            (status_label for status_label in statuses if tr(status_label) == selected_filters.get("status")),
-            None,
-        )
+        status = next((status_label for status_label in statuses if tr(status_label) == selected_filters.get("status")),
+                      None)
         i18n.set_language(code)
         self.settings["language"] = code
         if status:
@@ -148,7 +124,6 @@ class Preferences:
     def resume_start(self, position):
         return max(0, position - self.rewind_seconds) if self.features["resume"] else 0
 
-
 @dataclass(eq=False)
 class SettingsController:
     state: ViewState
@@ -173,9 +148,7 @@ class SettingsController:
             self.preferences.save_features(values)
         except (OSError, sqlite3.Error) as exc:
             self.window.logger.exception("Could not save feature settings")
-            self.window.events.toast.emit(
-                tr("Не удалось сохранить изменения: {}").format(type(exc).__name__), "error"
-            )
+            self.window.events.toast.emit(tr("Не удалось сохранить изменения: {}").format(type(exc).__name__), "error")
             return
         if key == "spoilers":
             self.state.catalog.revealed.clear()
@@ -222,20 +195,12 @@ class SettingsController:
     def save_subtitles(self, font, size, color, outline, position):
         style = {}
         if font:
-            if not (
-                10 <= size <= 100
-                and 0 <= outline <= 8
-                and 0 <= position <= 100
-                and re.fullmatch("#[0-9a-fA-F]{6}", color)
-            ):
+            if not (10 <= size <= 100 and 0 <= outline <= 8 and 0 <= position <= 100
+                    and re.fullmatch("#[0-9a-fA-F]{6}", color)):
                 return
             style = {
-                "sub-font": font,
-                "sub-font-size": size,
-                "sub-color": color,
-                "sub-outline-size": outline,
-                "sub-pos": position,
-                "sub-ass-override": "force",
+                "sub-font": font, "sub-font-size": size, "sub-color": color, "sub-outline-size": outline,
+                "sub-pos": position, "sub-ass-override": "force"
             }
         if self.preferences.save("sub_style", style):
             if self.preferences.features["custom"] == bool(style):

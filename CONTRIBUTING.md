@@ -98,4 +98,6 @@ After setup, install the development tools into the project environment from the
 .\tools\quality.bat
 ```
 
-The quality command runs Ruff lint, formatting checks and mypy on all production Python under `app/`, including new modules. The Windows extensions `pywintypes` and `win32crypt` lack bundled type information. The command leaves source files unchanged and runs no application tests. Use targeted tests for behavior. The player and installer do not depend on these tools.
+The quality command runs Ruff lint, YAPF formatting checks and mypy on all production Python under `app/`, including new modules. The Windows extensions `pywintypes` and `win32crypt` lack bundled type information. The command leaves source files unchanged and runs no application tests. Use targeted tests for behavior. The player and installer do not depend on these tools.
+
+To format production files, run `.\.venv\Scripts\python.exe -m yapf -ir --exclude "app/tests/*" app`. Use a trailing comma to keep long mappings and complex calls one entry per line. The formatter uses 120 columns and one blank line between definitions. Keep imports sorted with Ruff.

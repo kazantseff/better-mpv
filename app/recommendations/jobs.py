@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from journal import Journal
     from tmdb import MetadataService
 
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RecommendationJob:
     action: str
@@ -33,7 +32,6 @@ class RecommendationJob:
     conversation_id: int = 0
     turns: tuple[tuple[str, list[Pick]], ...] = ()
     views: dict[str, ShowView] | None = None
-
 
 @dataclass(slots=True, kw_only=True)
 class RecommendationWorker:
@@ -53,11 +51,8 @@ class RecommendationWorker:
         data = request_data(self.profile.read(), job.prompt, job.language, job.turns, self.journal, job.views)
         if job.action == "preview":
             return {"preview": json.dumps(data, ensure_ascii=False, indent=2)}
-        payload = dict(
-            model=job.model,
-            instructions=INSTRUCTIONS,
-            input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))],
-        )
+        payload = dict(model=job.model, instructions=INSTRUCTIONS,
+                       input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))])
         cards = parse_cards(self.plan.run(job.action, self.cancel, payload))
         shown = {card["key"] for _, picks in job.turns for card in picks}
         cards = [card for card in cards if card["key"] not in shown]
@@ -85,7 +80,6 @@ class RecommendationWorker:
         except RuntimeError:
             pass  # The window closed during the request.
 
-
 class DetailKey(NamedTuple):
     key: str
     reference: str
@@ -93,7 +87,6 @@ class DetailKey(NamedTuple):
     online: bool
     poster: str
     genres: tuple[str, ...]
-
 
 class PickDetails:
     def __init__(self, *, tmdb, lifetime, ready, updated, logger):
@@ -112,14 +105,8 @@ class PickDetails:
     def request(self, key, source, online):
         tmdb = self.tmdb
         epoch = tmdb.cache_epoch
-        identity = DetailKey(
-            key,
-            source.get("tmdbRef", ""),
-            epoch,
-            online,
-            source.get("poster", ""),
-            tuple(source.get("genres", ())),
-        )
+        identity = DetailKey(key, source.get("tmdbRef", ""), epoch, online, source.get("poster", ""),
+                             tuple(source.get("genres", ())))
         until, result = self._details.get(identity, (0, {}))
         if identity in self._pending or time.monotonic() < until:
             return result
@@ -140,13 +127,10 @@ class PickDetails:
                 reason = enrich(card, tmdb) if online and (not card.get("poster") or needs_genres) else ""
                 result = {
                     field_name: card[field_name]
-                    for field_name in ("rating", "url", "tmdbRef", "genres")
-                    if card.get(field_name)
+                    for field_name in ("rating", "url", "tmdbRef", "genres") if card.get(field_name)
                 }
                 result["needsToken"] = reason == "token"
-                result["posterUrl"] = tmdb.pick_poster(
-                    card.get("poster", ""), card.get("tmdbRef", ""), epoch, online
-                )
+                result["posterUrl"] = tmdb.pick_poster(card.get("poster", ""), card.get("tmdbRef", ""), epoch, online)
             except (OSError, ValueError, TypeError, KeyError):
                 self.logger.debug("Recommendation details unavailable", exc_info=True)
             finally:

@@ -2,12 +2,8 @@ from typing import Any
 
 from i18n import tr
 from library.models import Episode, LibraryShow, ProgressSummary
-from views.formatting import (
-    fmt_human,
-    fmt_time,
-)
+from views.formatting import fmt_human, fmt_time
 from views.models import ProgressView
-
 
 def _episode_by_path(show: LibraryShow, path: Any) -> Episode | None:
     if not path:
@@ -17,60 +13,49 @@ def _episode_by_path(show: LibraryShow, path: Any) -> Episode | None:
             return episode
     return None
 
-
 def _continue_action(model: ProgressView) -> None:
     label = model["activeLabel"]
     position, duration = model["position"], model["duration"]
     remaining = model["remaining"]
     percent = model["percentInt"]
     caption = tr("{} из {}").format(fmt_time(position), fmt_time(duration))
-    status = (
-        tr("Осталось {} · {} из {}").format(fmt_human(remaining), fmt_time(position), fmt_time(duration))
-        if remaining
-        else caption
-    )
+    status = (tr("Осталось {} · {} из {}").format(fmt_human(remaining), fmt_time(position), fmt_time(duration))
+              if remaining else caption)
     card = f"{label} · {percent}%" if position > 0 else tr("{} · не начато").format(label)
     if duration <= 0:
         caption = fmt_time(position)
         status = tr("Продолжить с {}").format(caption)
         card = f"{label} · {caption}"
-    model.update(
-        {
-            "primaryKind": "continue",
-            "shortPrimary": tr("Продолжить"),
-            "primaryLabel": tr("Продолжить · {}").format(label),
-            "percentBar": percent,
-            "caption": caption,
-            "remainingSeconds": remaining,
-            "statusLine": status,
-            "cardStatus": card,
-            "showNext": bool(model["nextPath"]),
-            "restartLabel": tr("Начать сначала"),
-            "restartPath": model["activePath"],
-        }
-    )
-
+    model.update({
+        "primaryKind": "continue",
+        "shortPrimary": tr("Продолжить"),
+        "primaryLabel": tr("Продолжить · {}").format(label),
+        "percentBar": percent,
+        "caption": caption,
+        "remainingSeconds": remaining,
+        "statusLine": status,
+        "cardStatus": card,
+        "showNext": bool(model["nextPath"]),
+        "restartLabel": tr("Начать сначала"),
+        "restartPath": model["activePath"],
+    })
 
 def _next_action(model: ProgressView, following: Episode | None, missing: bool) -> None:
     label, target = model["activeLabel"], model["nextLabel"]
     summary = tr("{} досмотрена · далее {}").format(label, target)
-    model.update(
-        {
-            "primaryKind": "next",
-            "shortPrimary": tr("Следующая серия"),
-            "primaryLabel": tr("Следующая серия · {}").format(target),
-            "primaryPath": model["resumePath"] or (following["path"] if following else model["activePath"]),
-            "percentBar": 100,
-            "barGreen": True,
-            "caption": summary,
-            "statusLine": summary,
-            "cardStatus": summary,
-        }
-    )
+    model.update({
+        "primaryKind": "next",
+        "shortPrimary": tr("Следующая серия"),
+        "primaryLabel": tr("Следующая серия · {}").format(target),
+        "primaryPath": model["resumePath"] or (following["path"] if following else model["activePath"]),
+        "percentBar": 100,
+        "barGreen": True,
+        "caption": summary,
+        "statusLine": summary,
+        "cardStatus": summary,
+    })
     if not missing:
-        model.update(
-            {"restartLabel": tr("Пересмотреть {}").format(label), "restartPath": model["activePath"]}
-        )
+        model.update({"restartLabel": tr("Пересмотреть {}").format(label), "restartPath": model["activePath"]})
     progress = following.get("progress") if following else None
     if not following or not progress or progress.get("finished"):
         return
@@ -80,18 +65,15 @@ def _next_action(model: ProgressView, following: Episode | None, missing: bool) 
     duration = float(progress.get("duration") or 0)
     remaining = max(0.0, duration - position)
     percent = min(99, round(max(0.0, min(1.0, float(progress.get("percent") or 0))) * 100))
-    model.update(
-        {
-            "primaryLabel": tr("Продолжить · {}").format(target),
-            "primaryPath": following["path"],
-            "percentBar": percent,
-            "barGreen": False,
-            "caption": tr("{} из {}").format(fmt_time(position), fmt_time(duration)),
-            "remainingSeconds": remaining,
-            "statusLine": tr("{} досмотрена · осталось {}").format(label, fmt_human(remaining)),
-        }
-    )
-
+    model.update({
+        "primaryLabel": tr("Продолжить · {}").format(target),
+        "primaryPath": following["path"],
+        "percentBar": percent,
+        "barGreen": False,
+        "caption": tr("{} из {}").format(fmt_time(position), fmt_time(duration)),
+        "remainingSeconds": remaining,
+        "statusLine": tr("{} досмотрена · осталось {}").format(label, fmt_human(remaining)),
+    })
 
 def _apply_action(model: ProgressView, show: LibraryShow, missing: bool) -> None:
     kind = model["resumeKind"]
@@ -102,24 +84,20 @@ def _apply_action(model: ProgressView, show: LibraryShow, missing: bool) -> None
         _next_action(model, _episode_by_path(show, model["nextPath"]), missing)
     elif kind == "restart":
         status = tr("{} досмотрена · финал").format(label)
-        model.update(
-            {
-                "primaryKind": "restart",
-                "shortPrimary": tr("Сначала"),
-                "primaryLabel": tr("Смотреть сначала · {}").format(label),
-                "percentBar": 100,
-                "barGreen": True,
-                "caption": tr("{} досмотрена · это последняя серия").format(label),
-                "statusLine": status,
-                "cardStatus": status,
-            }
-        )
+        model.update({
+            "primaryKind": "restart",
+            "shortPrimary": tr("Сначала"),
+            "primaryLabel": tr("Смотреть сначала · {}").format(label),
+            "percentBar": 100,
+            "barGreen": True,
+            "caption": tr("{} досмотрена · это последняя серия").format(label),
+            "statusLine": status,
+            "cardStatus": status,
+        })
     elif missing and _episode_by_path(show, model["nextPath"]):
         target = model["nextLabel"]
         status = tr("{} · не начато").format(target)
-        model.update(
-            {"primaryLabel": tr("Смотреть · {}").format(target), "statusLine": status, "cardStatus": status}
-        )
+        model.update({"primaryLabel": tr("Смотреть · {}").format(target), "statusLine": status, "cardStatus": status})
     if model["finished"] and kind not in ("next", "restart"):
         model.update({"barGreen": True, "percentBar": 100})
     if model["remainingSeconds"] > 0:
@@ -128,7 +106,6 @@ def _apply_action(model: ProgressView, show: LibraryShow, missing: bool) -> None
         model["remainingLabel"] = tr("Длительность неизвестна")
     else:
         model["remainingLabel"] = f"{model['percentBar']}%"
-
 
 def _progress_fields(progress: ProgressSummary) -> ProgressView:
     active_label = progress["active_label"]
@@ -174,7 +151,6 @@ def _progress_fields(progress: ProgressSummary) -> ProgressView:
         "positionText": fmt_time(position),
         "durationText": fmt_time(duration),
     }
-
 
 def build_progress_model(show: LibraryShow) -> ProgressView | None:
     progress = show.get("progress")

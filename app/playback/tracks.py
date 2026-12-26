@@ -11,7 +11,6 @@ from playback.controls import CommandDispatcher
 from playback.state import PlayerState
 from player import SUB_DEFAULTS
 
-
 @dataclass(eq=False)
 class TrackPreferences:
     catalog: CatalogState
@@ -65,12 +64,8 @@ class TrackPreferences:
         raw = self.session.raw
         episode_match = self.catalog.playable.get(normalize_key(raw.get("path")))
         saved_track = preference(raw, kind)
-        if (
-            self.preferences.features["tracks"]
-            and episode_match
-            and saved_track
-            and str(saved_track["id"]) == str(value)
-        ):
+        if (self.preferences.features["tracks"] and episode_match and saved_track
+                and str(saved_track["id"]) == str(value)):
             name = "tracks/" + episode_match["show"]["id"]
             self.preferences.save(name, {**self.preferences.options.get(name, {}), kind: saved_track})
 
@@ -78,15 +73,9 @@ class TrackPreferences:
         if key and self.preferences.save("tracks/" + key, {}):
             self.events.toast.emit(tr("Выбор дорожек сброшен для следующих серий"), "success")
 
-
 def track_key(track):
-    return [
-        str(track.get(field_name) or "").strip().casefold() for field_name in ("lang", "title", "codec")
-    ] + [
-        bool(track.get("forced")),
-        bool(track.get("external")),
-    ]
-
+    return [str(track.get(field_name) or "").strip().casefold() for field_name in ("lang", "title", "codec")
+            ] + [bool(track.get("forced")), bool(track.get("external"))]
 
 def preference(raw, kind):
     selected = raw.get("aid" if kind == "audio" else "sid")
@@ -95,7 +84,6 @@ def preference(raw, kind):
     for track in raw.get("tracks", []):
         if track["type"] == kind and track["id"] == selected:
             return {"id": selected, "key": track_key(track)}
-
 
 def match_track(tracks, kind, saved_track):
     if saved_track.get("id") == "no":
@@ -108,13 +96,11 @@ def match_track(tracks, kind, saved_track):
     # Avoid silently switching dubs when more than one has the same language.
     for field in (1, 0):
         hits = [
-            track
-            for track in candidates
+            track for track in candidates
             if key[field] and track_key(track)[field] == key[field] and track_key(track)[3] == key[3]
         ]
         if len(hits) == 1:
             return hits[0]["id"]
-
 
 @dataclass(eq=False)
 class PlaybackStyles:
@@ -131,9 +117,8 @@ class PlaybackStyles:
 
     def apply_style(self):
         if self.session.raw.get("path") and not self.session.busy:
-            self.commands.send(
-                "sub_style", {"style": self.subtitle_style if self.preferences.features["custom"] else {}}
-            )
+            self.commands.send("sub_style",
+                               {"style": self.subtitle_style if self.preferences.features["custom"] else {}})
 
     def sync_levels(self, raw):
         if self.session.busy or not raw.get("connected") or raw.get("idle"):

@@ -8,7 +8,6 @@ from PySide6.QtGui import QDesktopServices
 TRACKER_SEARCH_URL = "https://thepiratebay.org/search.php"
 MAX_QUERY_LENGTH = 200
 
-
 def clean_query(value: object) -> str:
     """Normalize whitespace and bound the query length."""
     text = str(value or "").replace("\x00", " ")
@@ -16,14 +15,12 @@ def clean_query(value: object) -> str:
         return ""
     return " ".join(text.split())[:MAX_QUERY_LENGTH].strip()
 
-
 def tracker_search_url(query: object = "") -> str:
     """Build a search URL or open the search form for an empty query."""
     text = clean_query(query)
     if not text:
         return TRACKER_SEARCH_URL
     return TRACKER_SEARCH_URL + "?" + urlencode({"q": text})
-
 
 def open_url(url: str) -> bool:
     """Open the link in the default browser."""

@@ -9,7 +9,6 @@ SAVE_PROGRESS = """INSERT INTO progress VALUES (?,?,?,?,?)
     duration=excluded.duration, finished=excluded.finished
     WHERE progress.updated < excluded.updated"""
 
-
 def parse_day(value):
     if not isinstance(value, str) or len(value) != 10:
         return None

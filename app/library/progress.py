@@ -8,30 +8,24 @@ from config import parse_float
 from .models import Episode, LibraryShow, PlaybackProgress, ProgressSummary, ScannedShow, Season
 from .scanner import normalize_key
 
-
 class ResumeTarget(NamedTuple):
     path: str
     position: float
     kind: str
 
-
 def end_threshold(settings: Mapping[str, Any]) -> float:
     return max(0.0, parse_float(settings.get("end_threshold_seconds"), 5.0))
 
-
 def reached_end(position: float, duration: float, threshold: float) -> bool:
     return duration > 0 and position >= duration - threshold
-
 
 def completed_watch(position: float, duration: float, threshold: float) -> bool:
     # A generous resume cutoff must not turn a partial play into a full watch.
     return reached_end(position, duration, min(threshold, 5.0, duration * 0.05))
 
-
 def resume_finished(position: float, duration: float, threshold: float, marked: bool | None) -> bool:
     """A manual mark or the configured cutoff suppresses resume, independently of watch counts."""
     return bool(marked) or reached_end(position, duration, threshold)
-
 
 def resume_position(episode: Mapping[str, Any] | None, threshold: float) -> float:
     progress = episode.get("progress") if episode else None
@@ -39,34 +33,19 @@ def resume_position(episode: Mapping[str, Any] | None, threshold: float) -> floa
         return 0.0
     position = float(progress.get("position") or 0)
     duration = float(progress.get("duration") or 0)
-    return (
-        0.0
-        if resume_finished(position, duration, threshold, progress.get("finished"))
-        else max(0.0, position)
-    )
-
+    return (0.0 if resume_finished(position, duration, threshold, progress.get("finished")) else max(0.0, position))
 
 def _episode_progress(entry: PlaybackProgress | None, threshold: float) -> PlaybackProgress | None:
     if entry is None:
         return None
     position, duration = entry["position"], entry["duration"]
     percent = min(1.0, max(0.0, position / duration)) if duration > 0 else 0.0
-    return PlaybackProgress(
-        position=position,
-        duration=duration,
-        updated=entry["updated"],
-        finished=resume_finished(position, duration, threshold, entry["finished"]),
-        percent=round(percent, 4),
-    )
+    return PlaybackProgress(position=position, duration=duration, updated=entry["updated"],
+                            finished=resume_finished(position, duration, threshold,
+                                                     entry["finished"]), percent=round(percent, 4))
 
-
-def apply_episode_progress(
-    raw: ScannedShow,
-    progress: dict[str, PlaybackProgress],
-    threshold: float,
-    spoilers: bool,
-    watch_counts: dict[str, int],
-) -> list[Episode]:
+def apply_episode_progress(raw: ScannedShow, progress: dict[str, PlaybackProgress], threshold: float, spoilers: bool,
+                           watch_counts: dict[str, int]) -> list[Episode]:
     episodes = []
     for index, source in enumerate(raw["episodes"], 1):
         episode = source.copy()
@@ -78,26 +57,18 @@ def apply_episode_progress(
         episodes.append(episode)
     return episodes
 
-
 def _is_finished(episode: Episode) -> bool:
     progress = episode.get("progress")
     return bool(progress and progress["finished"])
-
 
 def select_active_episode(episodes: list[Episode]) -> Episode | None:
     # Prefer resumable files, then use the most recent mark as a reference.
     def priority(episode: Episode) -> tuple[bool, bool, float, str]:
         progress = episode["progress"]
         assert progress is not None
-        return (
-            not episode.get("missing", False),
-            not progress["finished"],
-            progress["updated"],
-            episode["path"],
-        )
+        return (not episode.get("missing", False), not progress["finished"], progress["updated"], episode["path"])
 
     return max((episode for episode in episodes if episode.get("progress")), key=priority, default=None)
-
 
 def find_next_episode(episodes: list[Episode], active: Episode) -> Episode | None:
     index = episodes.index(active)
@@ -110,7 +81,6 @@ def find_next_episode(episodes: list[Episode], active: Episode) -> Episode | Non
             return candidate
     return None
 
-
 def calculate_resume_target(active: Episode, following: Episode | None, threshold: float) -> ResumeTarget:
     if not _is_finished(active):
         if active.get("missing") and following:
@@ -121,10 +91,8 @@ def calculate_resume_target(active: Episode, following: Episode | None, threshol
         return ResumeTarget(following["path"], resume_position(following, threshold), "next")
     return ResumeTarget(active["path"], 0.0, "restart")
 
-
-def build_progress_summary(
-    active: Episode, following: Episode | None, target: ResumeTarget, completed_episode_count: int
-) -> ProgressSummary:
+def build_progress_summary(active: Episode, following: Episode | None, target: ResumeTarget,
+                           completed_episode_count: int) -> ProgressSummary:
     active_progress = active["progress"]
     assert active_progress is not None
     remaining = 0.0
@@ -151,7 +119,6 @@ def build_progress_summary(
         "finished_count": completed_episode_count,
     }
 
-
 def summarize_seasons(source: list[Season], with_progress: list[Episode]) -> list[Season]:
     seasons = {season["season"]: season.copy() for season in source}
     for episode in with_progress:
@@ -164,14 +131,8 @@ def summarize_seasons(source: list[Season], with_progress: list[Episode]) -> lis
             season["started_count"] += 1
     return [seasons[number] for number in sorted(seasons)]
 
-
-def apply_progress(
-    raw: ScannedShow,
-    progress: dict[str, PlaybackProgress],
-    threshold: float,
-    spoilers: bool,
-    watch_counts: dict[str, int],
-) -> LibraryShow:
+def apply_progress(raw: ScannedShow, progress: dict[str, PlaybackProgress], threshold: float, spoilers: bool,
+                   watch_counts: dict[str, int]) -> LibraryShow:
     episodes = apply_episode_progress(raw, progress, threshold, spoilers, watch_counts)
     with_progress = [episode for episode in episodes if episode.get("progress")]
     playable = [episode for episode in episodes if not episode.get("missing")]

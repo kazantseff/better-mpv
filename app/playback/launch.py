@@ -11,10 +11,8 @@ from i18n import tr
 
 from .ipc import PlayerError
 
-
-def launch_arguments(
-    exe: str, pipe: str, extra_args: list[str], settings: dict[str, Any], video_handle: int | None
-) -> list[str]:
+def launch_arguments(exe: str, pipe: str, extra_args: list[str], settings: dict[str, Any],
+                     video_handle: int | None) -> list[str]:
     """Combine script options in one argument to prevent overwrites. Extra options can override autoload=no."""
     script_opts = ["resume_last-autoload=no"]
     cleaned: list[str] = []
@@ -36,13 +34,8 @@ def launch_arguments(
     if "features" in settings:
         script_opts.append("intro_skip-enabled=" + ("yes" if settings["features"]["intro"] else "no"))
     args = [
-        exe,
-        f"--input-ipc-server={pipe}",
-        "--force-window=yes",
-        "--idle=yes",
-        "--resume-playback=no",
-        "--script-opts=" + ",".join(script_opts),
-        *cleaned,
+        exe, f"--input-ipc-server={pipe}", "--force-window=yes", "--idle=yes", "--resume-playback=no",
+        "--script-opts=" + ",".join(script_opts), *cleaned
     ]
     if video_handle is not None:
         if not 0 < video_handle <= 0xFFFFFFFF:
@@ -50,7 +43,6 @@ def launch_arguments(
         args.append(f"--wid={video_handle}")
         args.extend("--fullscreen=no --osc=no --input-cursor=no --input-vo-keyboard=no".split())
     return args
-
 
 @dataclass(frozen=True, slots=True)
 class PlayerAddress:

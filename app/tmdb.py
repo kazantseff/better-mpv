@@ -20,50 +20,26 @@ from metadata.providers import (
 from metadata.refresh import Artwork, ShowRefresh, ShowSource
 from metadata.search import TitleLookup
 from metadata.season_source import SeasonSource
-from metadata.titles import (
-    normalize_title,
-    title_score,
-)
+from metadata.titles import normalize_title, title_score
 
 __all__ = [
-    "normalize_title",
-    "MetadataService",
-    "ProviderError",
-    "TMDB_BASE",
-    "IMAGE_BASE",
-    "CACHE_TTL",
-    "probe_providers",
-    "read_env_value",
-    "read_omdb_key",
-    "http_json",
-    "title_score",
+    "normalize_title", "MetadataService", "ProviderError", "TMDB_BASE", "IMAGE_BASE", "CACHE_TTL", "probe_providers",
+    "read_env_value", "read_omdb_key", "http_json", "title_score"
 ]
-
 
 class MetadataService:
     """Wire provider clients and independent queues to one revisioned cache."""
-
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
         self.cache = MetadataCache(settings, timeout)
         self.artwork = Artwork(self.cache, lambda url, path: _download_file(url, path))
         self.episodes = EpisodeCache(self.cache)
         self.lookup = TitleLookup(self.cache, lambda: self._token(), self._request_json)
-        self.source = SeasonSource(
-            self.cache,
-            self.episodes,
-            lambda: self._token(),
-            lambda: self._omdb_key(),
-            self._request_json,
-            lambda url, name, epoch: self._download_image(url, name, epoch),
-        )
+        self.source = SeasonSource(self.cache, self.episodes, lambda: self._token(), lambda: self._omdb_key(),
+                                   self._request_json, lambda url, name, epoch: self._download_image(url, name, epoch))
         self.ratings = EpisodeQueue(self.cache, self.episodes, self.source)
         self.shows = ShowSource(self.cache, self.lookup, self.artwork, lambda: self._token())
-        self.refresh = ShowRefresh(
-            self.cache,
-            lambda: self._token(),
-            lambda show, epoch: self._fetch_metadata(show, epoch),
-            self.ratings.activate,
-        )
+        self.refresh = ShowRefresh(self.cache, lambda: self._token(),
+                                   lambda show, epoch: self._fetch_metadata(show, epoch), self.ratings.activate)
 
         # Bind the public operations once. Mutable state stays on its owner.
         self._download_image = self.artwork.download_image

@@ -9,24 +9,15 @@ from .ipc import IpcError, MpvIpc, PlayerError
 from .state import has_label, number
 
 LEVEL_LABEL = "center_levels"
-LEVEL_FILTER = (
-    f"@{LEVEL_LABEL}:lavfi=[acompressor=threshold=0.063:ratio=4:attack=5:"
-    "release=300:makeup=2.5:knee=2:link=maximum:detection=rms,"
-    "alimiter=limit=0.89:attack=5:release=80:level=false:latency=1]"
-)
+LEVEL_FILTER = (f"@{LEVEL_LABEL}:lavfi=[acompressor=threshold=0.063:ratio=4:attack=5:"
+                "release=300:makeup=2.5:knee=2:link=maximum:detection=rms,"
+                "alimiter=limit=0.89:attack=5:release=80:level=false:latency=1]")
 SUB_DEFAULTS = {
-    "sub-font": "Segoe UI",
-    "sub-font-size": 40,
-    "sub-color": "#FFFFFF",
-    "sub-outline-size": 2,
-    "sub-pos": 96,
-    "sub-ass-override": "force",
+    "sub-font": "Segoe UI", "sub-font-size": 40, "sub-color": "#FFFFFF", "sub-outline-size": 2, "sub-pos": 96,
+    "sub-ass-override": "force"
 }
-FILE_ACTIONS = frozenset(
-    "boost speed levels sub_style sub_delay seek seek_by audio subtitle night_plan "
-    "visibility subtitles_toggle skip_accept skip_cancel next_episode".split()
-)
-
+FILE_ACTIONS = frozenset("boost speed levels sub_style sub_delay seek seek_by audio subtitle night_plan "
+                         "visibility subtitles_toggle skip_accept skip_cancel next_episode".split())
 
 SIMPLE_COMMANDS = {
     "play_pause": ("cycle", "pause"),
@@ -39,7 +30,6 @@ SIMPLE_COMMANDS = {
     "skip_cancel": ("script-message", "intro-skip-cancel"),
     "next_episode": ("script-message", "next-episode"),
 }
-
 
 class PlayerCommands:
     def __init__(self, settings: dict[str, Any]):
@@ -59,9 +49,7 @@ class PlayerCommands:
             raise PlayerError(tr("Файл в плеере уже сменился"))
         if path == current:
             return
-        if "://" in path or os.path.normcase(os.path.normpath(path)) != os.path.normcase(
-            os.path.normpath(current)
-        ):
+        if "://" in path or os.path.normcase(os.path.normpath(path)) != os.path.normcase(os.path.normpath(current)):
             raise PlayerError(tr("Файл в плеере уже сменился"))
 
     def send_language(self, ipc: MpvIpc) -> None:
@@ -126,25 +114,17 @@ class PlayerCommands:
                 return
             track_id = int(number(raw_id))
             if track_id <= 0:
-                raise PlayerError(
-                    tr("Некорректная дорожка субтитров") if subtitle else tr("Некорректная аудиодорожка")
-                )
+                raise PlayerError(tr("Некорректная дорожка субтитров") if subtitle else tr("Некорректная аудиодорожка"))
             ipc.command(["set_property", "sid" if subtitle else "aid", track_id])
             if subtitle:
                 ipc.command(["set_property", "sub-visibility", True])
 
     def _script_or_style(self, ipc, action, params):
         if action == "night_plan":
-            ipc.command(
-                [
-                    "script-message",
-                    "night-plan",
-                    params["current"],
-                    params["path"],
-                    params["label"],
-                    str(params["position"]),
-                ]
-            )
+            ipc.command([
+                "script-message", "night-plan", params["current"], params["path"], params["label"],
+                str(params["position"])
+            ])
         elif action in ("night-cancel", "night-play"):
             ipc.command(["script-message", action])
         elif action == "visibility":
@@ -152,14 +132,11 @@ class PlayerCommands:
         elif action == "levels":
             filters = ipc.get_property("af")
             enable = params["enabled"]
-            if enable and has_label(
-                filters, self.settings.get("comfort", {}).get("night_filter_label") or "night_mode"
-            ):
+            if enable and has_label(filters,
+                                    self.settings.get("comfort", {}).get("night_filter_label") or "night_mode"):
                 raise PlayerError(tr("Сначала отключите ночной режим"))
             if enable != has_label(filters, LEVEL_LABEL):
-                ipc.command(
-                    ["af", "add" if enable else "remove", LEVEL_FILTER if enable else "@" + LEVEL_LABEL]
-                )
+                ipc.command(["af", "add" if enable else "remove", LEVEL_FILTER if enable else "@" + LEVEL_LABEL])
                 if has_label(ipc.get_property("af"), LEVEL_LABEL) != enable:
                     raise PlayerError(tr("mpv не применил нормализацию"))
         elif action == "sub_delay":

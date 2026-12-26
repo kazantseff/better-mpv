@@ -16,7 +16,6 @@ from player import FILE_ACTIONS, PlayerError, PlayerManager
 if TYPE_CHECKING:
     from playback.tracks import TrackPreferences
 
-
 @dataclass(eq=False)
 class CommandDispatcher:
     window: WindowContext
@@ -50,12 +49,8 @@ class CommandDispatcher:
         if self.active or self.window.lifetime.closing or not self.pending:
             return
         self.active = True
-        threading.Thread(
-            target=self.command_worker,
-            args=self.pending.popleft(),
-            name="native-player-command",
-            daemon=True,
-        ).start()
+        threading.Thread(target=self.command_worker, args=self.pending.popleft(), name="native-player-command",
+                         daemon=True).start()
 
     def command_path(self, action: str) -> str | None:
         return (self.session.raw.get("path") or "") if action in FILE_ACTIONS else None
@@ -118,19 +113,11 @@ class CommandDispatcher:
         elif had_file:
             self.pending = deque(job for job in self.pending if job[0] not in FILE_ACTIONS)
 
-
 VIDEO_KEYS = frozenset("F6 F7 F8 ENTER ESC LEFT RIGHT m j v a s [ ]".split())
 
-
 class PlaybackControls(QObject):
-    def __init__(
-        self,
-        *,
-        commands: CommandDispatcher,
-        scan_state: ScanState,
-        session: PlaybackSession,
-        tracks: TrackPreferences,
-    ):
+    def __init__(self, *, commands: CommandDispatcher, scan_state: ScanState, session: PlaybackSession,
+                 tracks: TrackPreferences):
         super().__init__()
         self.commands = commands
         self.scan_state = scan_state
@@ -175,9 +162,7 @@ class PlaybackControls(QObject):
         # A Shortcut fires on press and auto-repeat. Space needs both edges.
         if event.type() == QEvent.Type.WindowDeactivate:
             self.cancel_hold()
-        elif (
-            event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and event.key() == Qt.Key.Key_Space
-        ):
+        elif (event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and event.key() == Qt.Key.Key_Space):
             if self.space_down:
                 if event.type() == QEvent.Type.KeyRelease and not event.isAutoRepeat():
                     tap = self.space_timer.isActive()
@@ -185,12 +170,8 @@ class PlaybackControls(QObject):
                     if tap and source.property("spaceEnabled"):
                         self.commands.send("play_pause")
                 return True
-            if (
-                event.type() == QEvent.Type.KeyPress
-                and not event.isAutoRepeat()
-                and not event.modifiers()
-                and source.property("spaceEnabled")
-            ):
+            if (event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat() and not event.modifiers()
+                    and source.property("spaceEnabled")):
                 self.space_down = True
                 self.space_timer.start(350)
                 return True

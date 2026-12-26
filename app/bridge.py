@@ -13,20 +13,15 @@ from config import APP_VERSION
 from desktop.application import Desktop
 from desktop.state import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowEvents
 
-
 def view(kind: type, read: Callable[[Desktop], Any], notify: Signal) -> Property:
     return Property(kind, lambda bridge: read(bridge.components), notify=notify)
-
 
 R = TypeVar("R")
 P = ParamSpec("P")
 
-
-def action(
-    name: str, target: Callable[[Desktop], Callable[P, R]], *args: type, result: type | None = None
-) -> Callable[Concatenate[ControlBridge, P], R]:
+def action(name: str, target: Callable[[Desktop], Callable[P, R]], *args: type,
+           result: type | None = None) -> Callable[Concatenate[ControlBridge, P], R]:
     """Expose a controller method as a Qt slot on this window's bridge."""
-
     def invoke(bridge: ControlBridge, /, *values: P.args, **kwargs: P.kwargs) -> R:
         return target(bridge.components)(*values, **kwargs)
 
@@ -34,10 +29,8 @@ def action(
     Slot(*args, result=result)(invoke)
     return invoke
 
-
 def command(name: str, action_name: str) -> Callable[[ControlBridge], None]:
     return action(name, lambda app: partial(app.commands.send, action_name))
-
 
 class ControlBridge(QObject):
     pageChanged = Signal()
@@ -76,27 +69,12 @@ class ControlBridge(QObject):
     activityChanged = Signal()
     countdownChanged = Signal()
 
-    def __init__(
-        self,
-        config_dir: str | None = None,
-        state_dir: str | None = None,
-        mpv_exe: str | None = None,
-        extra_args: list[str] | None = None,
-        logger: logging.Logger | None = None,
-        parent: QObject | None = None,
-        external_pipe: str | None = None,
-    ):
+    def __init__(self, config_dir: str | None = None, state_dir: str | None = None, mpv_exe: str | None = None,
+                 extra_args: list[str] | None = None, logger: logging.Logger | None = None,
+                 parent: QObject | None = None, external_pipe: str | None = None):
         super().__init__(parent)
-        self.components = Desktop(
-            parent=self,
-            events=WindowEvents(self),
-            config_dir=config_dir,
-            state_dir=state_dir,
-            mpv_exe=mpv_exe,
-            extra_args=extra_args,
-            logger=logger,
-            external_pipe=external_pipe,
-        )
+        self.components = Desktop(parent=self, events=WindowEvents(self), config_dir=config_dir, state_dir=state_dir,
+                                  mpv_exe=mpv_exe, extra_args=extra_args, logger=logger, external_pipe=external_pipe)
         self.settings = self.components.settings
         self.logger = self.components.logger
         self.player_manager = self.components.player_manager
@@ -175,31 +153,21 @@ class ControlBridge(QObject):
 
     libraryCard = action("libraryCard", lambda app: app.views.cards.library_card, int, result=QVARIANT_MAP)
     continueCard = action("continueCard", lambda app: app.views.cards.continue_card, int, result=QVARIANT_MAP)
-    selectedEpisode = action(
-        "selectedEpisode", lambda app: app.views.cards.selected_episode, int, int, result=QVARIANT_MAP
-    )
+    selectedEpisode = action("selectedEpisode", lambda app: app.views.cards.selected_episode, int, int,
+                             result=QVARIANT_MAP)
     revealEpisode = action("revealEpisode", lambda app: app.navigation.reveal_episode, str)
-    missingTitles = action(
-        "missingTitles", lambda app: app.storage_actions.missing_titles, result=QVARIANT_LIST
-    )
-    removeMissingTitles = action(
-        "removeMissingTitles", lambda app: app.storage_actions.remove_missing_titles, QSTRING_LIST, bool
-    )
-    prepareDeletion = action(
-        "prepareDeletion", lambda app: app.storage_actions.prepare_deletion, str, result=QVARIANT_MAP
-    )
+    missingTitles = action("missingTitles", lambda app: app.storage_actions.missing_titles, result=QVARIANT_LIST)
+    removeMissingTitles = action("removeMissingTitles", lambda app: app.storage_actions.remove_missing_titles,
+                                 QSTRING_LIST, bool)
+    prepareDeletion = action("prepareDeletion", lambda app: app.storage_actions.prepare_deletion, str,
+                             result=QVARIANT_MAP)
     cancelDeletion = action("cancelDeletion", lambda app: app.views.pages.cancel_deletion)
     confirmDeletion = action("confirmDeletion", lambda app: app.storage_actions.confirm_deletion, str)
-    configuredFolders = action(
-        "configuredFolders", lambda app: app.folders.configured_folders, result=QVARIANT_LIST
-    )
+    configuredFolders = action("configuredFolders", lambda app: app.folders.configured_folders, result=QVARIANT_LIST)
     folderUrl = action("folderUrl", lambda app: app.folders.folder_url, str, result=QUrl)
-    selectedFolder = action(
-        "selectedFolder", lambda app: app.folders.selected_folder, QUrl, result=QVARIANT_MAP
-    )
-    saveLibraryFolders = action(
-        "saveLibraryFolders", lambda app: app.folders.save_library_folders, QVARIANT_LIST, result=str
-    )
+    selectedFolder = action("selectedFolder", lambda app: app.folders.selected_folder, QUrl, result=QVARIANT_MAP)
+    saveLibraryFolders = action("saveLibraryFolders", lambda app: app.folders.save_library_folders, QVARIANT_LIST,
+                                result=str)
     introEntry = action("introEntry", lambda app: app.status_page.intro_entry, int, result=QVARIANT_MAP)
 
     @Slot(object, object, str)
@@ -210,35 +178,25 @@ class ControlBridge(QObject):
     removeEntry = action("removeEntry", lambda app: app.entries.remove_entry, str)
     rateTitle = action("rateTitle", lambda app: app.entries.rate_title, str, int)
     cancelSuggestions = action("cancelSuggestions", lambda app: app.views.lookups.cancel_suggestions)
-    suggestTitles = action(
-        "suggestTitles", lambda app: app.views.lookups.suggest_titles, str, str, result=int
-    )
+    suggestTitles = action("suggestTitles", lambda app: app.views.lookups.suggest_titles, str, str, result=int)
     fixMatch = action("fixMatch", lambda app: app.entries.fix_match, str, str, result=str)
 
     @Slot(str, str, str, bool, int, str, result=str)
     @Slot(str, str, str, int, int, str, str, str, result=str)
     def saveEntry(self, key, kind, title, watch_count, score, tmdb_ref="", pick_key="", why=""):
-        return self.components.entries.save_entry(
-            key, kind, title, watch_count, score, tmdb_ref, pick_key, why
-        )
+        return self.components.entries.save_entry(key, kind, title, watch_count, score, tmdb_ref, pick_key, why)
 
     openShow = action("openShow", lambda app: app.navigation.open_show, str)
     openCurrentShow = action("openCurrentShow", lambda app: app.navigation.open_current_show)
-    requestSeasonRatings = action(
-        "requestSeasonRatings", lambda app: app.views.lookups.request_season_ratings, int
-    )
+    requestSeasonRatings = action("requestSeasonRatings", lambda app: app.views.lookups.request_season_ratings, int)
     goBack = action("goBack", lambda app: app.navigation.go_back)
     setSearch = action("setSearch", lambda app: app.navigation.set_search, str)
     clearSearch = action("clearSearch", lambda app: app.navigation.clear_search)
-    openTrackerSearch = action(
-        "openTrackerSearch", lambda app: app.navigation.open_tracker_search, str, result=bool
-    )
-    openTrackerForShow = action(
-        "openTrackerForShow", lambda app: app.navigation.open_tracker_for_show, str, result=bool
-    )
-    openTrackerForCurrent = action(
-        "openTrackerForCurrent", lambda app: app.navigation.open_tracker_for_current, result=bool
-    )
+    openTrackerSearch = action("openTrackerSearch", lambda app: app.navigation.open_tracker_search, str, result=bool)
+    openTrackerForShow = action("openTrackerForShow", lambda app: app.navigation.open_tracker_for_show, str,
+                                result=bool)
+    openTrackerForCurrent = action("openTrackerForCurrent", lambda app: app.navigation.open_tracker_for_current,
+                                   result=bool)
     manualRefresh = action("manualRefresh", lambda app: app.scans.manual_refresh)
     rescan = action("rescan", lambda app: app.scans.rescan)
     clearCache = action("clearCache", lambda app: app.cleanup.clear_cache, str)
@@ -258,9 +216,7 @@ class ControlBridge(QObject):
 
     shutdown = action("shutdown", lambda app: app.shutdown)
     clearMpvOsd = action("clearMpvOsd", lambda app: app.connection.clear_mpv_osd)
-    playbackEpisodes = action(
-        "playbackEpisodes", lambda app: app.now_playing.playback_episodes, result=QVARIANT_LIST
-    )
+    playbackEpisodes = action("playbackEpisodes", lambda app: app.now_playing.playback_episodes, result=QVARIANT_LIST)
 
     def _notify_panel(self) -> None:
         # Position updates can reuse artwork, menus and tracks.
@@ -329,11 +285,7 @@ class ControlBridge(QObject):
     forgetTracks = action("forgetTracks", lambda app: app.tracks.forget_tracks, str)
     moreHistory = action("moreHistory", lambda app: app.history_actions.more_history)
     removeHistory = action("removeHistory", lambda app: app.history_actions.remove_history, str, str, bool)
-    annualReport = action(
-        "annualReport", lambda app: app.history_actions.annual_report, int, result=QVARIANT_MAP
-    )
+    annualReport = action("annualReport", lambda app: app.history_actions.annual_report, int, result=QVARIANT_MAP)
     markProgress = action("markProgress", lambda app: app.history_actions.mark_progress, str, str, int, bool)
-    editCollection = action(
-        "editCollection", lambda app: app.views.grid.edit_collection, str, str, str, result=bool
-    )
+    editCollection = action("editCollection", lambda app: app.views.grid.edit_collection, str, str, str, result=bool)
     setFilter = action("setFilter", lambda app: app.views.grid.set_filter, str, str)

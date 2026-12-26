@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     from library.presentation import CatalogPresenter
     from playback.presentation import PlayerPresenter
 
-
 LIST_PAGES = ("continue", "series", "anime", "movie", "library")
 PAGE_HEADERS = {
     "settings": ("Настройки", "Изменения сохраняются на этом устройстве"),
@@ -29,8 +28,7 @@ PAGE_HEADERS = {
     "status": ("Статус и кэш", "Библиотека, доступность API, постеры и таймкоды Intro Skip"),
 }
 NAV_PAGES = (*LIST_PAGES, "player", *PAGE_HEADERS)
-VALID_PAGES = NAV_PAGES + ("show",)
-
+VALID_PAGES = NAV_PAGES + ("show", )
 
 @dataclass(eq=False)
 class Navigator:
@@ -48,9 +46,7 @@ class Navigator:
         if page in NAV_PAGES:
             self.location.nav_section = page
         elif page == "show":
-            self.location.nav_section = (
-                self.location.return_page if self.location.return_page in NAV_PAGES else ""
-            )
+            self.location.nav_section = (self.location.return_page if self.location.return_page in NAV_PAGES else "")
         if page != old_page:
             self.events.page_changed.emit()
         if self.location.nav_section != old_nav:
@@ -64,7 +60,6 @@ class Navigator:
     def cancel_deletion(self):
         self.location.pending_deletion = None
 
-
 def show_header(selected):
     if not selected:
         return tr("Сериал"), ""
@@ -73,7 +68,6 @@ def show_header(selected):
     year = str(selected.get("yearText") or "").strip()
     parts = [selected.get("kindLabel") or tr("Сериал"), original if original != title else "", year]
     return title, " · ".join(filter(None, parts))
-
 
 def player_header(player):
     title = tr("Сейчас в плеере")
@@ -89,7 +83,6 @@ def player_header(player):
     else:
         subtitle = tr("mpv не запущен")
     return title, subtitle
-
 
 @dataclass(eq=False)
 class Headings:
@@ -117,18 +110,14 @@ class Headings:
             if query := location.search.strip():
                 subtitle = tr("Поиск «{}» · найдено {}").format(query, visible)
             elif page == "library":
-                subtitle = tr("В библиотеке: {}  ·  Видеофайлов: {}").format(
-                    total, built["episode_count"] if built else 0
-                )
+                subtitle = tr("В библиотеке: {}  ·  Видеофайлов: {}").format(total,
+                                                                             built["episode_count"] if built else 0)
             else:
                 count = catalog.counts[page]
                 episodes = sum(card["episodeCount"] for card in catalog.all_cards if card["kind"] == page)
                 subtitle = tr("{} {} · {} {} в библиотеке").format(
-                    count,
-                    vm.plural(count, tr("сериал"), tr("сериала"), tr("сериалов")),
-                    episodes,
-                    vm.plural(episodes, tr("серия"), tr("серии"), tr("серий")),
-                )
+                    count, vm.plural(count, tr("сериал"), tr("сериала"), tr("сериалов")), episodes,
+                    vm.plural(episodes, tr("серия"), tr("серии"), tr("серий")))
         elif page == "movie":
             title, subtitle = tr("Фильмы"), tr("В библиотеке: {}").format(catalog.counts["movie"])
         elif page == "show":
@@ -143,7 +132,6 @@ class Headings:
             location.header_title = title
             location.header_subtitle = subtitle
             self.events.header_changed.emit()
-
 
 @dataclass(eq=False)
 class NavigationController:

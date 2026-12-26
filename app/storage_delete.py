@@ -7,7 +7,6 @@ from pathlib import Path
 from i18n import tr
 from media import is_video_path, normalize_key
 
-
 @dataclass(frozen=True)
 class Video:
     path: Path
@@ -15,7 +14,6 @@ class Video:
     inode: int
     size: int
     modified: int
-
 
 def inspect_video(path, roots):
     # Reject redirected directories, junctions and links, including targets
@@ -25,13 +23,9 @@ def inspect_video(path, roots):
     if not any(root in path.parents for root in roots) or path.resolve(strict=True) != path:
         raise ValueError(tr("Файл вне папок библиотеки или доступен по ссылке"))
     info = path.lstat()
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-    ):
+    if (not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise ValueError(tr("Удаление ссылок и специальных файлов недоступно"))
     return Video(path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
-
 
 def snapshot(show, roots, playing):
     paths = dict.fromkeys(Path(episode["path"]) for episode in show["episodes"] if not episode.get("missing"))

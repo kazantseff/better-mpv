@@ -18,12 +18,8 @@ if IS_WINDOWS:
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _peek_named_pipe = _kernel32.PeekNamedPipe
     _peek_named_pipe.argtypes = [
-        wintypes.HANDLE,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-        ctypes.POINTER(wintypes.DWORD),
-        wintypes.LPVOID,
+        wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID,
+        ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID
     ]
     _peek_named_pipe.restype = wintypes.BOOL
     _wait_named_pipe = _kernel32.WaitNamedPipeW
@@ -34,27 +30,21 @@ if IS_WINDOWS:
     _ERROR_BROKEN_PIPE = 109
     _ERROR_PIPE_NOT_CONNECTED = 233
 
-
 class PlayerError(Exception):
     pass
-
 
 class IpcError(PlayerError):
     pass
 
-
 class PipeBusyError(IpcError):
     """The named pipe exists but all instances are busy."""
-
 
 class PendingRequest(TypedDict):
     event: threading.Event
     response: dict[str, Any] | None
 
-
 class MpvIpc:
     """Asynchronous mpv JSON IPC client."""
-
     def __init__(self, pipe_path: str, name: str = "mpv"):
         self.pipe_path = pipe_path
         self.name = name
@@ -192,15 +182,14 @@ class MpvIpc:
             first = self._counter + 1
             self._counter += len(commands)
             slots: dict[int, PendingRequest] = {
-                first + i: {"event": threading.Event(), "response": None} for i in range(len(commands))
+                first + i: {"event": threading.Event(), "response": None}
+                for i in range(len(commands))
             }
             self._pending.update(slots)
         try:
             payload = b"".join(
-                json.dumps({"command": command, "request_id": key}, ensure_ascii=False).encode("utf-8")
-                + b"\n"
-                for key, command in zip(slots, commands)
-            )
+                json.dumps({"command": command, "request_id": key}, ensure_ascii=False).encode("utf-8") + b"\n"
+                for key, command in zip(slots, commands))
             with self._write_lock:
                 view = memoryview(payload)
                 while view:

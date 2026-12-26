@@ -7,48 +7,23 @@ from functools import lru_cache
 from i18n import tr
 from library.models import Episode, LibraryShow
 from metadata.models import CachedMetadata, MetadataReader
-from views.formatting import (
-    fmt_time,
-    hue_for,
-    initials,
-    local_file_url,
-    plural,
-)
-from views.models import (
-    EpisodeFields,
-    EpisodeView,
-    ProgressView,
-    SeasonView,
-    ShowActions,
-    ShowMetadataView,
-    ShowView,
-)
+from views.formatting import fmt_time, hue_for, initials, local_file_url, plural
+from views.models import EpisodeFields, EpisodeView, ProgressView, SeasonView, ShowActions, ShowMetadataView, ShowView
 from views.progress import build_progress_model
 
 EMPTY_EPISODE: EpisodeFields = {
-    "hasRating": False,
-    "rating": 0.0,
-    "ratingText": "",
-    "ratingVotes": 0,
-    "ratingSource": "",
-    "stillUrl": "",
-    "episodeTitle": "",
+    "hasRating": False, "rating": 0.0, "ratingText": "", "ratingVotes": 0, "ratingSource": "", "stillUrl": "",
+    "episodeTitle": ""
 }
 _CACHE_ERRORS = (AttributeError, OSError, TypeError, ValueError, KeyError)
 
-
-def episode_title(
-    tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None
-) -> str:
+def episode_title(tmdb: MetadataReader | None, show: LibraryShow, season: int | None, episode: int | None) -> str:
     if tmdb is not None and show:
         with suppress(*_CACHE_ERRORS):
             return str(tmdb.episode_title(show, season, episode) or "")
     return ""
 
-
-def episode_fields(
-    tmdb: MetadataReader | None, show: LibraryShow, season: int, episode: int
-) -> EpisodeFields:
+def episode_fields(tmdb: MetadataReader | None, show: LibraryShow, season: int, episode: int) -> EpisodeFields:
     """Keep title, still and rating independent when a cache read fails."""
     fields = EMPTY_EPISODE.copy()
     if tmdb is None or not show:
@@ -70,7 +45,6 @@ def episode_fields(
     fields["ratingSource"] = str(info.get("source") or "TMDB").strip() or "TMDB"
     fields["hasRating"] = True
     return fields
-
 
 def build_episode_view(episode: Episode, index: int) -> EpisodeView:
     progress = episode.get("progress")
@@ -116,20 +90,15 @@ def build_episode_view(episode: Episode, index: int) -> EpisodeView:
         **EMPTY_EPISODE,
     }
 
-
 @lru_cache(maxsize=16384)
 def quality_labels(name):
     labels = set()
-    for match in re.finditer(
-        r"(?<!\d)(2160|1440|1080|720|576|480)(?:[pi]|(?!\d))|(?<![a-z0-9])4k(?![a-z0-9])", name, re.I
-    ):
+    for match in re.finditer(r"(?<!\d)(2160|1440|1080|720|576|480)(?:[pi]|(?!\d))|(?<![a-z0-9])4k(?![a-z0-9])", name,
+                             re.I):
         labels.add((match.group(1) or "2160") + "p")
     return frozenset(labels)
 
-
-def _build_seasons(
-    show: LibraryShow, tmdb: MetadataReader | None
-) -> tuple[list[SeasonView], EpisodeView | None]:
+def _build_seasons(show: LibraryShow, tmdb: MetadataReader | None) -> tuple[list[SeasonView], EpisodeView | None]:
     by_season: dict[int, list[EpisodeView]] = {}
     first_playable = None
     for index, episode in enumerate(show.get("episodes") or []):
@@ -144,23 +113,18 @@ def _build_seasons(
         episodes = by_season.get(season_number, [])
         count = int(season_info.get("episode_count") or len(episodes))
         watched = int(season_info.get("completed_episode_count") or 0)
-        seasons.append(
-            {
-                "season": season_number,
-                "label": season_info.get("label") or tr("Сезон {}").format(season_number),
-                "episodeCount": count,
-                "watchedCount": watched,
-                "progressText": f"{watched}/{count}",
-                "episodes": episodes,
-            }
-        )
+        seasons.append({
+            "season": season_number,
+            "label": season_info.get("label") or tr("Сезон {}").format(season_number),
+            "episodeCount": count,
+            "watchedCount": watched,
+            "progressText": f"{watched}/{count}",
+            "episodes": episodes,
+        })
 
     return seasons, first_playable
 
-
-def _show_actions(
-    show: LibraryShow, progress: ProgressView | None, first_playable: EpisodeView | None
-) -> ShowActions:
+def _show_actions(show: LibraryShow, progress: ProgressView | None, first_playable: EpisodeView | None) -> ShowActions:
     if progress:
         primary_label = progress["primaryLabel"]
         primary_path = progress["primaryPath"]
@@ -178,17 +142,14 @@ def _show_actions(
         primary_label = tr("Смотреть")
         if progress:
             primary_label = tr("Смотреть сначала") if progress["finished"] else tr("Продолжить")
-            progress.update(
-                {
-                    "primaryLabel": primary_label,
-                    "restartLabel": "" if progress["finished"] else tr("Сначала"),
-                    "cardStatus": tr("Просмотрено")
-                    if progress["finished"]
-                    else tr("{}% фильма").format(progress["percentInt"]),
-                    "caption": tr("Просмотрено") if progress["finished"] else progress["caption"],
-                    "statusLine": tr("Просмотрено") if progress["finished"] else progress["statusLine"],
-                }
-            )
+            progress.update({
+                "primaryLabel": primary_label,
+                "restartLabel": "" if progress["finished"] else tr("Сначала"),
+                "cardStatus": tr("Просмотрено")
+                if progress["finished"] else tr("{}% фильма").format(progress["percentInt"]),
+                "caption": tr("Просмотрено") if progress["finished"] else progress["caption"],
+                "statusLine": tr("Просмотрено") if progress["finished"] else progress["statusLine"],
+            })
         restart_label = progress["restartLabel"] if progress else ""
     missing = show.get("missing", False)
     fileless = bool(show.get("fileless"))
@@ -199,12 +160,9 @@ def _show_actions(
         if progress:
             progress.update({"primaryPath": "", "restartPath": "", "restartLabel": "", "showNext": False})
     return {
-        "primaryLabel": primary_label,
-        "primaryPath": primary_path,
-        "restartLabel": restart_label,
-        "restartPath": restart_path,
+        "primaryLabel": primary_label, "primaryPath": primary_path, "restartLabel": restart_label,
+        "restartPath": restart_path
     }
-
 
 def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetadataView:
     movie = show.get("kind") == "movie"
@@ -248,7 +206,6 @@ def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetada
         "hasBackdrop": bool(backdrop_url),
     }
 
-
 def build_show_view(show: LibraryShow, tmdb: MetadataReader | None) -> ShowView:
     metadata = _show_metadata(show, tmdb)
     seasons, first_playable = _build_seasons(show, tmdb)
@@ -267,21 +224,15 @@ def build_show_view(show: LibraryShow, tmdb: MetadataReader | None) -> ShowView:
         "fileless": fileless,
         "tmdbRef": show.get("tmdb_ref", ""),
         "watched": bool(show.get("is_watched"))
-        if fileless
-        else bool(episode_count and show.get("completed_episode_count") == episode_count),
+        if fileless else bool(episode_count and show.get("completed_episode_count") == episode_count),
         "personalRating": show.get("personal_rating", 0),
         "playCount": show.get("watch_count", 0),
-        "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(
-            show.get("kind") or "series", tr("Сериал")
-        ),
+        "kindLabel": {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(show.get("kind") or "series", tr("Сериал")),
         **metadata,
         "episodeCount": episode_count,
         "added": show.get("added", 0),
-        "episodeCountText": tr("Без файла")
-        if fileless
-        else tr("Фильм")
-        if movie
-        else f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
+        "episodeCountText": tr("Без файла") if fileless else
+        tr("Фильм") if movie else f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
         "seasonCount": season_count,
         "seasonCountText": f"{season_count} {plural(season_count, tr('сезон'), tr('сезона'), tr('сезонов'))}",
         "watchedCount": int(show.get("completed_episode_count") or 0),

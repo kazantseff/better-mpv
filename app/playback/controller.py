@@ -6,12 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from config import parse_bool
-from desktop.state import (
-    CatalogState,
-    PlaybackSession,
-    ViewState,
-    WindowContext,
-)
+from desktop.state import CatalogState, PlaybackSession, ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
 from library.presentation import CatalogPresenter
@@ -21,7 +16,6 @@ from playback.controls import CommandDispatcher
 from playback.presentation import PlayerPresenter
 from player import PlayerError, PlayerManager
 from tmdb import MetadataService
-
 
 @dataclass(eq=False)
 class PlaybackController:
@@ -158,7 +152,6 @@ class PlaybackController:
             self.views.headings.refresh()
         self.state.scan.schedule(300)
 
-
 @dataclass(eq=False)
 class PlayerConnection:
     window: WindowContext
@@ -211,7 +204,6 @@ class PlayerConnection:
         finally:
             self.reconnect_running = False
 
-
 @dataclass(eq=False)
 class AutoplayController:
     window: WindowContext
@@ -227,9 +219,7 @@ class AutoplayController:
 
     @property
     def autoplay(self):
-        return self.preferences.options.get(
-            "autoplay", parse_bool(self.catalog.settings["resume"]["auto_next"])
-        )
+        return self.preferences.options.get("autoplay", parse_bool(self.catalog.settings["resume"]["auto_next"]))
 
     def set_autoplay(self, enabled):
         if self.preferences.save("autoplay", enabled):
@@ -260,17 +250,11 @@ class AutoplayController:
             return
         path = raw["path"]
         episode_match = self.catalog.playable.get(normalize_key(path))
-        target = (
-            episode_match and episode_match["next"] if self.autoplay and not raw.get("sleep_active") else None
-        )
+        target = (episode_match and episode_match["next"] if self.autoplay and not raw.get("sleep_active") else None)
         if target and episode_match:
             here = episode_match["episode"]
-            if (
-                here["season"] == target["season"]
-                and here["episode"]
-                and target["episode"]
-                and target["episode"] != here["episode"] + 1
-            ):
+            if (here["season"] == target["season"] and here["episode"] and target["episode"]
+                    and target["episode"] != here["episode"] + 1):
                 target = None
         dest = target["path"] if target else ""
         label = target["label"] if target else ""
@@ -281,20 +265,14 @@ class AutoplayController:
             if tmdb is not None and episode_match is not None:
                 try:
                     title = str(
-                        tmdb.episode_title(episode_match["show"], target.get("season"), target.get("episode"))
-                        or ""
-                    )
+                        tmdb.episode_title(episode_match["show"], target.get("season"), target.get("episode")) or "")
                 except (KeyError, AttributeError, TypeError, ValueError):
                     self.window.logger.exception("Invalid episode title in cache")
                     title = ""
             if title and title != label:
                 label = f"{label} · {title}" if label else title
-        plan = dict(
-            current=path,
-            path=dest,
-            label=label,
-            position=self.preferences.resume_start(self.catalog.resume_target(dest)[0]) if dest else 0,
-        )
+        plan = dict(current=path, path=dest, label=label,
+                    position=self.preferences.resume_start(self.catalog.resume_target(dest)[0]) if dest else 0)
         if plan != self.plan:
             self.plan = plan
             self.commands.send("night_plan", plan)

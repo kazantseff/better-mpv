@@ -6,7 +6,6 @@ from config import number as number
 
 from .ipc import MpvIpc
 
-
 class PlayerState(TypedDict):
     running: bool
     connected: bool
@@ -40,44 +39,33 @@ class PlayerState(TypedDict):
     night: NotRequired[Any]
     levels: NotRequired[bool]
 
-
 def has_label(filters: Any, label: str) -> bool:
     return isinstance(filters, list) and any(
         isinstance(item, dict) and item.get("label") == label and item.get("enabled", True) is not False
-        for item in filters
-    )
+        for item in filters)
 
-
-SNAPSHOT_PROPERTIES = tuple(
-    """sub-delay user-data/night-next path filename media-title idle-active time-pos duration
+SNAPSHOT_PROPERTIES = tuple("""sub-delay user-data/night-next path filename media-title idle-active time-pos duration
     speed volume track-list user-data/better_mpv/sleep_remaining playlist-pos playlist-count
     pid aid sid vid pause mute sub-visibility vf af user-data/better_mpv/sleep_active
     user-data/better_mpv/intro_skip_active user-data/better_mpv/intro_skip_kind
-    user-data/better_mpv/watch_time""".split()
-)
+    user-data/better_mpv/watch_time""".split())
 
-
-def read_snapshot(
-    ipc: MpvIpc, *, embedded: bool, process_id: int | None, level_label: str, night_label: str
-) -> PlayerState:
+def read_snapshot(ipc: MpvIpc, *, embedded: bool, process_id: int | None, level_label: str,
+                  night_label: str) -> PlayerState:
     props = ipc.get_properties(SNAPSHOT_PROPERTIES)
-    state = _snapshot(
-        props, running=True, connected=not ipc.closed.is_set(), process_id=process_id, night_label=night_label
-    )
+    state = _snapshot(props, running=True, connected=not ipc.closed.is_set(), process_id=process_id,
+                      night_label=night_label)
     state["embedded"] = embedded
     state["night"] = props.get("user-data/night-next")
     state["levels"] = has_label(props.get("af"), level_label)
     state["delay"] = number(props.get("sub-delay"))
     return state
 
-
 def default_state() -> PlayerState:
     return _snapshot({}, running=False, connected=False, process_id=None, night_label="")
 
-
-def _snapshot(
-    props: dict[str, Any], *, running: bool, connected: bool, process_id: int | None, night_label: str
-) -> PlayerState:
+def _snapshot(props: dict[str, Any], *, running: bool, connected: bool, process_id: int | None,
+              night_label: str) -> PlayerState:
     prop = props.get
 
     def text(key: str) -> str:
@@ -109,16 +97,15 @@ def _snapshot(
         "sid": sid if sid is not None else "no",
         "vid": vid if vid is not None else "no",
         "sub_visibility": bool(prop("sub-visibility")),
-        "tracks": [
-            {
-                "id": track.get("id"),
-                "type": track["type"],
-                **{key: track.get(key) or "" for key in ("lang", "title", "codec")},
-                **{key: bool(track.get(key)) for key in ("selected", "external", "default", "forced")},
-            }
-            for track in (tracks if isinstance(tracks, list) else [])
-            if isinstance(track, dict) and track.get("type") in ("audio", "sub")
-        ],
+        "tracks": [{
+            "id": track.get("id"),
+            "type": track["type"],
+            **{key: track.get(key) or ""
+               for key in ("lang", "title", "codec")},
+            **{key: bool(track.get(key))
+               for key in ("selected", "external", "default", "forced")},
+        } for track in (tracks if isinstance(tracks, list) else [])
+                   if isinstance(track, dict) and track.get("type") in ("audio", "sub")],
         "vf_active": has_label(prop("vf"), "censor_blur"),
         "af_night": has_label(prop("af"), night_label),
         "sleep_active": bool(prop("user-data/better_mpv/sleep_active")),

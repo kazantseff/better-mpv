@@ -6,14 +6,7 @@ from tempfile import NamedTemporaryFile
 
 _LANGUAGE = "ru"
 
-
-KIND_LABELS = {
-    "opening": "Опенинг",
-    "recap": "Рекап",
-    "ending": "Титры",
-    "preview": "Превью",
-}
-
+KIND_LABELS = {"opening": "Опенинг", "recap": "Рекап", "ending": "Титры", "preview": "Превью"}
 
 def read_preference(control_dir) -> str:
     # Standalone mpv and the desktop app share this per-profile preference.
@@ -23,7 +16,6 @@ def read_preference(control_dir) -> str:
     except OSError:
         pass
     return "ru"
-
 
 def save_preference(control_dir, code: str) -> None:
     if code not in ("en", "ru"):
@@ -38,19 +30,15 @@ def save_preference(control_dir, code: str) -> None:
     finally:
         temp.unlink(missing_ok=True)
 
-
 def set_language(code: str) -> None:
     # The desktop process hosts one profile and one shared UI language.
     global _LANGUAGE
     _LANGUAGE = "en" if code == "en" else "ru"
 
-
 def language() -> str:
     return _LANGUAGE
 
-
 def tr(source: str) -> str:
     return ENGLISH.get(source, source) if _LANGUAGE == "en" else source
-
 
 ENGLISH: dict[str, str] = json.loads(Path(__file__).with_name("en.json").read_text(encoding="utf-8"))

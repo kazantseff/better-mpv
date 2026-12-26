@@ -50,7 +50,6 @@ APP_NAME = "BetterMPV"
 APP_DISPLAY_NAME = "BetterMPV — Центр управления"
 APP_USER_MODEL_ID = "BetterMPV.Center"
 
-
 def _set_windows_app_user_model_id() -> None:
     """Give the app its own taskbar group, title and icon."""
     if os.name != "nt":
@@ -61,7 +60,6 @@ def _set_windows_app_user_model_id() -> None:
         set_id.restype = ctypes.c_long
         set_id(APP_USER_MODEL_ID)
 
-
 def load_window_icon() -> QIcon:
     """Prefer the multi-resolution ICO asset with PNG as a fallback."""
     if ICON_PATH.is_file():
@@ -70,20 +68,14 @@ def load_window_icon() -> QIcon:
             return icon
     return QIcon(str(ASSETS_DIR / "better-mpv-256.png"))
 
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=tr("BetterMPV — центр управления"))
     parser.add_argument("--config-dir", help=tr("папка конфигурации mpv (по умолчанию %%APPDATA%%\\mpv)"))
     parser.add_argument("--state-dir", help=tr("папка состояния mpv (по умолчанию %%LOCALAPPDATA%%\\mpv)"))
     parser.add_argument("--mpv-exe", help=tr("путь к mpv.exe"))
-    parser.add_argument(
-        "--mpv-arg",
-        action="append",
-        default=[],
-        help=tr("дополнительный аргумент запуска mpv (можно несколько)"),
-    )
+    parser.add_argument("--mpv-arg", action="append", default=[],
+                        help=tr("дополнительный аргумент запуска mpv (можно несколько)"))
     return parser.parse_args(argv)
-
 
 def activate_existing() -> bool:
     socket = QLocalSocket()
@@ -97,7 +89,6 @@ def activate_existing() -> bool:
     socket.disconnectFromServer()
     return True
 
-
 def activate_existing_for(timeout_s: float = 3.0) -> bool:
     """Retry while the first instance is starting its local server."""
     deadline = time.monotonic() + max(0.0, timeout_s)
@@ -107,7 +98,6 @@ def activate_existing_for(timeout_s: float = 3.0) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.08)
-
 
 class InstanceGuard:
     """Keep a single window owner using a Windows mutex released on process exit or QLockFile elsewhere."""
@@ -153,7 +143,6 @@ class InstanceGuard:
             self._lock = None
         self.primary = False
 
-
 def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QLocalServer) -> int:
     translations = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     if os.path.isdir(translations):
@@ -161,13 +150,8 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
         if translator.load("qtbase_ru", translations):
             app.installTranslator(translator)
 
-    bridge = ControlBridge(
-        config_dir=args.config_dir,
-        state_dir=args.state_dir,
-        mpv_exe=args.mpv_exe,
-        extra_args=args.mpv_arg,
-        external_pipe=EXTERNAL_IPC_PIPE,
-    )
+    bridge = ControlBridge(config_dir=args.config_dir, state_dir=args.state_dir, mpv_exe=args.mpv_exe,
+                           extra_args=args.mpv_arg, external_pipe=EXTERNAL_IPC_PIPE)
     bridge.enable_async_commands()
     bridge.enable_async_scans()
     bridge.logger.info("native control center starting")
@@ -244,7 +228,6 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
     app.aboutToQuit.connect(on_about_to_quit)
     return int(app.exec())
 
-
 def main(argv: list[str] | None = None) -> int:
     i18n.set_language(i18n.read_preference(default_state_dir() / "control_center"))
     args = parse_args(argv)
@@ -295,7 +278,6 @@ def main(argv: list[str] | None = None) -> int:
         with suppress(*PLATFORM_ERRORS):
             local_server.close()
         guard.release()
-
 
 if __name__ == "__main__":
     sys.exit(main())

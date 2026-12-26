@@ -26,11 +26,8 @@ from playback.state import PlayerState, default_state, number, read_snapshot
 # open_gui.lua so the app can attach to ongoing playback.
 EXTERNAL_IPC_PIPE = r"\\.\pipe\better-mpv-gui"
 
-
 def resolve_mpv_exe(configured: str | None = None) -> str:
-    candidate = (
-        configured or os.environ.get("BETTER_MPV_MPV_EXE") or os.environ.get("MPV_EXE") or ""
-    ).strip()
+    candidate = (configured or os.environ.get("BETTER_MPV_MPV_EXE") or os.environ.get("MPV_EXE") or "").strip()
     if candidate and os.path.isfile(candidate):
         return candidate
     for name in ("mpv.exe", "mpv", "mpv.com"):
@@ -45,16 +42,9 @@ def resolve_mpv_exe(configured: str | None = None) -> str:
         return candidate
     raise PlayerError(tr("mpv.exe не найден (укажите --mpv-exe или добавьте mpv в PATH)"))
 
-
 class PlayerManager:
-    def __init__(
-        self,
-        settings: dict[str, Any],
-        mpv_exe: str | None = None,
-        extra_args: list[str] | None = None,
-        logger: Any = None,
-        external_pipe: str | None = None,
-    ):
+    def __init__(self, settings: dict[str, Any], mpv_exe: str | None = None, extra_args: list[str] | None = None,
+                 logger: Any = None, external_pipe: str | None = None):
         self.settings = settings
         self.control_dir = Path(settings["control_dir"])
         self.address = PlayerAddress(self.control_dir / "player.json")
@@ -84,14 +74,8 @@ class PlayerManager:
             with suppress(OSError, RuntimeError):
                 self.logger.info("player: " + message)
 
-    def _attach_ipc_locked(
-        self,
-        ipc: MpvIpc,
-        pipe: str,
-        saved: dict[str, Any] | None,
-        *,
-        remember: bool = False,
-    ) -> bool:
+    def _attach_ipc_locked(self, ipc: MpvIpc, pipe: str, saved: dict[str, Any] | None, *,
+                           remember: bool = False) -> bool:
         initial = self._query_state(ipc)
         self.commands.send_language(ipc)
         pid = initial["pid"]
@@ -109,9 +93,8 @@ class PlayerManager:
         self._store_state(initial)
         if remember:
             self.address.write(pipe, self._mpv_pid)
-        self._monitor = threading.Thread(
-            target=self._monitor_loop, args=(ipc, self._generation), name="mpv-monitor", daemon=True
-        )
+        self._monitor = threading.Thread(target=self._monitor_loop, args=(ipc, self._generation), name="mpv-monitor",
+                                         daemon=True)
         action = "launched" if self._process is not None else "reconnected to"
         self._log(f"{action} mpv pid={self._mpv_pid}")
         self._monitor.start()
@@ -191,16 +174,10 @@ class PlayerManager:
             creationflags = 0
             if IS_WINDOWS:
                 creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
-                    subprocess, "CREATE_NO_WINDOW", 0
-                )
+                    subprocess, "CREATE_NO_WINDOW", 0)
             try:
-                process = subprocess.Popen(
-                    args,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=creationflags,
-                )
+                process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, creationflags=creationflags)
             except OSError as exc:
                 raise PlayerError(tr("Не удалось запустить mpv: {}").format(exc)) from exc
 
@@ -234,13 +211,9 @@ class PlayerManager:
             self._state_revision += 1
 
     def _query_state(self, ipc: MpvIpc) -> PlayerState:
-        return read_snapshot(
-            ipc,
-            embedded=self.video_handle is not None and self._process is not None,
-            process_id=self._mpv_pid,
-            level_label=LEVEL_LABEL,
-            night_label=self.settings.get("comfort", {}).get("night_filter_label") or "night_mode",
-        )
+        return read_snapshot(ipc, embedded=self.video_handle is not None and self._process is not None,
+                             process_id=self._mpv_pid, level_label=LEVEL_LABEL,
+                             night_label=self.settings.get("comfort", {}).get("night_filter_label") or "night_mode")
 
     def _refresh_now(self, ipc: MpvIpc) -> PlayerState:
         state = self._query_state(ipc)
@@ -339,10 +312,7 @@ class PlayerManager:
                 state = self._refresh_now(ipc)
             except PlayerError:
                 break
-            if (
-                not state.get("idle")
-                and os.path.normcase(os.path.normpath(state.get("path") or "")) == expected
-            ):
+            if (not state.get("idle") and os.path.normcase(os.path.normpath(state.get("path") or "")) == expected):
                 if state.get("duration") or ipc.get_property("file-format"):
                     return float(state.get("duration") or 0)
             time.sleep(0.08)
@@ -373,9 +343,8 @@ class PlayerManager:
             except IpcError as exc:
                 raise PlayerError(tr("Ошибка управления mpv: {}").format(exc)) from exc
 
-    def command(
-        self, action: str, params: dict[str, Any] | None = None, *, expected_path: str | None = None
-    ) -> PlayerState:
+    def command(self, action: str, params: dict[str, Any] | None = None, *,
+                expected_path: str | None = None) -> PlayerState:
         params = params or {}
         with self._state_lock:
             path = self._state.get("path") if expected_path is None else expected_path

@@ -18,10 +18,8 @@ RATING_RETRY_AFTER_FAILURE = 30 * 60
 PROBE_TIMEOUT = 7.0
 UA = "better-mpv-control/1.0 (personal mpv control center)"
 
-
 class ProviderError(Exception):
     pass
-
 
 def read_env_value(path: str, name: str) -> str:
     """Read a named .env value without logging file contents."""
@@ -39,16 +37,13 @@ def read_env_value(path: str, name: str) -> str:
             pass
     return ""
 
-
 def read_token_file(path: str) -> str:
     """Read the TMDB access token for provider requests only."""
     return read_env_value(path, "TMDB_BEARER_TOKEN") or (os.environ.get("TMDB_BEARER_TOKEN") or "").strip()
 
-
 def read_omdb_key(path: str) -> str:
     """Read the OMDb key from the environment or the configured file."""
     return read_env_value(path, "OMDB_API_KEY") or (os.environ.get("OMDB_API_KEY") or "").strip()
-
 
 def http_json(url: str, headers: dict[str, str] | None = None, timeout: float = 8.0) -> Any:
     req_headers = {"User-Agent": UA, "Accept": "application/json"}
@@ -64,7 +59,6 @@ def http_json(url: str, headers: dict[str, str] | None = None, timeout: float = 
         raise ProviderError(f"network error: {type(exc).__name__}") from exc
     except (ValueError, RecursionError) as exc:
         raise ProviderError("invalid JSON") from exc
-
 
 def _download_file(url: str, destination: Path, timeout: float = 12.0) -> bool:
     request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "image/*"})
@@ -90,10 +84,9 @@ def _download_file(url: str, destination: Path, timeout: float = 12.0) -> bool:
             pass
         return False
 
-
 class TokenSource(Protocol):
-    def _token(self) -> str: ...
-
+    def _token(self) -> str:
+        ...
 
 def _probe_result(label: str, status: str, detail: str, code: int | None = None, latency: int = 0):
     return {
@@ -105,12 +98,9 @@ def _probe_result(label: str, status: str, detail: str, code: int | None = None,
         "detail": detail,
     }
 
-
 def _probe_http(url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
     started = time.monotonic()
-    request = urllib.request.Request(
-        url, headers={"User-Agent": UA, "Accept": "application/json", **(headers or {})}
-    )
+    request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json", **(headers or {})})
     try:
         with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT) as response:
             response.read(4096)
@@ -120,9 +110,8 @@ def _probe_http(url: str, headers: dict[str, str] | None = None) -> dict[str, An
     except urllib.error.HTTPError as exc:
         code = int(exc.code)
         exc.close()
-        label, status = (
-            ("Ошибка авторизации", "unauthorized") if code in (401, 403) else ("Ошибка API", f"http_{code}")
-        )
+        label, status = (("Ошибка авторизации", "unauthorized") if code in (401, 403) else
+                         ("Ошибка API", f"http_{code}"))
     except OSError as exc:
         reason = getattr(exc, "reason", exc)
         latency = int((time.monotonic() - started) * 1000)
@@ -131,16 +120,12 @@ def _probe_http(url: str, headers: dict[str, str] | None = None) -> dict[str, An
         return _probe_result("Нет соединения", "network", "Сетевая ошибка", latency=latency)
     return _probe_result(label, status, f"HTTP {code}", code, int((time.monotonic() - started) * 1000))
 
-
 def probe_providers(service: TokenSource | None) -> dict[str, Any]:
     """Probe provider availability and expose only status information."""
-
     def probe_tmdb() -> dict[str, Any]:
         token = service._token() if service is not None else read_token_file("")
         if not token:
-            return _probe_result(
-                "Нет токена", "no_token", "Файл intro_skip/.env не содержит TMDB_BEARER_TOKEN"
-            )
+            return _probe_result("Нет токена", "no_token", "Файл intro_skip/.env не содержит TMDB_BEARER_TOKEN")
         params = urllib.parse.urlencode({"language": "ru-RU"})
         result = _probe_http(f"{TMDB_BASE}/configuration?{params}", {"Authorization": "Bearer " + token})
         if result["status"] == "http_404":
@@ -149,25 +134,12 @@ def probe_providers(service: TokenSource | None) -> dict[str, Any]:
         return result
 
     def probe_theintrodb() -> dict[str, Any]:
-        params = urllib.parse.urlencode(
-            {
-                "tmdb_id": 1399,
-                "season": 2,
-                "episode": 6,
-                "duration_ms": 3239456,
-            }
-        )
+        params = urllib.parse.urlencode({"tmdb_id": 1399, "season": 2, "episode": 6, "duration_ms": 3239456})
         return _probe_http(f"https://api.theintrodb.org/v4/media?{params}")
 
     def probe_aniskip() -> dict[str, Any]:
-        params = urllib.parse.urlencode(
-            [
-                ("types[]", "op"),
-                ("types[]", "ed"),
-                ("types[]", "recap"),
-                ("episodeLength", 1447),
-            ]
-        )
+        params = urllib.parse.urlencode([("types[]", "op"), ("types[]", "ed"), ("types[]", "recap"),
+                                         ("episodeLength", 1447)])
         return _probe_http(f"https://api.aniskip.com/v2/skip-times/16498/5?{params}")
 
     with ThreadPoolExecutor(max_workers=3) as pool:

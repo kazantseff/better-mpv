@@ -16,11 +16,9 @@ from player import PlayerError, PlayerManager
 from views.models import PlayerView
 from views.shows import EMPTY_EPISODE
 
-
 def playing_path(state: PlayerState) -> str:
     path = state.get("path")
     return path if state.get("running") and not state.get("idle") and isinstance(path, str) else ""
-
 
 @dataclass(eq=False)
 class MediaTitles:
@@ -42,8 +40,7 @@ class MediaTitles:
         if not path or "://" in path or not current or not current.get("inLibrary"):
             return "", ""
         if not current.get("path") or os.path.normcase(os.path.normpath(path)) != os.path.normcase(
-            os.path.normpath(current["path"])
-        ):
+                os.path.normpath(current["path"])):
             return "", ""
         show_title = str(current.get("showTitle") or "").strip()
         if not show_title:
@@ -73,12 +70,7 @@ class MediaTitles:
             self.media_title_seq += 1
             seq = self.media_title_seq
             self.media_title_pending = job
-        threading.Thread(
-            target=self.apply,
-            args=(job, seq),
-            name="native-media-title",
-            daemon=True,
-        ).start()
+        threading.Thread(target=self.apply, args=(job, seq), name="native-media-title", daemon=True).start()
 
     def apply(self, job: tuple[str, str], seq: int) -> None:
         path, title = job
@@ -110,7 +102,6 @@ class MediaTitles:
             self.media_title_seq += 1
             self.media_title_pending = None
 
-
 @dataclass(eq=False)
 class PlayerPresenter:
     state: ViewState
@@ -132,29 +123,21 @@ class PlayerPresenter:
         if not show:
             return []
         return [
-            self.views.cards.display_episode(episode)
-            for season in show.get("seasons", [])
+            self.views.cards.display_episode(episode) for season in show.get("seasons", [])
             for episode in season["episodes"]
         ]
 
     def player_snapshot(self) -> PlayerView:
         view = vm.build_player_view(self.state.session.raw, self.state.catalog.playable, self.views.tmdb)
         current = view.get("current")
-        if (
-            not self.views.preferences.features["spoilers"]
-            or not current
-            or not current.get("inLibrary")
-            or current["kind"] == "movie"
-        ):
+        if (not self.views.preferences.features["spoilers"] or not current or not current.get("inLibrary")
+                or current["kind"] == "movie"):
             return view
         episode_match = self.state.catalog.playable[normalize_key(current["path"])]
 
         def hidden(episode):
-            return (
-                episode
-                and not (episode.get("progress") or {}).get("finished")
-                and normalize_key(episode["path"]) not in self.state.catalog.revealed
-            )
+            return (episode and not (episode.get("progress") or {}).get("finished")
+                    and normalize_key(episode["path"]) not in self.state.catalog.revealed)
 
         if hidden(episode_match["episode"]):
             current.update({**EMPTY_EPISODE, "filename": "", "subtitle": current["label"]})
@@ -172,10 +155,7 @@ class PlayerPresenter:
 
     @property
     def player_time(self) -> dict[str, Any]:
-        return {
-            key: self.state.session.view[key]
-            for key in ("position", "positionText", "duration", "remainingText")
-        }
+        return {key: self.state.session.view[key] for key in ("position", "positionText", "duration", "remainingText")}
 
     @property
     def player_panel(self) -> dict[str, Any]:
@@ -240,7 +220,6 @@ class PlayerPresenter:
         if changed:
             self.controls.commands.playback_changed(running, bool(old_path))
             self.state.scan.schedule(600)
-        if self.state.location.page == "status" and (
-            running_changed or any(previous.get(k) != raw.get(k) for k in ("idle", "paused"))
-        ):
+        if self.state.location.page == "status" and (running_changed
+                                                     or any(previous.get(k) != raw.get(k) for k in ("idle", "paused"))):
             self.status_page.refresh()

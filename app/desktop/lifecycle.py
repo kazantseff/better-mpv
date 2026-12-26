@@ -13,7 +13,6 @@ from playback.controller import AutoplayController, PlayerConnection
 from playback.presentation import PlayerPresenter
 from playback.tracks import PlaybackStyles, TrackPreferences
 
-
 @dataclass(eq=False)
 class PlaybackObserver:
     autoplay_actions: AutoplayController
@@ -31,7 +30,6 @@ class PlaybackObserver:
         episode_match = self.catalog.playable.get(path)
         self.history_actions.observe(raw, episode_match)
         self.tracks.observe(raw, path, episode_match["show"]["id"] if episode_match else None)
-
 
 @dataclass(eq=False)
 class ApplicationLoop:
@@ -63,9 +61,7 @@ class ApplicationLoop:
         self.timer.timeout.connect(self.tick)
         self.timer.start()
 
-        threading.Thread(
-            target=self.connection.reconnect_worker, name="native-reconnect", daemon=True
-        ).start()
+        threading.Thread(target=self.connection.reconnect_worker, name="native-reconnect", daemon=True).start()
         self.now_playing.sync()
 
     def tick(self) -> None:

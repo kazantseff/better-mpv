@@ -12,18 +12,13 @@ from typing import Any, NamedTuple
 from config import parse_float, parse_int
 from metadata.cache import MetadataCache
 from metadata.models import ShowMetadata
-from metadata.providers import (
-    IMAGE_BASE,
-    RETRY_AFTER_FAILURE,
-)
+from metadata.providers import IMAGE_BASE, RETRY_AFTER_FAILURE
 from metadata.search import TitleLookup
-
 
 class ShowImages(NamedTuple):
     poster: str | None
     backdrop: str | None
     retry: bool
-
 
 class Artwork:
     def __init__(self, cache: MetadataCache, download: Callable[[str, Path], bool]):
@@ -58,12 +53,7 @@ class Artwork:
             return ""
         filename = "pick_" + match[1]
         local = self.cache.image_dir / filename
-        if (
-            not local.is_file()
-            and online
-            and self.cache.downloads_enabled
-            and epoch == self.cache.cache_epoch
-        ):
+        if (not local.is_file() and online and self.cache.downloads_enabled and epoch == self.cache.cache_epoch):
             self.cache.cache_dir.mkdir(parents=True, exist_ok=True)
             self.download_image(url, filename, epoch)
         return local.resolve().as_uri() if local.is_file() else ""
@@ -84,21 +74,12 @@ class Artwork:
         if not backdrop_ok and backdrop_path:
             backdrop_ok = self.download_image(f"{IMAGE_BASE}/w1280{backdrop_path}", backdrop_file, epoch)
 
-        return ShowImages(
-            poster_file if poster_ok else None,
-            backdrop_file if backdrop_ok else None,
-            bool((poster_path and not poster_ok) or (backdrop_path and not backdrop_ok)),
-        )
-
+        return ShowImages(poster_file if poster_ok else None, backdrop_file if backdrop_ok else None,
+                          bool((poster_path and not poster_ok) or (backdrop_path and not backdrop_ok)))
 
 class ShowRefresh:
-    def __init__(
-        self,
-        cache: MetadataCache,
-        token: Callable[[], str],
-        fetch: Callable[..., ShowMetadata | None],
-        activate: Callable[[str, object], None],
-    ):
+    def __init__(self, cache: MetadataCache, token: Callable[[], str], fetch: Callable[..., ShowMetadata | None],
+                 activate: Callable[[str, object], None]):
         self.cache = cache
         self._token = token
         self.fetch = fetch
@@ -129,16 +110,13 @@ class ShowRefresh:
                 return False
             pending = {
                 key: show
-                for show in shows
-                if (key := self.cache.cache_key(show))
-                and (epoch, key) not in self._fetching
-                and not self._recently_failed(key, now)
+                for show in shows if (key := self.cache.cache_key(show)) and (
+                    epoch, key) not in self._fetching and not self._recently_failed(key, now)
             }
             entries = self.cache.data["shows"].copy()
         needed = {
             key: show
-            for key, show in pending.items()
-            if self.cache.entry_needs_refresh(key, entries.get(key), now)
+            for key, show in pending.items() if self.cache.entry_needs_refresh(key, entries.get(key), now)
         }
         with self.cache.lock:
             if epoch != self.cache.epoch:
@@ -168,9 +146,8 @@ class ShowRefresh:
             except Exception as exc:
                 self.cache.last_error = type(exc).__name__
 
-    def ensure_show(
-        self, show: Mapping[str, Any], force: bool = False, *, epoch: int | None = None
-    ) -> dict[str, Any] | None:
+    def ensure_show(self, show: Mapping[str, Any], force: bool = False, *,
+                    epoch: int | None = None) -> dict[str, Any] | None:
         key = self.cache.cache_key(show)
         if not key:
             return None
@@ -181,11 +158,7 @@ class ShowRefresh:
             epoch = self.cache.epoch
             existing = self.cache.data["shows"].get(key)
             existing_copy = dict(existing) if isinstance(existing, dict) else None
-            if (
-                not force
-                and isinstance(existing, dict)
-                and not self.cache.entry_needs_refresh(key, existing, now)
-            ):
+            if (not force and isinstance(existing, dict) and not self.cache.entry_needs_refresh(key, existing, now)):
                 return existing_copy
             if (epoch, key) in self._fetching:
                 return existing_copy
@@ -218,7 +191,6 @@ class ShowRefresh:
 
     def _recently_failed(self, key: str, now: float) -> bool:
         return now - self._failed.get(key, 0.0) < RETRY_AFTER_FAILURE
-
 
 class ShowSource:
     def __init__(self, cache: MetadataCache, lookup: TitleLookup, artwork: Artwork, token: Callable[[], str]):
@@ -262,12 +234,8 @@ class ShowSource:
         movie = category == "movie"
         images = self.artwork.for_show(tmdb_id, movie, details, epoch)
         if movie:
-            details = dict(
-                details,
-                name=details.get("title"),
-                original_name=details.get("original_title"),
-                first_air_date=details.get("release_date"),
-            )
+            details = dict(details, name=details.get("title"), original_name=details.get("original_title"),
+                           first_air_date=details.get("release_date"))
         first_air = str(details.get("first_air_date") or "")
         year = parse_int(first_air[:4], 0) if len(first_air) >= 4 else 0
         genres = []

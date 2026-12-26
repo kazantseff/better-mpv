@@ -7,7 +7,6 @@ from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QRegion, QWindow
 from PySide6.QtQuick import QQuickWindow
 
-
 class VideoHost(QObject):
     def __init__(self, window: QQuickWindow):
         super().__init__(window)
@@ -40,11 +39,7 @@ class VideoHost(QObject):
             self.window.setProperty("controlsShown", False)
 
     def eventFilter(self, source, event):
-        if event.type() in (
-            QEvent.Type.MouseMove,
-            QEvent.Type.MouseButtonPress,
-            QEvent.Type.MouseButtonRelease,
-        ):
+        if event.type() in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
             if source.property("cinema"):
                 cursor_position = event.position().toPoint()
                 if self._cursor != cursor_position or event.type() != QEvent.Type.MouseMove:

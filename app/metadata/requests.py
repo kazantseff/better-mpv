@@ -16,7 +16,6 @@ from personal import Preferences
 from playback.state import PlayerState
 from tmdb import MetadataService, ProviderError
 
-
 @dataclass(eq=False)
 class MetadataRequests:
     state: ViewState
@@ -35,13 +34,8 @@ class MetadataRequests:
         self.cancel_suggestions()
         seq = self.suggestion_seq
         query = text.strip()
-        if (
-            kind not in ("movie", "series", "anime")
-            or not 2 <= len(query) <= 200
-            or not self.preferences.features["online"]
-            or os.path.isabs(query)
-            or "\\" in query
-        ):
+        if (kind not in ("movie", "series", "anime") or not 2 <= len(query) <= 200
+                or not self.preferences.features["online"] or os.path.isabs(query) or "\\" in query):
             return 0
 
         def cancelled():
@@ -139,7 +133,6 @@ class MetadataRequests:
             return
         self._ratings(show, [season], priority=True)
 
-
 class ReleaseCalendar(QObject):
     changed = Signal()
     _finished = Signal(object, object)
@@ -183,11 +176,8 @@ class ReleaseCalendar(QObject):
             elif series == "0":
                 note = tr("Проверьте совпадение в TMDB")
             elif series in self._failures:
-                note = (
-                    tr("Для календаря нужен токен TMDB.")
-                    if self._failures[series] == "no_token"
-                    else tr("TMDB недоступен")
-                )
+                note = (tr("Для календаря нужен токен TMDB.")
+                        if self._failures[series] == "no_token" else tr("TMDB недоступен"))
             elif not items and self._busy:
                 note = tr("Обновление…")
             else:
@@ -195,15 +185,7 @@ class ReleaseCalendar(QObject):
             items.sort(key=lambda episode: episode["day"])
             first = items[0] if items else dict(day="", label="")
             result.append(
-                dict(
-                    key=key,
-                    title=view["displayTitle"],
-                    poster=view["posterUrl"],
-                    note=note,
-                    episodes=items,
-                    **first,
-                )
-            )
+                dict(key=key, title=view["displayTitle"], poster=view["posterUrl"], note=note, episodes=items, **first))
         return sorted(result, key=lambda row: (row["day"] or "z", row["title"]))
 
     def _update(self):
@@ -218,18 +200,13 @@ class ReleaseCalendar(QObject):
         cache = self.preferences.options.get("air_dates", {})
         ids = {series for _, series in self._shows() if series != "0"}
         due = [
-            series_id
-            for series_id in ids
-            if force
-            or (
-                series_id not in self._failures
-                and time.time() - cache.get(series_id, {}).get("updated", 0) > 6 * 3600
-            )
+            series_id for series_id in ids if force or (series_id not in self._failures and time.time() -
+                                                        cache.get(series_id, {}).get("updated", 0) > 6 * 3600)
         ]
         if due:
             self._busy = True
             self.changed.emit()
-            threading.Thread(target=self._load, args=(due,), name="release-calendar", daemon=True).start()
+            threading.Thread(target=self._load, args=(due, ), name="release-calendar", daemon=True).start()
 
     def _load(self, ids):
         results, errors = {}, {}

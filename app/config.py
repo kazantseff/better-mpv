@@ -14,18 +14,9 @@ APP_NAME = "BetterMPV"
 APP_VERSION = "1.0.0"
 
 RESUME_DEFAULTS = {
-    "autoload": "yes",
-    "autoload_delay_ms": "800",
-    "save_interval_ms": "2000",
-    "end_threshold_seconds": "5",
-    "auto_next": "yes",
-    "menu_key": "F8",
-    "state_file": "",
-    "legacy_state_file": "",
-    "history_file": "",
-    "library_roots": "",
-    "max_entries": "300",
-    "menu_limit": "12",
+    "autoload": "yes", "autoload_delay_ms": "800", "save_interval_ms": "2000", "end_threshold_seconds": "5",
+    "auto_next": "yes", "menu_key": "F8", "state_file": "", "legacy_state_file": "", "history_file": "",
+    "library_roots": "", "max_entries": "300", "menu_limit": "12"
 }
 
 INTRO_DEFAULTS = {
@@ -56,25 +47,12 @@ COMFORT_DEFAULTS = {
 }
 
 CENSOR_DEFAULTS = {
-    "toggle_key": "b",
-    "hold_key": "h",
-    "fallback_hold_ms": "2000",
-    "show_osd": "yes",
-    "osd_duration_ms": "1500",
-    "sigma_ratio": "0.05",
-    "sigma_min": "8",
-    "sigma_max": "120",
-    "cover_before_blur": "yes",
-    "cover_delay_ms": "50",
-    "cover_timeout_ms": "2500",
+    "toggle_key": "b", "hold_key": "h", "fallback_hold_ms": "2000", "show_osd": "yes", "osd_duration_ms": "1500",
+    "sigma_ratio": "0.05", "sigma_min": "8", "sigma_max": "120", "cover_before_blur": "yes", "cover_delay_ms": "50",
+    "cover_timeout_ms": "2500"
 }
 
-WATCH_TIME_DEFAULTS = {
-    "enabled": "yes",
-    "flush_interval": "5",
-    "ledger_file": "",
-}
-
+WATCH_TIME_DEFAULTS = {"enabled": "yes", "flush_interval": "5", "ledger_file": ""}
 
 def default_config_dir() -> Path:
     env = (os.environ.get("MPV_HOME") or "").strip()
@@ -85,7 +63,6 @@ def default_config_dir() -> Path:
         return Path(appdata) / "mpv"
     return Path.home() / ".config" / "mpv"
 
-
 def default_state_dir() -> Path:
     local = (os.environ.get("LOCALAPPDATA") or "").strip()
     if local:
@@ -94,7 +71,6 @@ def default_state_dir() -> Path:
     if xdg:
         return Path(xdg) / "mpv"
     return Path.home() / ".local" / "state" / "mpv"
-
 
 def parse_bool(value: Any, default: bool = False) -> bool:
     if isinstance(value, bool):
@@ -106,7 +82,6 @@ def parse_bool(value: Any, default: bool = False) -> bool:
         return False
     return default
 
-
 def number(value: Any, default: float = 0.0) -> float:
     try:
         if value is None or isinstance(value, bool):
@@ -116,13 +91,11 @@ def number(value: Any, default: float = 0.0) -> float:
     except (TypeError, ValueError, OverflowError):
         return default
 
-
 def parse_float(value: Any, default: float = 0.0) -> float:
     try:
         return number(str(value).strip(), default)
     except (TypeError, ValueError, OverflowError):
         return default
-
 
 def parse_int(value: Any, default: int = 0) -> int:
     try:
@@ -130,9 +103,7 @@ def parse_int(value: Any, default: int = 0) -> int:
     except (TypeError, ValueError, OverflowError):
         return default
 
-
 _KINDS_COMMENT = "# better-mpv:library_kinds="
-
 
 def read_script_conf(config_dir: Path, script_name: str) -> dict[str, str]:
     """Parse key=value options with hash and semicolon comments."""
@@ -143,13 +114,12 @@ def read_script_conf(config_dir: Path, script_name: str) -> dict[str, str]:
         return {}
     return _parse_conf(raw)
 
-
 def _parse_conf(raw: str) -> dict[str, str]:
     values: dict[str, str] = {}
     for line in raw.splitlines():
         stripped = line.strip()
         if stripped.startswith(_KINDS_COMMENT):
-            values[_KINDS_COMMENT] = stripped[len(_KINDS_COMMENT) :]
+            values[_KINDS_COMMENT] = stripped[len(_KINDS_COMMENT):]
             continue
         if not stripped or stripped.startswith("#") or stripped.startswith(";"):
             continue
@@ -161,17 +131,15 @@ def _parse_conf(raw: str) -> dict[str, str]:
             values[key] = value.strip()
     return values
 
-
 def expand_mpv_path(value: str, config_dir: Path, state_dir: Path) -> str:
     text = str(value or "").strip().strip('"').strip("'")
     if not text:
         return ""
     for alias, base in (("~~state", state_dir), ("~~", config_dir)):
         if text == alias or text.startswith((alias + "/", alias + "\\")):
-            rest = text[len(alias) :].lstrip("/\\").replace("/", os.sep)
+            rest = text[len(alias):].lstrip("/\\").replace("/", os.sep)
             return os.path.normpath(os.path.join(base, rest))
     return os.path.normpath(os.path.expanduser(os.path.expandvars(text)))
-
 
 def parse_roots(value: str, config_dir: Path, state_dir: Path) -> list[str]:
     roots: list[str] = []
@@ -189,7 +157,6 @@ def parse_roots(value: str, config_dir: Path, state_dir: Path) -> list[str]:
         seen.add(key)
         roots.append(os.path.normpath(path))
     return roots
-
 
 def _folder_options(settings: dict[str, Any], folders: list[dict[str, str]]) -> tuple[str, dict[str, str]]:
     config_dir = Path(settings["config_dir"])
@@ -223,7 +190,6 @@ def _folder_options(settings: dict[str, Any], folders: list[dict[str, str]]) -> 
         raise ValueError(tr("Не удалось сохранить путь без изменений. Выберите другую папку."))
     return value, kinds
 
-
 def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]) -> None:
     """Save paths and categories together. mpv ignores the category comment."""
     value, kinds = _folder_options(settings, folders)
@@ -244,7 +210,7 @@ def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]
     for i in reversed(range(len(lines))):
         key, sep, _ = lines[i].partition("=")
         if sep and key.strip() == "library_roots":
-            lines[i : i + 1] = block
+            lines[i:i + 1] = block
             break
     else:
         if lines and not lines[-1].endswith(("\n", "\r")):
@@ -262,7 +228,6 @@ def save_library_folders(settings: dict[str, Any], folders: list[dict[str, str]]
     settings["resume"].update({"library_roots": value, _KINDS_COMMENT: metadata})
     settings["library_roots"] = list(kinds)
     settings["library_kinds"] = kinds
-
 
 def load_settings(config_dir: str | os.PathLike, state_dir: str | os.PathLike) -> dict[str, Any]:
     config_path = Path(config_dir).expanduser().resolve()

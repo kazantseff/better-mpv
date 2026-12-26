@@ -31,7 +31,6 @@ from library.scanner import season_number as season_number
 from library.scanner import show_id_for as show_id_for
 from library.scanner import split_dir as split_dir
 
-
 def _intro_label(key: str) -> str | None:
     if match := re.match(r"theintrodb:\d+:s(\d+):e(\d+)", key):
         season, episode = map(_ordinal, match.groups())
@@ -40,7 +39,6 @@ def _intro_label(key: str) -> str | None:
         episode = _ordinal(match[1])
         return f"E{episode:02d}" if episode is not None else None
     return key
-
 
 def _intervals(values):
     for interval in values if isinstance(values, list) else ():
@@ -52,7 +50,6 @@ def _intervals(values):
             kind = str(interval.get("kind") or "")
             label = tr(KIND_LABELS[kind]) if kind in KIND_LABELS else kind or tr("Фрагмент")
             yield dict(kind=kind, label=label, start=start, end=end)
-
 
 def read_intro_skip_cache(path: str) -> dict[str, Any]:
     raw = _read_json_file(path)
@@ -73,27 +70,13 @@ def read_intro_skip_cache(path: str) -> dict[str, Any]:
             continue
         intervals = list(_intervals(entry.get("intervals")))
         items.append(
-            dict(
-                key=key,
-                source=sources.get(key.partition(":")[0], "?") if ":" in key else "?",
-                label=label,
-                status=str(entry.get("status") or ("empty" if entry.get("empty") else "ok")),
-                empty=bool(entry.get("empty")),
-                intervals=intervals,
-                intervals_count=len(intervals),
-                updated=parse_float(entry.get("updated")),
-            )
-        )
+            dict(key=key, source=sources.get(key.partition(":")[0], "?") if ":" in key else "?", label=label,
+                 status=str(entry.get("status")
+                            or ("empty" if entry.get("empty") else "ok")), empty=bool(entry.get("empty")),
+                 intervals=intervals, intervals_count=len(intervals), updated=parse_float(entry.get("updated"))))
     items.sort(key=lambda i: i["updated"], reverse=True)
-    return dict(
-        path=path,
-        exists=exists,
-        size=size,
-        entries=items,
-        entries_count=len(items),
-        updated=parse_int(raw.get("updated")),
-    )
-
+    return dict(path=path, exists=exists, size=size, entries=items, entries_count=len(items),
+                updated=parse_int(raw.get("updated")))
 
 def clear_intro_skip_cache(path: str) -> bool:
     try:
@@ -101,7 +84,6 @@ def clear_intro_skip_cache(path: str) -> bool:
         return True
     except FileNotFoundError:
         return False
-
 
 def default_settings(config_dir: str, state_dir: str) -> dict[str, Any]:
     return load_settings(config_dir, state_dir)

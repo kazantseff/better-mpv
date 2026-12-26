@@ -27,7 +27,6 @@ from tmdb import MetadataService
 
 from .scanner import normalize_key, scan_show
 
-
 def validate_missing(keys, shows, roots):
     # Only remove the exact cards shown in the confirmation. A file may
     # have returned since the last scan, even with auto-scan disabled.
@@ -37,19 +36,11 @@ def validate_missing(keys, shows, roots):
             raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
         path = title["show_dir"]
         # Series directories can still contain subtitles after deletion.
-        restored = (
-            os.path.exists(path)
-            if title["kind"] == "movie"
-            else scan_show(
-                path,
-                sizes=False,
-                dates=False,
-                root_keys={normalize_key(library_root) for library_root in roots},
-            )
-        )
+        restored = (os.path.exists(path) if title["kind"] == "movie" else scan_show(
+            path, sizes=False, dates=False, root_keys={normalize_key(library_root)
+                                                       for library_root in roots}))
         if restored:
             raise ValueError(tr("Список файлов изменился. Проверьте его снова."))
-
 
 @dataclass(frozen=True)
 class DeletionPlan:
@@ -76,7 +67,6 @@ class DeletionPlan:
             return tr("Удалено файлов: {} из {}. {}").format(deleted, len(self.files), error), "error"
         return tr("Удалено видеофайлов: {}").format(deleted), "success"
 
-
 @dataclass(eq=False)
 class StorageActions:
     state: ViewState
@@ -92,8 +82,7 @@ class StorageActions:
 
     def missing_titles(self):
         return [
-            dict(id=card["id"], title=card["displayTitle"])
-            for card in self.state.catalog.all_cards
+            dict(id=card["id"], title=card["displayTitle"]) for card in self.state.catalog.all_cards
             if card.get("missing") and self.state.location.page in ("library", card["kind"])
         ]
 
@@ -113,14 +102,8 @@ class StorageActions:
 
     def deletion_snapshot(self, key):
         show = self.state.catalog.shows.get(key)
-        if (
-            self.state.location.page != "storage"
-            or not show
-            or show.get("missing")
-            or show.get("fileless")
-            or self.state.session.busy
-            or self.state.scan.rescan_busy
-        ):
+        if (self.state.location.page != "storage" or not show or show.get("missing") or show.get("fileless")
+                or self.state.session.busy or self.state.scan.rescan_busy):
             raise ValueError(tr("Обновите библиотеку и повторите попытку"))
         if not self.preferences.features.get("storage"):
             raise ValueError(tr("Хранилище отключено"))
@@ -138,13 +121,9 @@ class StorageActions:
             return {}
         token = secrets.token_hex(16)
         self.state.location.pending_deletion = token, plan
-        return dict(
-            token=token,
-            title=self.state.catalog.cards[key]["displayTitle"],
-            kind=self.state.catalog.cards[key]["kind"],
-            files=[str(file.path) for file in plan.files],
-            amount=vm.fmt_bytes(sum(file.size for file in plan.files)),
-        )
+        return dict(token=token, title=self.state.catalog.cards[key]["displayTitle"],
+                    kind=self.state.catalog.cards[key]["kind"], files=[str(file.path) for file in plan.files],
+                    amount=vm.fmt_bytes(sum(file.size for file in plan.files)))
 
     def confirm_deletion(self, token):
         pending, self.state.location.pending_deletion = self.state.location.pending_deletion, None
@@ -157,7 +136,6 @@ class StorageActions:
         else:
             self.scans.reload(force_scan=True)
         self.events.toast.emit(message, kind)
-
 
 @dataclass(eq=False)
 class FolderController:
@@ -176,14 +154,11 @@ class FolderController:
     def configured_folders(self) -> list[dict[str, Any]]:
         # Settings remain accessible before the first successful scan.
         scanned = {row["path"]: row for row in self.catalog.roots}
-        return [
-            {
-                "path": path,
-                "kind": library_kind(path, self.catalog.settings["library_kinds"]),
-                "missing": path in scanned and not scanned[path]["exists"],
-            }
-            for path in self.catalog.settings["library_roots"]
-        ]
+        return [{
+            "path": path,
+            "kind": library_kind(path, self.catalog.settings["library_kinds"]),
+            "missing": path in scanned and not scanned[path]["exists"],
+        } for path in self.catalog.settings["library_roots"]]
 
     def folder_url(self, path: str) -> QUrl:
         return QUrl.fromLocalFile(path)
@@ -211,7 +186,6 @@ class FolderController:
             return tr("Не удалось сохранить resume_last.conf. {}").format(exc.strerror or exc)
         self.scans.rescan()
         return ""
-
 
 @dataclass(eq=False)
 class EntryEditor:
@@ -246,10 +220,8 @@ class EntryEditor:
         show = self.catalog.shows.get(key)
         if not show or show.get("fileless"):
             return tr("Обновите библиотеку и повторите попытку")
-        if ref and (
-            not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", ref)
-            or (show["kind"] != "anime" and ref.startswith("movie:") != (show["kind"] == "movie"))
-        ):
+        if ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", ref) or
+                    (show["kind"] != "anime" and ref.startswith("movie:") != (show["kind"] == "movie"))):
             return tr("Выберите совпадение в TMDB")
         matches = dict(self.repository.options.get("matches", {}))
         if ref:
@@ -268,20 +240,11 @@ class EntryEditor:
     def save_entry(self, key, kind, title, watch_count, score, tmdb_ref="", pick_key="", why=""):
         """Return a localized error to the editor, or an empty string on success."""
         title = title.strip()
-        if (
-            kind not in ("series", "movie", "anime")
-            or not 0 < len(title) <= 200
-            or not 0 <= watch_count <= 9999
-            or not 0 <= score <= 10
-            or (score and not watch_count)
-            or os.path.isabs(title)
-            or "\\" in title
-        ):
+        if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200 or not 0 <= watch_count <= 9999
+                or not 0 <= score <= 10 or (score and not watch_count) or os.path.isabs(title) or "\\" in title):
             return tr("Проверьте название и оценку")
-        if tmdb_ref and (
-            not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref)
-            or (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))
-        ):
+        if tmdb_ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref) or
+                         (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))):
             return tr("Проверьте название и оценку")
         creating = not key
         try:

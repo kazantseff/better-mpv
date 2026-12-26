@@ -36,7 +36,6 @@ from .scanner import (
 if TYPE_CHECKING:
     from history.repository import HistoryRepository
 
-
 class MediaLibrary:
     """Cache filesystem scans and refresh progress on every request."""
 
@@ -76,27 +75,18 @@ class MediaLibrary:
         now = time.time()
         with self._lock:
             flags = self.settings.get("features", {})
-            if (
-                not force
-                and self._raw is not None
-                and (not flags.get("autoScan", True) or now - self._raw_time < self.SCAN_TTL)
-            ):
+            if (not force and self._raw is not None
+                    and (not flags.get("autoScan", True) or now - self._raw_time < self.SCAN_TTL)):
                 return self._raw
             roots = list(self.settings.get("library_roots") or [])
             if not flags.get("movie", True):
                 roots = [
-                    library_root
-                    for library_root in roots
+                    library_root for library_root in roots
                     if library_kind(library_root, self.settings.get("library_kinds", {})) != "movie"
                 ]
-            self._raw = scan_library(
-                roots,
-                previous=None if force else self._raw,
-                kinds=self.settings.get("library_kinds"),
-                sizes=flags.get("storage", True),
-                dates=flags.get("recent", True),
-                excluded=self.settings.get("library_roots") or (),
-            )
+            self._raw = scan_library(roots, previous=None if force else self._raw,
+                                     kinds=self.settings.get("library_kinds"), sizes=flags.get("storage", True),
+                                     dates=flags.get("recent", True), excluded=self.settings.get("library_roots") or ())
             if self.repository and self._indexed_shows is not self._raw["shows"]:
                 from relink import identify
 
@@ -116,9 +106,7 @@ class MediaLibrary:
         if not roots or not self.repository:
             return raw["shows"]
         shows = {scanned_show["id"]: scanned_show for scanned_show in raw["shows"]}
-        configured = {
-            normalize_key(norm_path(library_root)) for library_root in self.settings["library_roots"]
-        }
+        configured = {normalize_key(norm_path(library_root)) for library_root in self.settings["library_roots"]}
         for key, path, root, added, kind, saved in self.repository.sync_titles(raw["shows"]):
             current = shows.get(key)
             if roots.get(normalize_key(root)) != kind or (current and current["kind"] != kind):
@@ -160,25 +148,11 @@ class MediaLibrary:
         current = {}
         for saved in entries:
             key = saved.id
-            entry = LibraryShow(
-                id=key,
-                kind=saved.kind,
-                folder=saved.title,
-                added=saved.added,
-                updated=0,
-                fileless=True,
-                tmdb_ref=saved.tmdb_ref,
-                is_watched=saved.is_watched,
-                watch_count=saved.watch_count,
-                personal_rating=ratings.get(key, 0),
-                seasons=[],
-                episodes=[],
-                episode_count=0,
-                available_count=0,
-                can_continue=False,
-                has_progress=False,
-                progress=None,
-            )
+            entry = LibraryShow(id=key, kind=saved.kind, folder=saved.title, added=saved.added, updated=0,
+                                fileless=True, tmdb_ref=saved.tmdb_ref, is_watched=saved.is_watched,
+                                watch_count=saved.watch_count, personal_rating=ratings.get(key, 0), seasons=[],
+                                episodes=[], episode_count=0, available_count=0, can_continue=False, has_progress=False,
+                                progress=None)
             previous = self._entries.get(key)
             current[key] = previous if previous == entry else entry
 
@@ -197,13 +171,8 @@ class MediaLibrary:
             self._per_show.clear()
         roots = list(self.settings.get("library_roots") or [])
         resolved_map, progress_summary = resolve_all_progress(
-            self.settings,
-            self._catalog,
-            roots,
-            index=self._index,
-            snapshots=self._snapshots,
-            moved=self.repository.moved_paths if self.repository else None,
-        )
+            self.settings, self._catalog, roots, index=self._index, snapshots=self._snapshots,
+            moved=self.repository.moved_paths if self.repository else None)
         if self.repository:
             self.repository.merge(resolved_map, self._index.by_path)
         threshold = end_threshold(self.settings)
@@ -233,9 +202,8 @@ class MediaLibrary:
                 show = apply_progress(source, group, threshold, spoilers, counts)
             else:
                 show = old.show
-            if show.get("personal_rating", 0) != ratings.get(key, 0) or show.get(
-                "tmdb_ref", ""
-            ) != matches.get(key, ""):
+            if show.get("personal_rating", 0) != ratings.get(key, 0) or show.get("tmdb_ref", "") != matches.get(
+                    key, ""):
                 show = show.copy()
                 show["personal_rating"] = ratings.get(key, 0)
                 show["tmdb_ref"] = matches.get(key, "")
@@ -243,12 +211,7 @@ class MediaLibrary:
             shows.append(show)
         shows.extend(self._fileless_entries(entries, ratings))
         shows.sort(
-            key=lambda scanned_show: (
-                -scanned_show["updated"],
-                scanned_show["folder"].lower(),
-                scanned_show["id"],
-            )
-        )
+            key=lambda scanned_show: (-scanned_show["updated"], scanned_show["folder"].lower(), scanned_show["id"]))
         result: CatalogSnapshot = {
             "shows": shows,
             "roots": raw["roots"],
@@ -297,10 +260,8 @@ class MediaLibrary:
     def contains_path(self, path: str) -> bool:
         return self.find_episode_by_path(path) is not None
 
-
 class PlaybackLink(EpisodeMatch):
     next: Episode | None
-
 
 @dataclass(frozen=True)
 class CatalogIndex:
@@ -318,20 +279,15 @@ class CatalogIndex:
             changed = [show for show in shows if self.shows[show["id"]] is not show]
             if not changed:
                 return self
-            return CatalogIndex(
-                revision,
-                self.shows | {show["id"]: show for show in changed},
-                self.playable | _playable(changed),
-                self.retained,
-            )
+            return CatalogIndex(revision, self.shows | {show["id"]: show
+                                                        for show in changed}, self.playable | _playable(changed),
+                                self.retained)
         retained = {
             normalize_key(episode["path"]): (show["id"], episode["label"])
             for show in shows
-            for episode in show["episodes"]
-            if episode.get("missing")
+            for episode in show["episodes"] if episode.get("missing")
         }
         return CatalogIndex(revision, {show["id"]: show for show in shows}, _playable(shows), retained)
-
 
 def _playable(shows: list[LibraryShow]) -> dict[str, PlaybackLink]:
     index: dict[str, PlaybackLink] = {}

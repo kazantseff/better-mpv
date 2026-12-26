@@ -6,7 +6,6 @@ from typing import Protocol, TypedDict
 
 from library.models import LibraryShow
 
-
 class CachedMetadata(TypedDict, total=False):
     """Fields checked when reading local data, including incomplete legacy records."""
 
@@ -19,7 +18,6 @@ class CachedMetadata(TypedDict, total=False):
     rating: float | None
     poster_file: str | None
     backdrop_file: str | None
-
 
 class ShowMetadata(TypedDict):
     tmdb_id: int
@@ -38,12 +36,10 @@ class ShowMetadata(TypedDict):
     updated: int
     source: str
 
-
 class EpisodeRating(TypedDict):
     rating: float
     votes: int
     source: str
-
 
 @dataclass(frozen=True)
 class SeasonRequest:
@@ -51,13 +47,11 @@ class SeasonRequest:
     local_episodes: tuple[int, ...]
     title: str
 
-
 @dataclass
 class PendingSeasons:
     title: str
     seasons: set[int] = field(default_factory=set)
     episodes: dict[int, list[int]] = field(default_factory=dict)
-
 
 class EpisodeDetails(TypedDict, total=False):
     title: str
@@ -67,7 +61,6 @@ class EpisodeDetails(TypedDict, total=False):
     still: str
     still_path: str
 
-
 class SeasonResult(TypedDict):
     updated: int
     episodes: dict[str, EpisodeDetails]
@@ -76,13 +69,21 @@ class SeasonResult(TypedDict):
     stills_checked: bool
     titles_checked: bool
 
-
 class MetadataReader(Protocol):
-    def cached(self, show: LibraryShow) -> CachedMetadata | None: ...
-    def poster_file(self, show: LibraryShow) -> Path | None: ...
-    def backdrop_file(self, show: LibraryShow) -> Path | None: ...
-    def episode_title(self, show: LibraryShow, season: int | None, episode: int | None) -> str: ...
-    def episode_rating(
-        self, show: LibraryShow, season: int | None, episode: int | None
-    ) -> EpisodeRating | None: ...
-    def still_file(self, show: LibraryShow, season: int | None, episode: int | None) -> Path | None: ...
+    def cached(self, show: LibraryShow) -> CachedMetadata | None:
+        ...
+
+    def poster_file(self, show: LibraryShow) -> Path | None:
+        ...
+
+    def backdrop_file(self, show: LibraryShow) -> Path | None:
+        ...
+
+    def episode_title(self, show: LibraryShow, season: int | None, episode: int | None) -> str:
+        ...
+
+    def episode_rating(self, show: LibraryShow, season: int | None, episode: int | None) -> EpisodeRating | None:
+        ...
+
+    def still_file(self, show: LibraryShow, season: int | None, episode: int | None) -> Path | None:
+        ...

@@ -4,7 +4,6 @@ from typing import NotRequired, TypedDict
 
 from playback.state import PlayerState
 
-
 class EpisodeFields(TypedDict):
     stillUrl: str
     episodeTitle: str
@@ -13,7 +12,6 @@ class EpisodeFields(TypedDict):
     ratingText: str
     ratingVotes: int
     ratingSource: str
-
 
 class EpisodeView(EpisodeFields):
     id: str
@@ -39,7 +37,6 @@ class EpisodeView(EpisodeFields):
     concealed: NotRequired[bool]
     revealed: NotRequired[bool]
 
-
 class SeasonView(TypedDict):
     season: int
     label: str
@@ -48,13 +45,11 @@ class SeasonView(TypedDict):
     progressText: str
     episodes: list[EpisodeView]
 
-
 class ShowActions(TypedDict):
     primaryLabel: str
     primaryPath: str
     restartLabel: str
     restartPath: str
-
 
 class ProgressView(ShowActions):
     activePath: str
@@ -85,7 +80,6 @@ class ProgressView(ShowActions):
     positionText: str
     durationText: str
 
-
 class ShowMetadataView(TypedDict):
     catalogRef: str
     displayTitle: str
@@ -106,7 +100,6 @@ class ShowMetadataView(TypedDict):
     initials: str
     hasPoster: bool
     hasBackdrop: bool
-
 
 class ShowView(ShowActions, ShowMetadataView):
     id: str
@@ -131,7 +124,6 @@ class ShowView(ShowActions, ShowMetadataView):
     progress: ProgressView | None
     seasons: list[SeasonView]
 
-
 class TrackView(TypedDict):
     id: int | str | None
     type: str
@@ -145,13 +137,11 @@ class TrackView(TypedDict):
     default: bool
     forced: bool
 
-
 class NextEpisodeView(TypedDict):
     path: str
     label: str
     title: str
     filename: str
-
 
 class CurrentFileView(EpisodeFields):
     path: str
@@ -175,7 +165,6 @@ class CurrentFileView(EpisodeFields):
     hasYear: bool
     metaAvailable: bool
     subtitle: str
-
 
 class PlayerView(PlayerState):
     playerState: str

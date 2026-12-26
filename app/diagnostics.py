@@ -3,7 +3,6 @@
 import logging
 import os
 
-
 class DiagnosticFormatter(logging.Formatter):
     def formatException(self, exc_info):
         # Exception strings, source lines and absolute paths can contain private data.
@@ -13,7 +12,6 @@ class DiagnosticFormatter(logging.Formatter):
             frames.append(f"{trace.tb_frame.f_code.co_name}:{trace.tb_lineno}")
             trace = trace.tb_next
         return f"{kind.__name__} ({' -> '.join(frames)})"
-
 
 def setup_logger(control_dir: str) -> logging.Logger:
     logger = logging.getLogger("better_mpv_native")

@@ -7,13 +7,11 @@ from history import parse_day
 from i18n import ENGLISH, tr
 from media import normalize_key
 
-
 def elapsed(seconds):
     hours, minutes = divmod(int(seconds) // 60, 60)
     if hours:
         return tr("{} ч {:02} мин").format(hours, minutes)
     return tr("{} мин").format(minutes) if minutes else tr("{} с").format(int(seconds))
-
 
 def _history_duration(seconds):
     # Keep short plays visible even when the daily total exceeds a minute.
@@ -24,7 +22,6 @@ def _history_duration(seconds):
     if whole < 60 or not rest:
         return elapsed(whole)
     return f"{elapsed(whole)} {elapsed(rest)}"
-
 
 class SessionReports:
     def __init__(self, connect):
@@ -39,7 +36,7 @@ class SessionReports:
         # relinking, manual deletion, imports and the live sampler.
         with self.db() as db:
             db.execute("BEGIN")
-            (revision,) = db.execute("SELECT revision FROM session_revision").fetchone()
+            (revision, ) = db.execute("SELECT revision FROM session_revision").fetchone()
             if revision != self._revision:
                 self._cache.clear()
                 self._revision = revision
@@ -89,10 +86,7 @@ class SessionReports:
                         view = views[show_id]
                         episode = view["seasons"][season_index]["episodes"][episode_index]
                     # Old sessions store the localized movie label at playback time.
-                    movie = view.get("kind") == "movie" or label in (
-                        "Фильм",
-                        ENGLISH["Фильм"],
-                    )
+                    movie = view.get("kind") == "movie" or label in ("Фильм", ENGLISH["Фильм"])
                     if movie:
                         label = tr("Фильм")
                     else:
@@ -103,29 +97,17 @@ class SessionReports:
                     if episode_title and episode_title != label:
                         label = f"{label} · {episode_title}" if label else episode_title
                     groups[key] = dict(
-                        key=f"{day}|{file_key}",
-                        series=view.get("id", series),
-                        historySeries=series or "",
-                        movie=movie,
-                        title=view.get("displayTitle") or title,
-                        label=label,
+                        key=f"{day}|{file_key}", series=view.get("id", series), historySeries=series or "", movie=movie,
+                        title=view.get("displayTitle") or title, label=label,
                         day=(parse_day(day) or datetime.fromtimestamp(started).date()).strftime("%d.%m.%Y"),
-                        poster=view.get("posterUrl", ""),
-                        available=bool(view),
-                        seconds=0.0,
-                        finished=False,
-                        sessions=[],
-                    )
+                        poster=view.get("posterUrl",
+                                        ""), available=bool(view), seconds=0.0, finished=False, sessions=[])
                 group = groups[key]
                 group["seconds"] += seconds
                 group["finished"] |= bool(finished)
                 group["sessions"].append(
-                    dict(
-                        clock=datetime.fromtimestamp(started).strftime("%H:%M:%S"),
-                        duration=_history_duration(seconds),
-                        finished=bool(finished),
-                    )
-                )
+                    dict(clock=datetime.fromtimestamp(started).strftime("%H:%M:%S"),
+                         duration=_history_duration(seconds), finished=bool(finished)))
 
         for group in groups.values():
             group["sessions"].reverse()
@@ -136,16 +118,11 @@ class SessionReports:
     def recorded_years(self):
         return list(
             self._query(
-                "years",
-                lambda db: tuple(
-                    int(year)
-                    for (year,) in db.execute("""
+                "years", lambda db: tuple(
+                    int(year) for (year, ) in db.execute("""
             SELECT DISTINCT substr(day,1,4) FROM sessions
             WHERE seconds > 0 AND day GLOB '[0-9][0-9][0-9][0-9]-??-??' ORDER BY 1 DESC
-        """)
-                ),
-            )
-        )
+        """))))
 
     def annual_report(self, views, year):
         days: Counter[date] = Counter()
@@ -153,17 +130,12 @@ class SessionReports:
         months: Counter[int] = Counter()
         genres: Counter[str] = Counter()
         names, finished = {}, set()
-        rows = self._query(
-            ("annual", year),
-            lambda db: db.execute(
-                """
+        rows = self._query(("annual", year), lambda db: db.execute(
+            """
             SELECT day, series, title, path, SUM(seconds), MAX(finished) FROM sessions
             WHERE day >= ? AND day < ? AND seconds > 0
             GROUP BY day, series, title, path ORDER BY day, MIN(started), MIN(id)
-        """,
-                (f"{year:04}-01-01", f"{year:04}-13-01"),
-            ).fetchall(),
-        )
+        """, (f"{year:04}-01-01", f"{year:04}-13-01")).fetchall())
         for day, key, title, path, seconds, done in rows:
             date_seen = parse_day(day)
             if not date_seen:
@@ -189,40 +161,20 @@ class SessionReports:
         peak, duration = days.most_common(1)[0]
         best, maximum = months.most_common(1)[0]
         top = [
-            dict(
-                key=key,
-                title=names[key],
-                duration=elapsed(value),
-                poster=views.get(key, {}).get("posterUrl", ""),
-                available=key in views,
-            )
-            for key, value in titles.most_common(5)
+            dict(key=key, title=names[key], duration=elapsed(value), poster=views.get(key, {}).get("posterUrl", ""),
+                 available=key in views) for key, value in titles.most_common(5)
         ]
         return dict(
-            total=elapsed(sum(days.values())),
-            days=len(days),
-            streak=longest,
-            completed=len(finished),
-            count=len(titles),
-            top=top,
-            peak=peak.strftime("%d.%m.%Y"),
-            peakTime=elapsed(duration),
-            bestMonth=best,
-            bestTime=elapsed(maximum),
-            genres=[
+            total=elapsed(sum(days.values())), days=len(days), streak=longest, completed=len(finished),
+            count=len(titles), top=top, peak=peak.strftime("%d.%m.%Y"), peakTime=elapsed(duration), bestMonth=best,
+            bestTime=elapsed(maximum), genres=[
                 name
-                for name, _ in sorted(
-                    genres.items(), key=lambda genre_total: (-genre_total[1], genre_total[0])
-                )[:3]
-            ],
-            months=[dict(time=elapsed(months[i]), fraction=months[i] / maximum) for i in range(1, 13)],
-        )
+                for name, _ in sorted(genres.items(), key=lambda genre_total: (-genre_total[1], genre_total[0]))[:3]
+            ], months=[dict(time=elapsed(months[i]), fraction=months[i] / maximum) for i in range(1, 13)])
 
     @staticmethod
     def _totals(db):
-        days = Counter(
-            dict(db.execute("SELECT day,SUM(seconds) FROM sessions WHERE day IS NOT NULL GROUP BY day"))
-        )
+        days = Counter(dict(db.execute("SELECT day,SUM(seconds) FROM sessions WHERE day IS NOT NULL GROUP BY day")))
         top = db.execute("""
             WITH leaders AS (
                 SELECT MAX(id) AS latest, SUM(seconds) AS duration, MIN(id) AS first_seen
@@ -232,7 +184,7 @@ class SessionReports:
             SELECT series, title, duration FROM leaders JOIN sessions ON sessions.id=leaders.latest
             ORDER BY duration DESC, first_seen
         """).fetchall()
-        (completed,) = db.execute("SELECT count(DISTINCT path) FROM sessions WHERE finished=1").fetchone()
+        (completed, ) = db.execute("SELECT count(DISTINCT path) FROM sessions WHERE finished=1").fetchone()
         return days, top, completed
 
     def stats(self, views, today=None):
@@ -244,40 +196,15 @@ class SessionReports:
             calendar_day = start + timedelta(days=i)
             seconds = days[calendar_day.isoformat()]
             calendar.append(
-                dict(
-                    future=calendar_day > today,
-                    today=calendar_day == today,
-                    label=calendar_day.strftime("%d.%m.%Y"),
-                    time=elapsed(seconds),
-                    level=min(1.0, (seconds / 7200) ** 0.5),
-                    hour=seconds >= 3600,
-                )
-            )
+                dict(future=calendar_day > today, today=calendar_day == today, label=calendar_day.strftime("%d.%m.%Y"),
+                     time=elapsed(seconds), level=min(1.0, (seconds / 7200)**0.5), hour=seconds >= 3600))
         top = [
-            dict(
-                title=views.get(key, {}).get("displayTitle", title),
-                duration=elapsed(seconds),
-                fraction=seconds / leaders[0][2],
-            )
-            for key, title, seconds in leaders
+            dict(title=views.get(key, {}).get("displayTitle", title), duration=elapsed(seconds),
+                 fraction=seconds / leaders[0][2]) for key, title, seconds in leaders
         ]
         month = today.strftime("%Y-%m")
         return dict(
-            total=elapsed(sum(days.values())),
-            days=len(days),
-            completed=completed,
-            year=elapsed(
-                sum(
-                    daily_seconds
-                    for date_key, daily_seconds in days.items()
-                    if date_key.startswith(str(today.year))
-                )
-            ),
-            month=elapsed(
-                sum(daily_seconds for date_key, daily_seconds in days.items() if date_key.startswith(month))
-            ),
-            calendar=calendar,
-            top=top,
-            start=start.strftime("%d.%m"),
-            end=today.strftime("%d.%m"),
-        )
+            total=elapsed(sum(days.values())), days=len(days), completed=completed, year=elapsed(
+                sum(daily_seconds for date_key, daily_seconds in days.items() if date_key.startswith(str(today.year)))),
+            month=elapsed(sum(daily_seconds for date_key, daily_seconds in days.items() if date_key.startswith(month))),
+            calendar=calendar, top=top, start=start.strftime("%d.%m"), end=today.strftime("%d.%m"))

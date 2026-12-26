@@ -6,25 +6,9 @@ from typing import Any
 
 from config import parse_float
 
-from .models import (
-    IndexedPath,
-    PathIndex,
-    PlaybackProgress,
-    ProgressReport,
-    ResumeEntry,
-    ResumeFile,
-    ScannedShow,
-)
+from .models import IndexedPath, PathIndex, PlaybackProgress, ProgressReport, ResumeEntry, ResumeFile, ScannedShow
 from .progress import end_threshold, resume_finished
-from .scanner import (
-    file_basename,
-    is_season_dir_name,
-    normalize_key,
-    parse_episode_info,
-    season_number,
-    split_dir,
-)
-
+from .scanner import file_basename, is_season_dir_name, normalize_key, parse_episode_info, season_number, split_dir
 
 def _read_json_file(path: str | None, *, previous: Any = None) -> Any:
     if not path:
@@ -39,19 +23,13 @@ def _read_json_file(path: str | None, *, previous: Any = None) -> Any:
         # Keep the last complete snapshot when a write is in progress.
         return previous
 
-
 def _entry(record: Any) -> ResumeEntry | None:
     if not isinstance(record, dict) or not isinstance(record.get("path"), str) or not record["path"]:
         return None
     finished = record.get("finished")
-    return ResumeEntry(
-        path=record["path"],
-        position=parse_float(record.get("position")),
-        duration=parse_float(record.get("duration")),
-        updated=parse_float(record.get("updated")),
-        finished=finished if isinstance(finished, bool) else None,
-    )
-
+    return ResumeEntry(path=record["path"], position=parse_float(record.get("position")),
+                       duration=parse_float(record.get("duration")), updated=parse_float(record.get("updated")),
+                       finished=finished if isinstance(finished, bool) else None)
 
 def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any] | None = None) -> ResumeFile:
     """Read watch_progress.json with last_watched.json as a legacy fallback."""
@@ -66,10 +44,8 @@ def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any]
         if isinstance(data, dict) and data.get("entries") == []:
             # Lua can serialize an empty table as an array.
             data = dict(data, entries={})
-        if data is not None and not (
-            isinstance(data, dict)
-            and (isinstance(data.get("entries"), dict) or isinstance(data.get("path"), str))
-        ):
+        if data is not None and not (isinstance(data, dict) and
+                                     (isinstance(data.get("entries"), dict) or isinstance(data.get("path"), str))):
             return previous
         if snapshots is not None:
             if data is None:
@@ -101,13 +77,8 @@ def load_progress_entries(settings: dict[str, Any], *, snapshots: dict[str, Any]
         "legacy_file": legacy_file,
     }
 
-
-def _resolve_missing_path(
-    path: str,
-    roots: list[str],
-    by_norm: dict[str, IndexedPath],
-    by_basename: dict[str, list[IndexedPath]],
-) -> str | None:
+def _resolve_missing_path(path: str, roots: list[str], by_norm: dict[str, IndexedPath],
+                          by_basename: dict[str, list[IndexedPath]]) -> str | None:
     base = file_basename(path)
     if not base:
         return None
@@ -120,9 +91,7 @@ def _resolve_missing_path(
     exact = {
         item["path"]
         for root in roots
-        if show
-        and (item := by_norm.get(normalize_key(os.path.join(root, *suffix))))
-        and not item.get("missing")
+        if show and (item := by_norm.get(normalize_key(os.path.join(root, *suffix)))) and not item.get("missing")
     }
     if len(exact) == 1:
         return next(iter(exact))
@@ -132,13 +101,11 @@ def _resolve_missing_path(
         # Never use directory order to decide an ambiguous filename.
         season = season_number(folder) if in_season else None
         matches = [
-            item
-            for item in matches
-            if (info := parse_episode_info(item["path"]))["title"].lower() == show.lower()
-            and (not in_season or info["season"] == season)
+            item for item in matches
+            if (info := parse_episode_info(item["path"]))["title"].lower() == show.lower() and (
+                not in_season or info["season"] == season)
         ]
     return matches[0]["path"] if len(matches) == 1 else None
-
 
 def path_index(raw_shows: list[ScannedShow]) -> PathIndex:
     by_norm: dict[str, IndexedPath] = {}
@@ -155,16 +122,9 @@ def path_index(raw_shows: list[ScannedShow]) -> PathIndex:
 
     return PathIndex(by_norm, by_basename)
 
-
-def resolve_all_progress(
-    settings: dict[str, Any],
-    raw_shows: list[ScannedShow],
-    roots: list[str],
-    *,
-    index: PathIndex | None = None,
-    snapshots: dict[str, Any] | None = None,
-    moved: dict[str, str] | None = None,
-) -> tuple[dict[str, PlaybackProgress], ProgressReport]:
+def resolve_all_progress(settings: dict[str, Any], raw_shows: list[ScannedShow], roots: list[str], *,
+                         index: PathIndex | None = None, snapshots: dict[str, Any] | None = None,
+                         moved: dict[str, str] | None = None) -> tuple[dict[str, PlaybackProgress], ProgressReport]:
     progress = load_progress_entries(settings, snapshots=snapshots)
     threshold = end_threshold(settings)
     by_norm, by_basename = index or path_index(raw_shows)
@@ -193,10 +153,8 @@ def resolve_all_progress(
         }
         existing = resolved_map.get(target_key)
         # Prefer an exact path over a relocated match at the same timestamp.
-        if existing is None or (item["updated"], not item["relocated"]) > (
-            existing["updated"],
-            not existing["relocated"],
-        ):
+        if existing is None or (item["updated"], not item["relocated"]) > (existing["updated"],
+                                                                           not existing["relocated"]):
             resolved_map[target_key] = item
 
     summary: ProgressReport = {

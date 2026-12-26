@@ -21,14 +21,11 @@ if TYPE_CHECKING:
     from library.presentation import LibraryRows
     from library.storage import DeletionPlan
 
-
 class RefreshTrigger(QObject):
     requested = Signal()
 
-
 class WindowEvents:
     """Bind the Qt signals once, without retaining the bridge as a dependency."""
-
     def __init__(self, bridge: ControlBridge) -> None:
         self.page_changed: Final[SignalInstance] = bridge.pageChanged
         self.nav_section_changed: Final[SignalInstance] = bridge.navSectionChanged
@@ -66,17 +63,14 @@ class WindowEvents:
         self.activity_changed: Final[SignalInstance] = bridge.activityChanged
         self.countdown_changed: Final[SignalInstance] = bridge.countdownChanged
 
-
 # Qt accepts type names for container types. Its Python stubs only describe classes.
 QVARIANT_MAP = cast(type, "QVariantMap")
 QVARIANT_LIST = cast(type, "QVariantList")
 QSTRING_LIST = cast(type, "QStringList")
 
-
 @dataclass(slots=True)
 class Lifetime:
     closing: bool = False
-
 
 @dataclass(frozen=True, slots=True)
 class WindowContext:
@@ -85,7 +79,6 @@ class WindowContext:
     events: WindowEvents
     logger: logging.Logger
     lifetime: Lifetime
-
 
 @dataclass
 class ScanState:
@@ -108,7 +101,6 @@ class ScanState:
         if self.timer is not None:
             self.timer.start(max(0, int(delay_ms)))
 
-
 @dataclass(slots=True)
 class CatalogState:
     settings: dict[str, Any]
@@ -125,8 +117,7 @@ class CatalogState:
     revealed: set[str] = field(default_factory=set)
     available_filters: dict[str, list[str]] = field(default_factory=dict)
     counts: dict[str, Any] = field(
-        default_factory=lambda: {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0, "missing": {}}
-    )
+        default_factory=lambda: {"continue": 0, "series": 0, "anime": 0, "movie": 0, "all": 0, "missing": {}})
 
     @property
     def shows(self) -> dict[str, LibraryShow]:
@@ -146,7 +137,6 @@ class CatalogState:
             return 0.0, None
         return resume_position(episode_match["episode"], end_threshold(self.settings)), episode_match
 
-
 @dataclass(slots=True)
 class NavigationState:
     page: str
@@ -164,7 +154,6 @@ class NavigationState:
         self.nav_section = self.return_page = self.page
         self.header_title = tr("Продолжить просмотр") if self.page == "continue" else tr("Вся библиотека")
 
-
 @dataclass(slots=True)
 class PlaybackSession:
     raw: PlayerState
@@ -175,7 +164,6 @@ class PlaybackSession:
     style_path: str = ""
     track_path: str = ""
     rating_player_key: str = ""
-
 
 @dataclass(frozen=True, slots=True)
 class ViewState:

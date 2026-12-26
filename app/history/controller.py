@@ -13,7 +13,6 @@ from library.scans import ScanController
 from personal import Preferences
 from playback.state import PlayerState
 
-
 @dataclass(eq=False)
 class HistoryController:
     window: WindowContext
@@ -37,9 +36,8 @@ class HistoryController:
                 # closes an earlier session from a player without the script.
                 if self.journal.finish_session():
                     self.window.events.activity_changed.emit()
-            elif (
-                self.preferences.features["record"] or self.preferences.features["progress"]
-            ) and self.journal.sample(raw, episode_match, title):
+            elif (self.preferences.features["record"] or self.preferences.features["progress"]) and self.journal.sample(
+                    raw, episode_match, title):
                 self.window.events.activity_changed.emit()
                 self.scan_state.schedule(120)
         except sqlite3.Error:
@@ -76,12 +74,10 @@ class HistoryController:
         if self.window.lifetime.closing or self.catalog.snapshot is None:
             return
         try:
-            changed = self.journal.ingest_ledger(
-                self.resolve,
-                record=bool(self.preferences.features.get("record", True)),
-                progress=bool(self.preferences.features.get("progress", True)),
-                drain=drain,
-            )
+            changed = self.journal.ingest_ledger(self.resolve,
+                                                 record=bool(self.preferences.features.get("record", True)),
+                                                 progress=bool(self.preferences.features.get("progress",
+                                                                                             True)), drain=drain)
         except (OSError, sqlite3.Error):
             if drain:
                 raise
@@ -93,9 +89,8 @@ class HistoryController:
 
     @property
     def history(self):
-        return self.journal.history(
-            self.catalog.cards, self.history_limit, self.cards.display_episode, self.catalog.storage_revision
-        )
+        return self.journal.history(self.catalog.cards, self.history_limit, self.cards.display_episode,
+                                    self.catalog.storage_revision)
 
     def more_history(self):
         self.history_limit += 100
@@ -129,8 +124,7 @@ class HistoryController:
         if not show:
             return
         episodes = [
-            episode
-            for episode in show["episodes"]
+            episode for episode in show["episodes"]
             if (not path or path == episode["path"]) and (season < 0 or season == episode["season"])
         ]
         if not episodes:
@@ -142,5 +136,4 @@ class HistoryController:
             return
         self.scans.reload()
         self.window.events.toast.emit(
-            tr("Отмечено как просмотренное") if is_watched else tr("Прогресс сброшен"), "success"
-        )
+            tr("Отмечено как просмотренное") if is_watched else tr("Прогресс сброшен"), "success")

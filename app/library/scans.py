@@ -6,10 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from desktop.state import (
-    ViewState,
-    WindowContext,
-)
+from desktop.state import ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
 from library.catalog import CatalogIndex
@@ -20,14 +17,12 @@ from playback.presentation import PlayerPresenter
 from tmdb import MetadataService
 from views.models import ShowView
 
-
 class ScanPublication(NamedTuple):
     catalog: CatalogSnapshot
     cards: list[ShowView]
     progress_mtime: tuple
     generation: int
     catalog_index: CatalogIndex
-
 
 @dataclass(eq=False)
 class ScanController:
@@ -45,13 +40,8 @@ class ScanController:
         self.scan_epoch = self.tmdb.cache_epoch
 
     def poll_folders(self) -> None:
-        if (
-            self.state.scan.asynchronous
-            and self.views.preferences.features["autoScan"]
-            and not self.state.scan.active
-            and self.state.catalog.settings["library_roots"]
-            and time.monotonic() - self.last_scan >= 30
-        ):
+        if (self.state.scan.asynchronous and self.views.preferences.features["autoScan"] and not self.state.scan.active
+                and self.state.catalog.settings["library_roots"] and time.monotonic() - self.last_scan >= 30):
             self.last_scan = time.monotonic()
             self.request_scan("folders")
 
@@ -97,12 +87,8 @@ class ScanController:
         reasons, self.scan_pending = self.scan_pending, set()
         self.state.scan.active = True
         self.window.events.scan_active_changed.emit()
-        threading.Thread(
-            target=self.scan_worker,
-            args=(reasons, self.scan_epoch),
-            name="native-scan",
-            daemon=True,
-        ).start()
+        threading.Thread(target=self.scan_worker, args=(reasons, self.scan_epoch), name="native-scan",
+                         daemon=True).start()
 
     def scan_worker(self, reasons: set[str], epoch: int) -> None:
         result = None
@@ -111,9 +97,7 @@ class ScanController:
             mtime = self.file_mtime()
             if "folders" in reasons:
                 self.library.expire_scan()
-            built = self.library.build(
-                force_scan=bool(reasons & {"initial", "rescan", "deletion", "language"})
-            )
+            built = self.library.build(force_scan=bool(reasons & {"initial", "rescan", "deletion", "language"}))
             if not self.window.lifetime.closing and self.views.preferences.features["online"]:
                 shows = built.get("shows") or []
                 if reasons == {"folders"}:
@@ -150,11 +134,8 @@ class ScanController:
             self.now_playing.refresh()
             if "refresh" in reasons:
                 self.now_playing.sync()
-            if (
-                self.state.location.page == "status"
-                or "rescan" in reasons
-                or ("refresh" in reasons and self.status_page.report)
-            ):
+            if (self.state.location.page == "status" or "rescan" in reasons
+                    or ("refresh" in reasons and self.status_page.report)):
                 self.status_page.refresh()
 
         self._finish_requests(reasons, error)

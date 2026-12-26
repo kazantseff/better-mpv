@@ -18,7 +18,6 @@ from tmdb import MetadataService, probe_providers
 if TYPE_CHECKING:
     from library.scans import ScanController
 
-
 @dataclass(eq=False)
 class StatusController:
     window: WindowContext
@@ -71,9 +70,7 @@ class StatusController:
         self.window.events.busy_changed.emit()
         self.refresh()
         providers = (result or {}).get("providers") or {}
-        all_ok = bool(providers) and all(
-            bool(item.get("ok")) for item in providers.values() if isinstance(item, dict)
-        )
+        all_ok = bool(providers) and all(bool(item.get("ok")) for item in providers.values() if isinstance(item, dict))
         if all_ok:
             self.window.events.toast.emit(tr("Все API доступны"), "success")
         else:
@@ -102,14 +99,9 @@ class StatusController:
         if self.catalog.snapshot is None:
             return None
         try:
-            status = vm.build_status_view(
-                settings=self.catalog.settings,
-                built=self.catalog.snapshot,
-                tmdb=self.tmdb,
-                player_state=self.player_manager.state(),
-                checks=self.checks,
-                started_at=self.started_at,
-            )
+            status = vm.build_status_view(settings=self.catalog.settings, built=self.catalog.snapshot, tmdb=self.tmdb,
+                                          player_state=self.player_manager.state(), checks=self.checks,
+                                          started_at=self.started_at)
         except Exception:  # noqa: BLE001
             self.window.logger.exception("status build failed")
             return None
@@ -127,7 +119,6 @@ class StatusController:
             return
         self.report = status
         self.window.events.status_changed.emit()
-
 
 @dataclass(eq=False)
 class CacheController:
@@ -150,9 +141,7 @@ class CacheController:
         self.cache_busy = target
         self.window.events.busy_changed.emit()
         if self.scan_state.asynchronous:
-            threading.Thread(
-                target=self.clear_worker, args=(target,), name="native-cache", daemon=True
-            ).start()
+            threading.Thread(target=self.clear_worker, args=(target, ), name="native-cache", daemon=True).start()
         else:
             self.clear_worker(target)
 

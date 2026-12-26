@@ -3,25 +3,12 @@ from typing import Any
 from i18n import tr
 from library.catalog import PlaybackLink
 from library.models import Episode, LibraryShow
-from media import (
-    episode_label,
-    file_basename,
-    is_url,
-    parse_episode_info,
-)
+from media import episode_label, file_basename, is_url, parse_episode_info
 from metadata.models import CachedMetadata, MetadataReader
 from playback.state import PlayerState
-from views.formatting import (
-    fmt_time,
-    hue_for,
-    initials,
-    kind_label,
-    lang_label,
-    local_file_url,
-)
+from views.formatting import fmt_time, hue_for, initials, kind_label, lang_label, local_file_url
 from views.models import CurrentFileView, NextEpisodeView, PlayerView, TrackView
 from views.shows import EMPTY_EPISODE, episode_fields, episode_title
-
 
 def _track_view(track: dict[str, Any], index: int) -> TrackView:
     track_type = track.get("type") or "audio"
@@ -52,7 +39,6 @@ def _track_view(track: dict[str, Any], index: int) -> TrackView:
         "forced": bool(track.get("forced")),
     }
 
-
 def with_position(view: PlayerView, value: Any) -> PlayerView:
     """Reuse tracks and metadata when only the position changes."""
     position = float(value or 0)
@@ -62,7 +48,6 @@ def with_position(view: PlayerView, value: Any) -> PlayerView:
     updated["positionText"] = fmt_time(position)
     updated["remainingText"] = f"−{fmt_time(remaining)}"
     return updated
-
 
 def _player_controls(raw: PlayerState) -> PlayerView:
     running = bool(raw.get("running"))
@@ -97,8 +82,7 @@ def _player_controls(raw: PlayerState) -> PlayerView:
         "skipActive": skip_active,
         "skipKind": str(raw.get("intro_skip_kind") or ""),
         "skipText": tr("Найден фрагмент: {} — пропустить?").format(kind_label(raw.get("intro_skip_kind")))
-        if skip_active
-        else "",
+        if skip_active else "",
         "blurOn": bool(raw.get("vf_active")),
         "levelsOn": bool(raw.get("levels")),
         "delay": raw.get("delay", 0),
@@ -117,13 +101,9 @@ def _player_controls(raw: PlayerState) -> PlayerView:
         "paused": bool(raw.get("paused")),
     }
 
-
 def _tracks(raw: PlayerState, kind: str) -> list[TrackView]:
-    tracks = (
-        track for track in raw.get("tracks") or [] if isinstance(track, dict) and track.get("type") == kind
-    )
+    tracks = (track for track in raw.get("tracks") or [] if isinstance(track, dict) and track.get("type") == kind)
     return [_track_view(track, index) for index, track in enumerate(tracks)]
-
 
 def _current_file(raw: PlayerState, path: str) -> CurrentFileView:
     return {
@@ -151,10 +131,8 @@ def _current_file(raw: PlayerState, path: str) -> CurrentFileView:
         "subtitle": "",
     }
 
-
-def _next_episode(
-    show: LibraryShow, following: Episode | None, tmdb: MetadataReader | None
-) -> tuple[NextEpisodeView | None, str]:
+def _next_episode(show: LibraryShow, following: Episode | None,
+                  tmdb: MetadataReader | None) -> tuple[NextEpisodeView | None, str]:
     next_info: NextEpisodeView | None = None
     next_full = ""
     if following:
@@ -162,13 +140,9 @@ def _next_episode(
         next_code = str(following.get("label") or "")
         next_full = f"{next_code} · {next_title}" if next_title and next_code else (next_title or next_code)
         next_info = {
-            "path": following["path"],
-            "label": next_code,
-            "title": next_title,
-            "filename": following["filename"],
+            "path": following["path"], "label": next_code, "title": next_title, "filename": following["filename"]
         }
     return next_info, next_full
-
 
 def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: MetadataReader | None) -> str:
     show = match["show"]
@@ -199,32 +173,29 @@ def _library_details(current: CurrentFileView, match: PlaybackLink, tmdb: Metada
     poster_url = local_file_url(tmdb.poster_file(show)) if tmdb is not None else ""
     backdrop_url = local_file_url(tmdb.backdrop_file(show)) if tmdb is not None else ""
     next_info, next_full = _next_episode(show, following, tmdb)
-    current.update(
-        {
-            "showId": show["id"],
-            "showTitle": title,
-            "folder": show["folder"],
-            "kind": kind,
-            "kindLabel": category_label,
-            "label": episode["label"],
-            "season": season,
-            "episodeNumber": number,
-            "inLibrary": True,
-            "posterUrl": poster_url,
-            "backdropUrl": backdrop_url,
-            "hue": hue_for(show["id"]),
-            "initials": initials(title),
-            "next": next_info,
-            **fields,
-            "originalTitle": original_title,
-            "yearText": year_text,
-            "hasYear": bool(year_text),
-            "metaAvailable": bool(entry),
-            "subtitle": subtitle,
-        }
-    )
+    current.update({
+        "showId": show["id"],
+        "showTitle": title,
+        "folder": show["folder"],
+        "kind": kind,
+        "kindLabel": category_label,
+        "label": episode["label"],
+        "season": season,
+        "episodeNumber": number,
+        "inLibrary": True,
+        "posterUrl": poster_url,
+        "backdropUrl": backdrop_url,
+        "hue": hue_for(show["id"]),
+        "initials": initials(title),
+        "next": next_info,
+        **fields,
+        "originalTitle": original_title,
+        "yearText": year_text,
+        "hasYear": bool(year_text),
+        "metaAvailable": bool(entry),
+        "subtitle": subtitle,
+    })
     return next_full
-
 
 def _external_file(current: CurrentFileView, raw: PlayerState, path: str) -> None:
     if not is_url(path):
@@ -232,25 +203,21 @@ def _external_file(current: CurrentFileView, raw: PlayerState, path: str) -> Non
         title = info.get("title") or file_basename(info.get("show_dir") or "")
         label = episode_label(info, path)
         filename = str(raw.get("filename") or file_basename(path))
-        current.update(
-            {
-                "showTitle": title,
-                "label": label,
-                "season": int(info.get("season") or 0),
-                "episodeNumber": int(info.get("episode") or 0),
-                "initials": initials(title),
-                "subtitle": " · ".join(part for part in (label, filename) if part),
-            }
-        )
+        current.update({
+            "showTitle": title,
+            "label": label,
+            "season": int(info.get("season") or 0),
+            "episodeNumber": int(info.get("episode") or 0),
+            "initials": initials(title),
+            "subtitle": " · ".join(part for part in (label, filename) if part),
+        })
     else:
         title = raw.get("media_title") or path
         subtitle = str(raw.get("filename") or current["filename"] or path)
         current.update({"showTitle": title, "initials": initials(title), "subtitle": subtitle})
 
-
-def build_player_view(
-    raw: PlayerState, episode_index: dict[str, PlaybackLink], tmdb: MetadataReader | None
-) -> PlayerView:
+def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink],
+                      tmdb: MetadataReader | None) -> PlayerView:
     player = _player_controls(raw)
     if not player["hasCurrent"]:
         return player

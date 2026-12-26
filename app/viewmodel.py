@@ -7,9 +7,7 @@ from typing import Any
 from config import APP_NAME, APP_VERSION, INTRO_DEFAULTS, parse_int
 from i18n import tr
 from library.models import CatalogSnapshot
-from media import (
-    read_intro_skip_cache,
-)
+from media import read_intro_skip_cache
 from playback.state import PlayerState
 from views.formatting import (
     fmt_bytes,
@@ -28,34 +26,14 @@ from views.progress import build_progress_model
 from views.shows import build_episode_view, build_show_view, quality_labels
 
 __all__ = [
-    "fmt_time",
-    "fmt_human",
-    "fmt_bytes",
-    "rel_time",
-    "plural",
-    "hue_for",
-    "initials",
-    "local_file_url",
-    "kind_label",
-    "lang_label",
-    "build_progress_model",
-    "build_episode_view",
-    "quality_labels",
-    "build_show_view",
-    "with_position",
-    "build_player_view",
-    "build_intro_entries",
-    "build_status_view",
-    "build_providers",
-    "storage_report",
+    "fmt_time", "fmt_human", "fmt_bytes", "rel_time", "plural", "hue_for", "initials", "local_file_url", "kind_label",
+    "lang_label", "build_progress_model", "build_episode_view", "quality_labels", "build_show_view", "with_position",
+    "build_player_view", "build_intro_entries", "build_status_view", "build_providers", "storage_report"
 ]
 
-PROVIDERS = [
-    ("tmdb", "TMDB", "Постеры, описания, рейтинги"),
-    ("theintrodb", "TheIntroDB", "Таймкоды опенингов и титров сериалов"),
-    ("aniskip", "AniSkip", "Таймкоды опенингов и титров аниме"),
-]
-
+PROVIDERS = [("tmdb", "TMDB", "Постеры, описания, рейтинги"),
+             ("theintrodb", "TheIntroDB", "Таймкоды опенингов и титров сериалов"),
+             ("aniskip", "AniSkip", "Таймкоды опенингов и титров аниме")]
 
 def build_providers(checks: dict[str, Any] | None) -> tuple[list[dict[str, Any]], str]:
     providers = (checks or {}).get("providers") if isinstance(checks, dict) else None
@@ -93,7 +71,6 @@ def build_providers(checks: dict[str, Any] | None) -> tuple[list[dict[str, Any]]
         checked_text = tr("Проверено {}").format(rel_time(checks.get("checked_at")))
     return result, checked_text
 
-
 def build_intro_entries(cache: dict[str, Any]) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for item in cache.get("entries") or []:
@@ -104,50 +81,35 @@ def build_intro_entries(cache: dict[str, Any]) -> list[dict[str, Any]]:
             label = interval.get("label") or kind_label(kind)
             text = f"{label} {fmt_time(interval.get('start'))}–{fmt_time(interval.get('end'))}"
             intervals.append({"kind": kind, "label": label, "text": text})
-        status_label = (
-            tr("Найдено")
-            if found
-            else (tr("Нет данных") if item.get("status") == "not_found" else tr("Пусто"))
-        )
-        entries.append(
-            {
-                "key": item["key"],
-                "source": item["source"],
-                "sourceIsAniSkip": item["source"] == "AniSkip",
-                "label": item["label"],
-                "found": found,
-                "statusLabel": status_label,
-                "updatedText": rel_time(item.get("updated")),
-                "intervals": intervals,
-                "intervalsText": " · ".join(i["text"] for i in intervals),
-                "intervalsCount": len(intervals),
-            }
-        )
+        status_label = (tr("Найдено") if found else
+                        (tr("Нет данных") if item.get("status") == "not_found" else tr("Пусто")))
+        entries.append({
+            "key": item["key"],
+            "source": item["source"],
+            "sourceIsAniSkip": item["source"] == "AniSkip",
+            "label": item["label"],
+            "found": found,
+            "statusLabel": status_label,
+            "updatedText": rel_time(item.get("updated")),
+            "intervals": intervals,
+            "intervalsText": " · ".join(i["text"] for i in intervals),
+            "intervalsCount": len(intervals),
+        })
     return entries
 
-
-def build_status_view(
-    *,
-    settings: dict[str, Any],
-    built: CatalogSnapshot,
-    tmdb: Any,
-    player_state: PlayerState,
-    checks: dict[str, Any] | None,
-    started_at: float,
-    engine_label: str = "PySide6 6.12 · Qt Quick",
-) -> dict[str, Any]:
+def build_status_view(*, settings: dict[str, Any], built: CatalogSnapshot, tmdb: Any, player_state: PlayerState,
+                      checks: dict[str, Any] | None, started_at: float,
+                      engine_label: str = "PySide6 6.12 · Qt Quick") -> dict[str, Any]:
     built_shows = built.get("shows") or []
     roots = []
     for root in built.get("roots") or []:
-        roots.append(
-            {
-                "path": root.get("path") or "",
-                "exists": bool(root.get("exists")),
-                "kind": root.get("kind") or "series",
-                "showCount": int(root.get("show_count") or 0),
-                "episodeCount": int(root.get("episode_count") or 0),
-            }
-        )
+        roots.append({
+            "path": root.get("path") or "",
+            "exists": bool(root.get("exists")),
+            "kind": root.get("kind") or "series",
+            "showCount": int(root.get("show_count") or 0),
+            "episodeCount": int(root.get("episode_count") or 0),
+        })
     progress = built.get("progress") or {}
     progress_parts = [tr("источник: {}").format(progress.get("source") or "—")]
     if progress.get("relocated_count"):
@@ -163,12 +125,9 @@ def build_status_view(
     countdown_ms = parse_int(intro_cfg.get("countdown_ms"), int(INTRO_DEFAULTS["countdown_ms"]))
     countdown_s = max(0, countdown_ms) / 1000.0
     mode = str(intro_cfg.get("mode") or "auto")
-    mode_label = (
-        tr("auto · отсчёт {:g} с").format(countdown_s) if mode != "prompt" else tr("prompt · только Enter")
-    )
+    mode_label = (tr("auto · отсчёт {:g} с").format(countdown_s) if mode != "prompt" else tr("prompt · только Enter"))
     categories = [
-        category.strip()
-        for category in str(intro_cfg.get("skip_categories") or "").replace(";", ",").split(",")
+        category.strip() for category in str(intro_cfg.get("skip_categories") or "").replace(";", ",").split(",")
         if category.strip()
     ]
     enabled = str(intro_cfg.get("enabled") or "yes").strip().lower() in ("yes", "true", "1", "on")
@@ -177,9 +136,7 @@ def build_status_view(
 
     running = bool(player_state.get("running"))
     idle = bool(player_state.get("idle"))
-    player_label = (
-        tr("не запущен") if not running else (tr("запущен · idle") if idle else tr("воспроизводит"))
-    )
+    player_label = (tr("не запущен") if not running else (tr("запущен · idle") if idle else tr("воспроизводит")))
     if running and not idle and player_state.get("paused"):
         player_label = tr("на паузе")
     player_ok = running
@@ -204,9 +161,8 @@ def build_status_view(
         "library": {
             "roots": roots,
             "showCount": show_count,
-            "showCountText": tr("Фильмов: {} · Серий: {}").format(movies, episode_count)
-            if movies
-            else f"{show_count} {plural(show_count, tr('сериал'), tr('сериала'), tr('сериалов'))} · {episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
+            "showCountText": tr("Фильмов: {} · Серий: {}").format(movies, episode_count) if movies else
+            f"{show_count} {plural(show_count, tr('сериал'), tr('сериала'), tr('сериалов'))} · {episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}",
             "episodeCount": episode_count,
             "seriesCount": series_count,
             "movieCount": movies,
@@ -219,8 +175,7 @@ def build_status_view(
             "metadataEntries": meta_info["metadata_entries"],
             "metadataText": tr("{} {} в кэше").format(
                 meta_info["metadata_entries"],
-                plural(meta_info["metadata_entries"], tr("запись"), tr("записи"), tr("записей")),
-            ),
+                plural(meta_info["metadata_entries"], tr("запись"), tr("записи"), tr("записей"))),
             "imageFiles": meta_info["image_files"],
             "imageBytes": meta_info["image_bytes"],
             "imagesText": f"{meta_info['image_files']} {plural(meta_info['image_files'], tr('файл'), tr('файла'), tr('файлов'))} · {fmt_bytes(meta_info['image_bytes'])}",
@@ -236,21 +191,14 @@ def build_status_view(
             "categoriesText": ", ".join(categories) or "—",
             "exists": bool(intro_cache.get("exists")),
             "size": int(intro_cache.get("size") or 0),
-            "sizeText": fmt_bytes(intro_cache.get("size") or 0)
-            if intro_cache.get("exists")
-            else tr("файла ещё нет"),
+            "sizeText": fmt_bytes(intro_cache.get("size") or 0) if intro_cache.get("exists") else tr("файла ещё нет"),
             "cacheFile": intro_cache.get("path") or "",
             "entries": intro_entries,
             "entriesCount": len(intro_entries),
             "entriesText": f"{len(intro_entries)} {plural(len(intro_entries), tr('запись'), tr('записи'), tr('записей'))}",
             "empty": not intro_entries,
         },
-        "player": {
-            "running": running,
-            "idle": idle,
-            "ok": player_ok,
-            "label": player_label,
-        },
+        "player": {"running": running, "idle": idle, "ok": player_ok, "label": player_label},
         "providers": providers,
         "checksCheckedText": checks_text,
         "providersAllOk": all(provider["ok"] for provider in providers),
@@ -258,7 +206,6 @@ def build_status_view(
             "Папки библиотеки сохраняются в script-opts\\resume_last.conf. Токен TMDB хранится в intro_skip\\.env и в интерфейс не передаётся."
         ),
     }
-
 
 def storage_report(shows, views):
     """Logical video bytes, excluding duplicate paths and non-media cache files."""
@@ -295,23 +242,13 @@ def storage_report(shows, views):
         totals[show["kind"]] += size
         view = views.get(key, {})
         seasons = [
-            f"{season['label']}   {fmt_bytes(by_season[season['season']])}"
-            for season in show["seasons"]
+            f"{season['label']}   {fmt_bytes(by_season[season['season']])}" for season in show["seasons"]
             if season["season"] in by_season and show["kind"] != "movie"
         ]
         rows.append(
-            dict(
-                key=key,
-                title=view.get("displayTitle", show["folder"]),
-                size=size,
-                kind=show["kind"],
-                label=groups[show["kind"]],
-                poster=view.get("posterUrl", ""),
-                amount=fmt_bytes(size),
-                count=count,
-                seasons=seasons,
-            )
-        )
+            dict(key=key, title=view.get("displayTitle", show["folder"]), size=size, kind=show["kind"],
+                 label=groups[show["kind"]], poster=view.get("posterUrl",
+                                                             ""), amount=fmt_bytes(size), count=count, seasons=seasons))
     rows.sort(key=lambda row: (-row["size"], row["title"].casefold()))
     total = sum(totals.values())
     for row in rows:
@@ -319,19 +256,10 @@ def storage_report(shows, views):
 
     def segments(values):
         return [
-            dict(
-                label=groups.get(group_key, group_key),
-                amount=fmt_bytes(byte_count),
-                fraction=byte_count / max(1, total),
-            )
-            for group_key, byte_count in values.items()
+            dict(label=groups.get(group_key, group_key), amount=fmt_bytes(byte_count),
+                 fraction=byte_count / max(1, total)) for group_key, byte_count in values.items()
         ]
 
-    return dict(
-        total=fmt_bytes(total),
-        files=len(seen),
-        unavailable=unavailable,
-        groups=segments(totals),
-        qualities=segments(dict(sorted(quality.items(), key=lambda quality_total: -quality_total[1]))),
-        rows=rows,
-    )
+    return dict(total=fmt_bytes(total), files=len(seen), unavailable=unavailable, groups=segments(totals),
+                qualities=segments(dict(sorted(quality.items(),
+                                               key=lambda quality_total: -quality_total[1]))), rows=rows)

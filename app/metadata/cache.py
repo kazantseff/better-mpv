@@ -11,18 +11,11 @@ from typing import Any, cast
 
 from config import parse_float, parse_int
 from metadata.models import CachedMetadata, EpisodeRating
-from metadata.providers import (
-    CACHE_TTL,
-)
-from metadata.titles import (
-    _clean_title,
-    normalize_title,
-)
-
+from metadata.providers import CACHE_TTL
+from metadata.titles import _clean_title, normalize_title
 
 class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""
-
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
         self._invalidate: list[Callable[[bool], None]] = []
         self.settings = settings
@@ -115,7 +108,7 @@ class MetadataCache:
         wanted = {
             normalize_title(show.get("folder")),
             normalize_title(show.get("title")),
-            normalize_title(os.path.basename(str(show.get("show_dir") or "").rstrip("/\\"))),
+            normalize_title(os.path.basename(str(show.get("show_dir") or "").rstrip("/\\")))
         }
         wanted.discard("")
         for key, value in shows.items():
@@ -185,20 +178,15 @@ class MetadataCache:
             if not isinstance(data.get(field), str):
                 data[field] = ""
         genres = data.get("genres")
-        data["genres"] = (
-            [genre for genre in genres if isinstance(genre, str) and genre]
-            if isinstance(genres, list)
-            else []
-        )
+        data["genres"] = ([genre for genre in genres
+                           if isinstance(genre, str) and genre] if isinstance(genres, list) else [])
         rating = parse_float(data.get("rating"), -1.0)
         data["rating"] = rating if 0 <= rating <= 10 else None
         for field in ("poster_file", "backdrop_file"):
             if not isinstance(data.get(field), str) or "\x00" in data[field]:
                 data[field] = None
         identifier = data.get("tmdb_id")
-        if identifier is not None and (
-            isinstance(identifier, bool) or not isinstance(identifier, (str, int))
-        ):
+        if identifier is not None and (isinstance(identifier, bool) or not isinstance(identifier, (str, int))):
             data["tmdb_id"] = None
         # The projection sees only validated fields. Keep other provider fields intact.
         return cast(CachedMetadata, data)
@@ -266,7 +254,6 @@ class MetadataCache:
             pass
         return {"metadata_entries": count, "image_files": files, "image_bytes": size}
 
-
 class EpisodeCache:
     def __init__(self, cache: MetadataCache):
         self.cache = cache
@@ -316,8 +303,7 @@ class EpisodeCache:
             return {}
         with self.cache.lock:
             item = self.rating_season_locked(key, season_number) or self.rating_season_locked(
-                self.cache.other_language_key(key), season_number
-            )
+                self.cache.other_language_key(key), season_number)
             episodes = item.get("episodes") if item else None
             raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
             return raw.copy() if isinstance(raw, dict) else {}

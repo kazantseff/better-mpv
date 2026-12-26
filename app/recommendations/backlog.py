@@ -8,7 +8,6 @@ from chatgpt import STORAGE_ERRORS, ProtectedFile
 from i18n import tr
 from tmdb import IMAGE_BASE, normalize_title
 
-
 def library_matches(cards, views):
     """Match only playable, unambiguous releases. Explicitly conflicting IDs always win over names."""
     by_ref: dict[str, set[str]] = {}
@@ -38,13 +37,11 @@ def library_matches(cards, views):
             names = by_name.get((card["kind"], normalize_title(card["title"])), [])
             candidates = {
                 key
-                for key, year, other in names
-                if not (ref and other) and (not card["year"] or card["year"] == year)
+                for key, year, other in names if not (ref and other) and (not card["year"] or card["year"] == year)
             }
         if len(candidates) == 1:
             moves.append((card["key"], next(iter(candidates)), card["why"]))
     return moves
-
 
 class BacklogController:
     def __init__(self, *, catalog, preferences, events, changed, directory):
@@ -111,9 +108,7 @@ class BacklogController:
             moves = library_matches(self._backlog.values(), self.catalog.cards.values())
             if moves and not self.move_to_library(moves):
                 if len(moves) == 1:
-                    message = tr("Уже в библиотеке: {}").format(
-                        self.catalog.cards[moves[0][1]]["displayTitle"]
-                    )
+                    message = tr("Уже в библиотеке: {}").format(self.catalog.cards[moves[0][1]]["displayTitle"])
                 else:
                     message = tr("Перенесено из списка на потом в библиотеку: {}").format(len(moves))
                 self.events.toast.emit(message, "success")
@@ -131,7 +126,6 @@ class BacklogController:
 
     def move_to_library(self, moves, *, notify=True):
         """Archive the first explanation and remove each pick in one protected write."""
-
         def move(saved):
             reasons = saved.setdefault("@reasons", {})
             for key, title_id, explanation in moves:
@@ -157,28 +151,15 @@ class BacklogController:
         ref = search_result.get("ref", "")
         if kind not in ("movie", "series", "anime") or not 0 < len(title) <= 200:
             return tr("Проверьте название и оценку")
-        if ref and (
-            not re.fullmatch(r"(movie|tv):[1-9]\d{0,9}", ref)
-            or (kind != "anime" and ref.startswith("movie:") != (kind == "movie"))
-        ):
+        if ref and (not re.fullmatch(r"(movie|tv):[1-9]\d{0,9}", ref) or
+                    (kind != "anime" and ref.startswith("movie:") != (kind == "movie"))):
             return tr("Проверьте название и оценку")
         media = ref.split(":")[0] if ref else ("movie" if kind == "movie" else "tv")
         match = re.fullmatch(r"(.+?)\s+\(((?:18|19|20|21)\d\d)\)", title)
         name, year = match.groups() if match else (title, "")
         key = f"{name.casefold()}|{year}|{media}"
-        card = dict(
-            key=key,
-            title=name,
-            year=int(year) if year else "",
-            kind=kind,
-            format=media,
-            synopsis="",
-            why="",
-            poster="",
-            rating="",
-            url="",
-            tmdbRef=ref,
-        )
+        card = dict(key=key, title=name, year=int(year) if year else "", kind=kind, format=media, synopsis="", why="",
+                    poster="", rating="", url="", tmdbRef=ref)
         if ref:
             card["url"] = "https://www.themoviedb.org/" + ref.replace(":", "/")
             score = search_result.get("rating")
@@ -189,9 +170,7 @@ class BacklogController:
                 card["poster"] = IMAGE_BASE + "/w342" + path
 
         def add(saved):
-            if key in saved or (
-                ref and any(saved_card.get("tmdbRef") == ref for saved_card in saved.values())
-            ):
+            if key in saved or (ref and any(saved_card.get("tmdbRef") == ref for saved_card in saved.values())):
                 return tr("Уже в списке на потом")
             saved[key] = card
             return ""

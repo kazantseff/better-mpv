@@ -10,11 +10,8 @@ from typing import Any
 from config import parse_int
 from metadata.cache import EpisodeCache, MetadataCache
 from metadata.models import PendingSeasons, SeasonRequest, SeasonResult
-from metadata.providers import (
-    RATING_RETRY_AFTER_FAILURE,
-)
+from metadata.providers import RATING_RETRY_AFTER_FAILURE
 from metadata.season_source import SeasonSource
-
 
 class EpisodeQueue:
     def __init__(self, cache: MetadataCache, episodes: EpisodeCache, source: SeasonSource):
@@ -37,12 +34,8 @@ class EpisodeQueue:
 
     def busy(self) -> bool:
         with self.cache.lock:
-            return bool(
-                self._rating_queue
-                or self._rating_fetching
-                or self._rating_worker
-                and self._rating_worker.is_alive()
-            )
+            return bool(self._rating_queue or self._rating_fetching
+                        or self._rating_worker and self._rating_worker.is_alive())
 
     @staticmethod
     def _season_list(seasons: Any) -> list[int]:
@@ -73,14 +66,8 @@ class EpisodeQueue:
                 numbers.append(episode_number)
         return result
 
-    def request_episode_ratings(
-        self,
-        show: Mapping[str, Any],
-        seasons: Any,
-        *,
-        priority: bool = False,
-        force: bool = False,
-    ) -> bool:
+    def request_episode_ratings(self, show: Mapping[str, Any], seasons: Any, *, priority: bool = False,
+                                force: bool = False) -> bool:
         """Queue season ratings with TMDB as the fallback for IMDb data from OMDb."""
         if not isinstance(show, dict) or show.get("tmdb_ref", "").startswith("movie:"):
             return False
@@ -105,21 +92,11 @@ class EpisodeQueue:
                     if local_map.get(season):
                         episodes[season] = list(local_map[season])
                 return False
-            return self._queue_ratings_locked(
-                key, tmdb_id, seasons_list, local_map, title, priority=priority, force=force
-            )
+            return self._queue_ratings_locked(key, tmdb_id, seasons_list, local_map, title, priority=priority,
+                                              force=force)
 
-    def _queue_ratings_locked(
-        self,
-        key: str,
-        tmdb_id: int,
-        seasons: list[int],
-        local_map: dict[int, list[int]],
-        title: str,
-        *,
-        priority: bool = False,
-        force: bool = False,
-    ) -> bool:
+    def _queue_ratings_locked(self, key: str, tmdb_id: int, seasons: list[int], local_map: dict[int, list[int]],
+                              title: str, *, priority: bool = False, force: bool = False) -> bool:
         now = time.time()
         queued = False
         for season in seasons:
@@ -136,11 +113,7 @@ class EpisodeQueue:
                 self._rating_queue.move_to_end(token_key, last=False)
             queued = True
         if queued and (self._rating_worker is None or not self._rating_worker.is_alive()):
-            self._rating_worker = threading.Thread(
-                target=self._rating_worker_main,
-                name="tmdb-ratings",
-                daemon=True,
-            )
+            self._rating_worker = threading.Thread(target=self._rating_worker_main, name="tmdb-ratings", daemon=True)
             self._rating_worker.start()
         return queued
 
@@ -173,14 +146,8 @@ class EpisodeQueue:
                 result = None
             self._store_episode_ratings(key, season, meta, result, epoch)
 
-    def _store_episode_ratings(
-        self,
-        key: str,
-        season: int,
-        meta: SeasonRequest,
-        result: SeasonResult | None,
-        epoch: int,
-    ) -> bool:
+    def _store_episode_ratings(self, key: str, season: int, meta: SeasonRequest, result: SeasonResult | None,
+                               epoch: int) -> bool:
         with self.cache.disk_lock:
             with self.cache.lock:
                 self._rating_fetching.discard((key, season))
@@ -207,7 +174,6 @@ class EpisodeQueue:
                 snapshot = self.cache.publish_locked(key)
             self.cache.save_meta(snapshot)
             return True
-
 
 def _section(parent: dict[str, Any], key: str) -> dict[str, Any]:
     """Repair a malformed cache section without discarding its siblings."""

@@ -13,12 +13,10 @@ from history.statistics import SessionReports
 from library.progress import completed_watch, end_threshold
 from media import normalize_key
 
-
 class Observation(NamedTuple):
     clock: float
     position: float
     paused: bool
-
 
 class LiveSession(TypedDict):
     id: int | None
@@ -36,7 +34,6 @@ class LiveSession(TypedDict):
     position: float
     duration: float
     updated: float
-
 
 class SessionSampler:
     def __init__(self, settings: dict[str, Any], persist: Callable[[LiveSession], int | None]):
@@ -72,23 +69,10 @@ class SessionSampler:
             return changed
         if not self.current:
             playback = playback or uuid.uuid4().hex
-            self.current = LiveSession(
-                path=path,
-                series=episode_match["show"]["id"],
-                title=title,
-                playback=playback,
-                source_id=f"local:{playback}|{day}",
-                label=episode_match["episode"]["label"],
-                started=time.time(),
-                seconds=0.0,
-                day=day,
-                finished=False,
-                id=None,
-                saved=0.0,
-                position=position,
-                duration=raw.get("duration", 0),
-                updated=0.0,
-            )
+            self.current = LiveSession(path=path, series=episode_match["show"]["id"], title=title, playback=playback,
+                                       source_id=f"local:{playback}|{day}", label=episode_match["episode"]["label"],
+                                       started=time.time(), seconds=0.0, day=day, finished=False, id=None, saved=0.0,
+                                       position=position, duration=raw.get("duration", 0), updated=0.0)
         session = self.current
         if self.last and self.last.position == position and self.last.paused == raw.get("paused"):
             return changed
@@ -99,9 +83,7 @@ class SessionSampler:
                 session["position"] = position
                 session["duration"] = raw.get("duration", 0)
                 session["updated"] = time.time()
-                session["finished"] = completed_watch(
-                    position, session["duration"], end_threshold(self.settings)
-                )
+                session["finished"] = completed_watch(position, session["duration"], end_threshold(self.settings))
         if session["seconds"] == 0:
             session["started"] = time.time()
         self.last = Observation(now, position, bool(raw.get("paused")))
@@ -118,16 +100,12 @@ class SessionSampler:
         session["saved"] = session["seconds"]
         return True
 
-
 class Journal:
     def __init__(self, directory, ledger_path=None, settings=None):
         self.repository = HistoryRepository(directory)
         self.settings = settings if settings is not None else {}
-        self.ledger_path = (
-            Path(ledger_path)
-            if ledger_path is not None
-            else self.repository.path.parent.parent / "watch_time.jsonl"
-        )
+        self.ledger_path = (Path(ledger_path) if ledger_path is not None else self.repository.path.parent.parent /
+                            "watch_time.jsonl")
         self.sampler = SessionSampler(self.settings, self.repository.save_session)
         self.reports = SessionReports(self.repository.db)
 
@@ -165,25 +143,9 @@ class Journal:
         return True
 
     def ingest_ledger(self, resolve, record=True, progress=True, limit_bytes=2_000_000, *, drain=False):
-        return ingest_ledger(
-            self.ledger_path,
-            self.repository.db,
-            self.apply_ledger_events,
-            resolve,
-            record,
-            progress,
-            limit_bytes,
-            drain=drain,
-        )
+        return ingest_ledger(self.ledger_path, self.repository.db, self.apply_ledger_events, resolve, record, progress,
+                             limit_bytes, drain=drain)
 
     def apply_ledger_events(self, db, events, resolve, record, progress):
-        return apply_events(
-            db,
-            events,
-            resolve,
-            record,
-            progress,
-            self.repository.moved_paths,
-            self.settings,
-            self.options.get("record_since", 0),
-        )
+        return apply_events(db, events, resolve, record, progress, self.repository.moved_paths, self.settings,
+                            self.options.get("record_since", 0))
