@@ -4,11 +4,10 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from metadata.cache import MetadataCache
-from metadata.episode_cache import EpisodeCache
+from metadata.cache import EpisodeCache, MetadataCache
 from metadata.episodes import EpisodeQueue
 from metadata.refresh import ShowRefresh
-from metadata.models import SeasonRequest
+from metadata import SeasonRequest
 
 
 class MetadataCompositionTests(unittest.TestCase):
@@ -39,10 +38,36 @@ class MetadataCompositionTests(unittest.TestCase):
             self.assertEqual(EpisodeCache(cache).episode_title(show, 1, 1), "First")
 
 
+    def test_episode_reads_share_language_fallback_and_reject_boolean_numbers(self):
+        from pathlib import Path
+        from tmdb import MetadataService
+
+        with tempfile.TemporaryDirectory() as root:
+            service = MetadataService({"control_dir": root})
+            show = {"id": "demo", "folder": "Demo"}
+            key = service.cache_key(show)
+            other = service.cache.other_language_key(key)
+            image = Path(service.image_dir) / "still.jpg"
+            image.parent.mkdir(parents=True, exist_ok=True)
+            image.touch()
+            record = {"title": "First", "rating": 8.25, "votes": 3, "still": "../still.jpg"}
+            seasons = {"1": {"episodes": {"1": record}}}
+            service.cache.data["episode_ratings"][other] = {"seasons": seasons}
+            self.assertEqual(service.episode_title(show, 1, 1), "First")
+            self.assertEqual(service.episode_rating(show, 1, 1)["votes"], 3)
+            self.assertEqual(service.still_file(show, 1, 1), image)
+            for season, episode in [(True, 1), (1, True), (1, 0), (-1, 1)]:
+                self.assertEqual(service.episode_title(show, season, episode), "")
+                self.assertIsNone(service.episode_rating(show, season, episode))
+                self.assertIsNone(service.still_file(show, season, episode))
+            service.cache.data["episode_ratings"][key] = {"seasons": {"1": {"episodes": {}}}}
+            self.assertEqual(service.episode_title(show, 1, 1), "")
+
+
 class DesktopCompositionTests(unittest.TestCase):
     def test_navigation_cancels_pending_deletion_on_leave(self):
-        from desktop.pages import Navigator
-        from desktop.state import NavigationState
+        from desktop.navigation import Navigator
+        from desktop import NavigationState
 
         location = NavigationState("storage")
         location.pending_deletion = ("synthetic", Mock())
@@ -56,10 +81,29 @@ class DesktopCompositionTests(unittest.TestCase):
         navigation.change_page("library")
         events.page_changed.emit.assert_called_once_with()
 
+    def test_open_from_player_returns_to_player_even_from_another_page(self):
+        from desktop.navigation import NavigationController, Navigator
+        from desktop import NavigationState, ViewState
+
+        location = NavigationState("library")
+        state = ViewState(Mock(cards={"demo": {"id": "demo"}}, shows={}), location, Mock(),
+                          Mock(view={"current": {"showId": "demo"}}))
+        window = Mock()
+        navigation = NavigationController(
+            state=state, window=window, views=Mock(pages=Navigator(window.events, location)),
+            history_actions=Mock(), now_playing=Mock(), status_page=Mock(),
+        )
+        navigation.open_current_show()
+        self.assertEqual((location.page, location.selected_id), ("show", "demo"))
+        navigation.go_back()
+        self.assertEqual(location.page, "player")
+        self.assertIsNone(location.selected_view)
+        navigation.now_playing.sync.assert_called_once_with()
+
     def test_command_queue_coalesces_absolute_changes_and_drops_stale_file_actions(self):
-        from desktop.state import Lifetime, PlaybackSession, ScanState, WindowContext
-        from playback.dispatch import CommandDispatcher
-        from playback.state import default_state
+        from desktop import Lifetime, PlaybackSession, ScanState, WindowContext
+        from playback.controls import CommandDispatcher
+        from playback import default_state
 
         raw = default_state()
         raw["path"] = "synthetic.mp4"
@@ -81,6 +125,28 @@ class DesktopCompositionTests(unittest.TestCase):
         self.assertEqual(list(dispatch.pending), [("volume", {"value": 40}, None)])
         dispatch.playback_changed(False, True)
         self.assertFalse(dispatch.pending)
+
+    def test_forwarded_slots_keep_their_qt_names_types_and_window(self):
+        from bridge import ControlBridge
+
+        meta = ControlBridge.staticMetaObject
+        for index in range(meta.methodOffset(), meta.methodCount()):
+            method = meta.method(index)
+            self.assertTrue(hasattr(ControlBridge, bytes(method.name()).decode()))
+        for signature, result in [
+            ("selectAudio(int)", "void"),
+            ("libraryCard(int)", "QVariantMap"),
+            ("saveEntry(QString,QString,QString,bool,int,QString)", "QString"),
+            ("saveEntry(QString,QString,QString,int,int,QString,QString,QString)", "QString"),
+        ]:
+            index = meta.indexOfSlot(signature)
+            self.assertGreaterEqual(index, meta.methodOffset())
+            self.assertEqual(meta.method(index).typeName(), result)
+        first, second = Mock(), Mock()
+        ControlBridge.selectAudio(first, 2)
+        ControlBridge.selectAudio(second, 4)
+        first.components.controls.select_audio.assert_called_once_with(2)
+        second.components.controls.select_audio.assert_called_once_with(4)
 
     def test_qt_interface_does_not_inherit_domain_logic(self):
         from PySide6.QtCore import QObject
@@ -110,7 +176,7 @@ class CommandTests(unittest.TestCase):
 
 class SessionSamplerTests(unittest.TestCase):
     def test_finish_resets_live_state_and_persists_only_moving_time(self):
-        from history.sampling import SessionSampler
+        from journal import SessionSampler
 
         persist = Mock(return_value=4)
         sampler = SessionSampler({}, persist)
@@ -131,7 +197,7 @@ class RecommendationWorkerTests(unittest.TestCase):
         import json
         from threading import Event
         from chatgpt import Failure
-        from recommendations.jobs import RecommendationWorker, RecommendationJob
+        from recommendations.cards import RecommendationWorker, RecommendationJob
 
         profile = Mock()
         profile.read.return_value = {"notes": "Synthetic", "private": "do not export"}

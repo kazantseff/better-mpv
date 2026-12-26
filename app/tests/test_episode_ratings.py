@@ -49,6 +49,19 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
     def omdb_season(*episodes):
         return {"Response": "True", "Episodes": list(episodes)}
 
+    def test_tmdb_fills_only_local_rating_gaps_without_mutating_imdb(self):
+        from metadata.episodes import merge_sources
+
+        imdb = {"episodes": {"1": {"rating": 7, "source": "IMDb"}}, "unrated": [3]}
+        rows = {str(n): {"title": f"Part {n}", "rating": 8, "votes": 4} for n in (1, 2, 3)}
+        merged = merge_sources(imdb, rows, [1, 2], {"3": "still.jpg"}, "tt123", True)
+        episodes = merged["episodes"]
+        self.assertEqual(episodes["1"]["rating"], 7)
+        self.assertNotIn("title", imdb["episodes"]["1"])
+        self.assertEqual(episodes["2"]["source"], "TMDB")
+        self.assertEqual(episodes["3"], {"title": "Part 3", "still": "still.jpg"})
+        self.assertIsNone(merge_sources(None, {}, [], {}, "", False))
+
     def test_language_switch_uses_localized_metadata_without_replacing_russian_cache(self):
         meta = self.meta
         original = meta.cached(self.show)["title"]

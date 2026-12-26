@@ -1,4 +1,4 @@
-from __future__ import annotations
+"""Shared metadata cache and episode reads."""
 
 import json
 import os
@@ -6,22 +6,16 @@ import shutil
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, cast
 
-from config import parse_float
-from metadata.models import CachedMetadata
-from metadata.providers import (
-    CACHE_TTL,
-)
-from metadata.titles import (
-    normalize_title,
-)
-
+from config import parse_float, parse_int
+from metadata import CachedMetadata, EpisodeRating, _clean_title, normalize_title
+from metadata.providers import CACHE_TTL
 
 class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""
-
     def __init__(self, settings: dict[str, Any], timeout: float = 8.0):
         self._invalidate: list[Callable[[bool], None]] = []
         self.settings = settings
@@ -44,29 +38,28 @@ class MetadataCache:
 
     # Disk cache
 
-    def _load_meta(self) -> dict[str, Any]:
+    @staticmethod
+    def _read_document(path: Path | str) -> dict[str, Any]:
         try:
-            with open(self.meta_path, "r", encoding="utf-8-sig") as handle:
+            with open(path, encoding="utf-8-sig") as handle:
                 raw = json.load(handle)
             if isinstance(raw, dict) and isinstance(raw.get("shows"), dict):
-                ratings = raw.get("episode_ratings")
-                return {
-                    "version": 1,
-                    "shows": raw["shows"],
-                    "episode_ratings": ratings if isinstance(ratings, dict) else {},
-                }
+                return raw
         except (OSError, ValueError, RecursionError):
             pass
-        return {"version": 1, "shows": {}, "episode_ratings": {}}
+        return {"shows": {}}
+
+    def _load_meta(self) -> dict[str, Any]:
+        raw = self._read_document(self.meta_path)
+        ratings = raw.get("episode_ratings")
+        return {"version": 1, "shows": raw["shows"], "episode_ratings": ratings if isinstance(ratings, dict) else {}}
 
     def publish_locked(self, key: str) -> dict[str, Any]:
         """Advance the title revision and capture both collections under the write lock."""
         self.generation += 1
         self.revisions_by_key[key] = self.generation
         return {
-            "version": 1,
-            "shows": self.data["shows"].copy(),
-            "episode_ratings": self.data["episode_ratings"].copy(),
+            "version": 1, "shows": self.data["shows"].copy(), "episode_ratings": self.data["episode_ratings"].copy()
         }
 
     def save_meta(self, snapshot: dict[str, Any]) -> None:
@@ -103,18 +96,13 @@ class MetadataCache:
     def mapping_for(self, show: Mapping[str, Any]) -> dict[str, Any] | None:
         if not self.mappings_file:
             return None
-        try:
-            with open(self.mappings_file, "r", encoding="utf-8-sig") as handle:
-                raw = json.load(handle)
-        except (OSError, ValueError, RecursionError):
-            return None
-        shows = raw.get("shows") if isinstance(raw, dict) else None
-        if not isinstance(shows, dict):
+        shows = self._read_document(self.mappings_file)["shows"]
+        if not shows:
             return None
         wanted = {
             normalize_title(show.get("folder")),
             normalize_title(show.get("title")),
-            normalize_title(os.path.basename(str(show.get("show_dir") or "").rstrip("/\\"))),
+            normalize_title(os.path.basename(str(show.get("show_dir") or "").rstrip("/\\")))
         }
         wanted.discard("")
         for key, value in shows.items():
@@ -126,22 +114,16 @@ class MetadataCache:
 
     # Freshness checks
 
-    def _image_exists(self, filename: Any) -> bool:
-        if not isinstance(filename, str) or not filename or "\x00" in filename:
-            return False
-        name = os.path.basename(filename)
-        return (self.image_dir / name).is_file()
-
-    def entry_needs_refresh(self, key: str, entry: Any, now: float) -> bool:
+    def entry_needs_refresh(self, entry: Any, now: float) -> bool:
         if not isinstance(entry, dict):
             return True
         updated = parse_float(entry.get("updated"), 0.0)
         if not 0 <= now - updated <= CACHE_TTL or entry.get("image_retry"):
             return True
-        if entry.get("poster_file") and not self._image_exists(entry.get("poster_file")):
-            return True
-        if entry.get("backdrop_file") and not self._image_exists(entry.get("backdrop_file")):
-            return True
+        for field in ("poster_file", "backdrop_file"):
+            name = entry.get(field)
+            if name and (not isinstance(name, str) or "\x00" in name or self.image_file(name) is None):
+                return True
         return False
 
     def needs_refresh(self, show: Mapping[str, Any], now: float | None = None) -> bool:
@@ -149,7 +131,7 @@ class MetadataCache:
         key = self.cache_key(show)
         with self.lock:
             entry = self.data["shows"].get(key)
-        return self.entry_needs_refresh(key, entry, now)
+        return self.entry_needs_refresh(entry, now)
 
     def revisions(self) -> tuple[int, dict[str, int]]:
         with self.lock:
@@ -184,43 +166,31 @@ class MetadataCache:
             if not isinstance(data.get(field), str):
                 data[field] = ""
         genres = data.get("genres")
-        data["genres"] = (
-            [genre for genre in genres if isinstance(genre, str) and genre]
-            if isinstance(genres, list)
-            else []
-        )
+        data["genres"] = ([genre for genre in genres
+                           if isinstance(genre, str) and genre] if isinstance(genres, list) else [])
         rating = parse_float(data.get("rating"), -1.0)
         data["rating"] = rating if 0 <= rating <= 10 else None
         for field in ("poster_file", "backdrop_file"):
             if not isinstance(data.get(field), str) or "\x00" in data[field]:
                 data[field] = None
         identifier = data.get("tmdb_id")
-        if identifier is not None and (
-            isinstance(identifier, bool) or not isinstance(identifier, (str, int))
-        ):
+        if identifier is not None and (isinstance(identifier, bool) or not isinstance(identifier, (str, int))):
             data["tmdb_id"] = None
         # The projection sees only validated fields. Keep other provider fields intact.
         return cast(CachedMetadata, data)
 
-    def poster_file(self, show: Mapping[str, Any]) -> Path | None:
-        entry = self.cached(show)
-        if not entry:
-            return None
-        filename = os.path.basename(str(entry.get("poster_file") or ""))
-        if not filename:
+    def image_file(self, value: Any) -> Path | None:
+        filename = os.path.basename(str(value or ""))
+        if not filename or "\x00" in filename:
             return None
         path = self.image_dir / filename
         return path if path.is_file() else None
 
+    def poster_file(self, show: Mapping[str, Any]) -> Path | None:
+        return self.image_file((self.cached(show) or {}).get("poster_file"))
+
     def backdrop_file(self, show: Mapping[str, Any]) -> Path | None:
-        entry = self.cached(show)
-        if not entry:
-            return None
-        filename = os.path.basename(str(entry.get("backdrop_file") or ""))
-        if not filename:
-            return None
-        path = self.image_dir / filename
-        return path if path.is_file() else None
+        return self.image_file((self.cached(show) or {}).get("backdrop_file"))
 
     def on_invalidate(self, callback: Callable[[bool], None]) -> None:
         """Register a queue owner. Notifications run while holding the cache lock."""
@@ -249,25 +219,99 @@ class MetadataCache:
             with self.lock:
                 self._invalidate_requests()
                 self.data = {"version": 1, "shows": {}, "episode_ratings": {}}
-            try:
+            with suppress(FileNotFoundError):
                 shutil.rmtree(self.image_dir)
-            except FileNotFoundError:
-                pass
 
     def cache_info(self) -> dict[str, Any]:
         with self.lock:
             count = len(self.data["shows"])
-        files = 0
-        size = 0
-        try:
-            with os.scandir(self.image_dir) as paths:
-                for path in paths:
-                    try:
-                        if path.is_file():
-                            size += path.stat().st_size
-                            files += 1
-                    except OSError:
-                        continue
-        except OSError:
-            pass
+        files = size = 0
+        with suppress(OSError), os.scandir(self.image_dir) as paths:
+            for path in paths:
+                with suppress(OSError):
+                    if path.is_file():
+                        size += path.stat().st_size
+                        files += 1
         return {"metadata_entries": count, "image_files": files, "image_bytes": size}
+
+class EpisodeCache:
+    def __init__(self, cache: MetadataCache):
+        self.cache = cache
+
+    def rating_entry_locked(self, key: str) -> dict[str, Any] | None:
+        ratings = self.cache.data.get("episode_ratings")
+        entry = ratings.get(key) if isinstance(ratings, dict) else None
+        return entry if isinstance(entry, dict) else None
+
+    def rating_season_locked(self, key: str, season: int) -> dict[str, Any] | None:
+        entry = self.rating_entry_locked(key)
+        seasons = entry.get("seasons") if isinstance(entry, dict) else None
+        item = seasons.get(str(int(season))) if isinstance(seasons, dict) else None
+        return item if isinstance(item, dict) else None
+
+    def rating_needs_refresh_locked(self, key: str, season: int, now: float) -> bool:
+        item = self.rating_season_locked(key, season)
+        if item is None:
+            return True
+        # Legacy entries need a refresh to populate missing titles and stills.
+        if not item.get("titles_checked"):
+            return True
+        if item.get("source") == "tmdb":
+            return now >= parse_float(item.get("retry_at"))
+        if item.get("source") != "omdb" or not item.get("stills_checked"):
+            return True
+        return not (0 <= now - parse_float(item.get("updated")) <= CACHE_TTL)
+
+    def tmdb_id_for(self, key: str, show: Mapping[str, Any] | None = None) -> int:
+        if show and show.get("tmdb_ref"):
+            category, number = show["tmdb_ref"].split(":")
+            return int(number) if category == "tv" else 0
+        with self.cache.lock:
+            for entry in (self.cache.data["shows"].get(key), self.rating_entry_locked(key)):
+                if isinstance(entry, dict) and (tmdb_id := parse_int(entry.get("tmdb_id"))) > 0:
+                    return tmdb_id
+        mapping = self.cache.mapping_for(show) if show is not None else None
+        return max(0, parse_int((mapping or {}).get("tmdb_id")))
+
+    def _episode(self, show: Mapping[str, Any], season: Any, episode: Any) -> dict[str, Any]:
+        """Snapshot one episode under the cache lock, falling back only for absent seasons."""
+        if not isinstance(show, dict) or isinstance(season, bool) or isinstance(episode, bool):
+            return {}
+        key = self.cache.cache_key(show)
+        season_number, episode_number = parse_int(season, -1), parse_int(episode, 0)
+        if not key or season_number < 0 or episode_number <= 0:
+            return {}
+        with self.cache.lock:
+            item = self.rating_season_locked(key, season_number) or self.rating_season_locked(
+                self.cache.other_language_key(key), season_number)
+            episodes = item.get("episodes") if item else None
+            raw = episodes.get(str(episode_number)) if isinstance(episodes, dict) else None
+            return raw.copy() if isinstance(raw, dict) else {}
+
+    def episode_rating(self, show: Mapping[str, Any], season: Any, episode: Any) -> EpisodeRating | None:
+        raw = self._episode(show, season, episode)
+        rating = parse_float(raw.get("rating"), -1.0)
+        if not 0 < rating <= 10:
+            return None
+        return {
+            "rating": round(rating, 1),
+            "votes": max(0, parse_int(raw.get("votes"), 0)),
+            "source": str(raw.get("source") or "TMDB"),
+        }
+
+    def episode_title(self, show: Mapping[str, Any], season: Any, episode: Any) -> str:
+        return _clean_title(self._episode(show, season, episode).get("title"))
+
+    def still_file(self, show: Mapping[str, Any], season: Any, episode: Any) -> Path | None:
+        return self.cache.image_file(self._episode(show, season, episode).get("still"))
+
+    def show_title_for_ratings(self, key: str, show: Mapping[str, Any] | None = None) -> str:
+        with self.cache.lock:
+            entry = self.cache.data["shows"].get(key)
+            if isinstance(entry, dict):
+                title = str(entry.get("original_title") or entry.get("title") or "").strip()
+                if title:
+                    return title
+        if show is not None:
+            return str(show.get("title") or show.get("folder") or "").strip()
+        return ""

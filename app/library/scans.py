@@ -1,30 +1,20 @@
 """Coalesce scan requests and publish worker results on the Qt thread."""
 
-from __future__ import annotations
-
 import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
-from desktop.pages import Headings
-from desktop.state import (
-    ViewState,
-    WindowContext,
-)
+from desktop import ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
-from library.index import CatalogIndex
-from library.models import CatalogSnapshot
+from library import CatalogSnapshot
 from library.presentation import CatalogPresenter
-from media import MediaLibrary
-from metadata.requests import MetadataRequests
-from personal import Preferences
+from media import CatalogIndex, MediaLibrary
 from playback.presentation import PlayerPresenter
 from tmdb import MetadataService
-from views.models import ShowView
-
+from views import ShowView
 
 class ScanPublication(NamedTuple):
     catalog: CatalogSnapshot
@@ -33,20 +23,15 @@ class ScanPublication(NamedTuple):
     generation: int
     catalog_index: CatalogIndex
 
-
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class ScanController:
-    window: WindowContext
     state: ViewState
-    headings: Headings
+    window: WindowContext
+    views: CatalogPresenter
     library: MediaLibrary
-    lookups: MetadataRequests
     now_playing: PlayerPresenter
-    preferences: Preferences
-    settings: dict[str, Any]
     status_page: StatusController
     tmdb: MetadataService
-    views: CatalogPresenter
 
     def __post_init__(self) -> None:
         self.last_scan = time.monotonic()
@@ -54,13 +39,8 @@ class ScanController:
         self.scan_epoch = self.tmdb.cache_epoch
 
     def poll_folders(self) -> None:
-        if (
-            self.state.scan.asynchronous
-            and self.preferences.features["autoScan"]
-            and not self.state.scan.active
-            and self.settings["library_roots"]
-            and time.monotonic() - self.last_scan >= 30
-        ):
+        if (self.state.scan.asynchronous and self.views.preferences.features["autoScan"] and not self.state.scan.active
+                and self.state.catalog.settings["library_roots"] and time.monotonic() - self.last_scan >= 30):
             self.last_scan = time.monotonic()
             self.request_scan("folders")
 
@@ -78,7 +58,7 @@ class ScanController:
     def file_mtime(self) -> tuple:
         stamps: list[tuple[int, int] | None] = []
         for key in ("resume_state_file", "resume_legacy_state_file"):
-            path = self.settings.get(key)
+            path = self.state.catalog.settings.get(key)
             if path:
                 try:
                     info = os.stat(path)
@@ -106,12 +86,8 @@ class ScanController:
         reasons, self.scan_pending = self.scan_pending, set()
         self.state.scan.active = True
         self.window.events.scan_active_changed.emit()
-        threading.Thread(
-            target=self.scan_worker,
-            args=(reasons, self.scan_epoch),
-            name="native-scan",
-            daemon=True,
-        ).start()
+        threading.Thread(target=self.scan_worker, args=(reasons, self.scan_epoch), name="native-scan",
+                         daemon=True).start()
 
     def scan_worker(self, reasons: set[str], epoch: int) -> None:
         result = None
@@ -120,10 +96,8 @@ class ScanController:
             mtime = self.file_mtime()
             if "folders" in reasons:
                 self.library.expire_scan()
-            built = self.library.build(
-                force_scan=bool(reasons & {"initial", "rescan", "deletion", "language"})
-            )
-            if not self.window.lifetime.closing and self.preferences.features["online"]:
+            built = self.library.build(force_scan=bool(reasons & {"initial", "rescan", "deletion", "language"}))
+            if not self.window.lifetime.closing and self.views.preferences.features["online"]:
                 shows = built.get("shows") or []
                 if reasons == {"folders"}:
                     shows = [show for show in shows if show["id"] not in self.state.catalog.shows]
@@ -148,10 +122,7 @@ class ScanController:
         else:
             assert result is not None
             built, views, mtime, generation, indices = result
-            self.install_library(built)
-            self.state.catalog.index = indices
-            self.lookups.request_current_episode_ratings(self.state.session.raw)
-            self.prefetch_metadata(built)
+            self.install_library(built, indices)
             # Progress or artwork may have changed during the scan.
             if mtime != self.state.scan.progress_mtime:
                 self.scan_pending.add("progress")
@@ -162,18 +133,23 @@ class ScanController:
             self.now_playing.refresh()
             if "refresh" in reasons:
                 self.now_playing.sync()
-            if (
-                self.state.location.page == "status"
-                or "rescan" in reasons
-                or ("refresh" in reasons and self.status_page.report)
-            ):
+            if (self.state.location.page == "status" or "rescan" in reasons
+                    or ("refresh" in reasons and self.status_page.report)):
                 self.status_page.refresh()
 
+        self._finish_requests(reasons, error)
+        self.state.scan.active = False
+        if self.scan_pending:
+            self.start_pending_scan()
+        else:
+            self.window.events.scan_active_changed.emit()
+
+    def _finish_requests(self, reasons: set[str], error: str) -> None:
         if "initial" in reasons:
             self.state.scan.loading = False
             self.window.events.loading_changed.emit()
-            self.headings.refresh(force=True)
-        if "refresh" in reasons or "rescan" in reasons:
+            self.views.headings.refresh(force=True)
+        if reasons & {"refresh", "rescan"}:
             if "refresh" in reasons:
                 self.state.scan.refresh_busy = False
             if "rescan" in reasons:
@@ -182,11 +158,6 @@ class ScanController:
             if not error:
                 message = tr("Библиотека пересканирована") if "rescan" in reasons else tr("Данные обновлены")
                 self.window.events.toast.emit(message, "success")
-        self.state.scan.active = False
-        if self.scan_pending:
-            self.start_pending_scan()
-        else:
-            self.window.events.scan_active_changed.emit()
 
     def reload(self, force_scan: bool = False, initial: bool = False) -> None:
         scan = self.state.scan
@@ -205,9 +176,11 @@ class ScanController:
                 self.window.events.toast.emit(scan.library_error, "error")
             return
         self.install_library(built)
-        self.finish_synchronous_scan(built, initial)
+        self.refresh_views()
+        if initial:
+            self._finish_requests({"initial"}, "")
 
-    def install_library(self, built: CatalogSnapshot) -> None:
+    def install_library(self, built: CatalogSnapshot, index: CatalogIndex | None = None) -> None:
         catalog = self.state.catalog
         catalog.snapshot = built
         catalog.revision = built.get("catalog_revision")
@@ -219,18 +192,13 @@ class ScanController:
         self.state.scan.library_error = ""
         self.window.events.library_error_changed.emit()
 
-    def finish_synchronous_scan(self, built: CatalogSnapshot, initial: bool) -> None:
-        self.state.catalog.index = self.state.catalog.index.update(built)
-        self.lookups.request_current_episode_ratings(self.state.session.raw)
-        self.prefetch_metadata(built)
-        self.finish_library_reload(initial)
-
-    def prefetch_metadata(self, built: CatalogSnapshot) -> None:
+        catalog.index = index if index is not None else catalog.index.update(built)
+        self.views.lookups.request_current_episode_ratings(self.state.session.raw)
         self.state.scan.progress_mtime = self.file_mtime()
 
         generation_before_prefetch = self.tmdb.generation
         # The asynchronous worker already started the downloads.
-        if not self.state.scan.asynchronous and self.preferences.features["online"]:
+        if not self.state.scan.asynchronous and self.views.preferences.features["online"]:
             self.tmdb.prefetch(built.get("shows") or [])
         self.sync_metadata_state(generation_before_prefetch)
 
@@ -249,16 +217,9 @@ class ScanController:
         self.views.rebuild()
         self.now_playing.refresh()
 
-    def finish_library_reload(self, initial: bool) -> None:
-        self.refresh_views()
-        if initial:
-            self.state.scan.loading = False
-            self.window.events.loading_changed.emit()
-            self.headings.refresh(force=True)
-
     def refresh_language(self) -> None:
         self.views.invalidate()
-        self.headings.refresh(force=True)
+        self.views.headings.refresh(force=True)
         self.now_playing.refresh()
         self.window.events.activity_changed.emit()
         self.window.events.storage_changed.emit()
@@ -279,37 +240,29 @@ class ScanController:
             self.status_page.refresh()
 
     def manual_refresh(self) -> None:
-        scan = self.state.scan
-        if scan.refresh_busy:
-            return
-        scan.refresh_busy = True
-        self.window.events.busy_changed.emit()
-        if scan.asynchronous:
-            self.request_scan("refresh")
-            return
-        self.reload(force_scan=False)
-        self.now_playing.sync()
-        if self.status_page.report:
-            self.status_page.refresh()
-        scan.refresh_busy = False
-        self.window.events.busy_changed.emit()
-        if scan.library_error:
-            return
-        self.window.events.toast.emit(tr("Данные обновлены"), "success")
+        self._manual_scan(full=False)
 
     def rescan(self) -> None:
+        self._manual_scan(full=True)
+
+    def _manual_scan(self, *, full: bool) -> None:
         scan = self.state.scan
-        if scan.rescan_busy:
-            return
-        scan.rescan_busy = True
+        reason = "rescan" if full else "refresh"
+        if full:
+            if scan.rescan_busy:
+                return
+            scan.rescan_busy = True
+        else:
+            if scan.refresh_busy:
+                return
+            scan.refresh_busy = True
         self.window.events.busy_changed.emit()
         if scan.asynchronous:
-            self.request_scan("rescan")
+            self.request_scan(reason)
             return
-        self.reload(force_scan=True)
-        self.status_page.refresh()
-        scan.rescan_busy = False
-        self.window.events.busy_changed.emit()
-        if scan.library_error:
-            return
-        self.window.events.toast.emit(tr("Библиотека пересканирована"), "success")
+        self.reload(force_scan=full)
+        if not full:
+            self.now_playing.sync()
+        if full or self.status_page.report:
+            self.status_page.refresh()
+        self._finish_requests({reason}, scan.library_error)

@@ -1,13 +1,28 @@
-"""Validate and enrich recommendation cards before display or storage."""
+"""Build and enrich recommendation cards and run the jobs that publish them."""
+
+from __future__ import annotations
 
 import json
+import logging
 import re
-from typing import NotRequired, TypedDict
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from threading import Event
+from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict
 from urllib.parse import urlencode
 
-from chatgpt import Failure
-from tmdb import IMAGE_BASE, TMDB_BASE, ProviderError, http_json, title_score
+from PySide6.QtCore import SignalInstance
 
+from chatgpt import Failure, Plan, ProtectedFile
+from tmdb import IMAGE_BASE, TMDB_BASE, ProviderError, http_json, title_score
+from views import ShowView
+
+from .profile import INSTRUCTIONS, request_data
+
+if TYPE_CHECKING:
+    from journal import Journal
+    from tmdb import MetadataService
 
 class Pick(TypedDict):
     key: str
@@ -25,7 +40,6 @@ class Pick(TypedDict):
     tmdbRef: NotRequired[str]
     genreLocale: NotRequired[str]
 
-
 def genre_names(values):
     names: dict[str, str] = {}
     if isinstance(values, list):
@@ -38,7 +52,6 @@ def genre_names(values):
             if len(names) == 3:
                 break
     return list(names.values())
-
 
 def parse_cards(raw: str) -> list[Pick]:
     try:
@@ -53,11 +66,8 @@ def parse_cards(raw: str) -> list[Pick]:
         if item.get("format") not in ("movie", "tv") or type(item.get("year")) is not int:
             continue
         if not 1800 <= item["year"] <= 2100 or not all(
-            isinstance(item.get(field_name), str)
-            and item[field_name].strip()
-            and len(item[field_name]) <= limit
-            for field_name, limit in (("title", 180), ("synopsis", 800), ("why", 800))
-        ):
+                isinstance(item.get(field_name), str) and item[field_name].strip() and len(item[field_name]) <= limit
+                for field_name, limit in (("title", 180), ("synopsis", 800), ("why", 800))):
             continue
         title = item["title"].strip()
         key = f"{title.casefold()}|{item['year']}|{item['format']}"
@@ -66,27 +76,14 @@ def parse_cards(raw: str) -> list[Pick]:
         seen.add(key)
         original = item.get("original_title")
         cards.append(
-            Pick(
-                key=key,
-                title=title,
-                year=item["year"],
-                kind=item["kind"],
-                genres=genre_names(item.get("genres")),
-                originalTitle=original.strip()[:180] if isinstance(original, str) else "",
-                format=item["format"],
-                synopsis=item["synopsis"],
-                why=item["why"],
-                poster="",
-                rating="",
-                url="",
-            )
-        )
+            Pick(key=key, title=title, year=item["year"], kind=item["kind"], genres=genre_names(item.get("genres")),
+                 originalTitle=original.strip()[:180] if isinstance(original, str) else "", format=item["format"],
+                 synopsis=item["synopsis"], why=item["why"], poster="", rating="", url=""))
         if len(cards) == 5:
             break
     if not cards:
         raise Failure("invalid")
     return cards
-
 
 def _pick_match(card, tmdb, token):
     """Search the international title, with an original-language or English retry."""
@@ -95,17 +92,15 @@ def _pick_match(card, tmdb, token):
     candidates: dict[int, tuple[tuple[bool, bool, float], dict]] = {}
     for term, language in dict.fromkeys(queries):
         query = urlencode(dict(query=term, language=language, include_adult="false"))
-        data = http_json(
-            f"{TMDB_BASE}/search/{card['format']}?{query}", {"Authorization": "Bearer " + token}, timeout=4
-        )
+        data = http_json(f"{TMDB_BASE}/search/{card['format']}?{query}", {"Authorization": "Bearer " + token},
+                         timeout=4)
         for candidate in data.get("results", []):
             date = candidate.get("release_date") or candidate.get("first_air_date") or ""
             if not date[:4].isdigit() or not candidate.get("id"):
                 continue
             distance = abs(int(date[:4]) - card["year"])
             names = [
-                candidate.get(field_name)
-                for field_name in ("title", "original_title", "name", "original_name")
+                candidate.get(field_name) for field_name in ("title", "original_title", "name", "original_name")
                 if candidate.get(field_name)
             ]
             scores = [title_score(title, names) for title in titles]
@@ -123,7 +118,6 @@ def _pick_match(card, tmdb, token):
     rank, candidate = ordered[0]
     # Festival and theatrical years may differ. Only exact releases can become library links.
     return candidate, all(rank[:2])
-
 
 def enrich(card, tmdb):
     """Only trust poster paths and IDs from TMDB. A failed lookup must not discard a pick."""
@@ -165,3 +159,134 @@ def enrich(card, tmdb):
             card["poster"] = IMAGE_BASE + "/w342" + path
     except (ProviderError, OSError, TypeError, ValueError, KeyError, AttributeError):
         return
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RecommendationJob:
+    action: str
+    model: str = ""
+    prompt: str = ""
+    registration: int | None = None
+    language: str = ""
+    conversation_id: int = 0
+    turns: tuple[tuple[str, list[Pick]], ...] = ()
+    views: dict[str, ShowView] | None = None
+
+@dataclass(slots=True, kw_only=True)
+class RecommendationWorker:
+    plan: Plan
+    profile: ProtectedFile
+    journal: "Journal"
+    tmdb: "MetadataService"
+    logger: logging.Logger
+    cancel: Event
+    completed: SignalInstance
+
+    def execute(self, job: RecommendationJob) -> dict[str, Any]:
+        if job.action == "login":
+            return self.plan.run(job.action, self.cancel, job.registration)
+        if job.action not in ("ask", "preview"):
+            return self.plan.run(job.action, self.cancel)
+        data = request_data(self.profile.read(), job.prompt, job.language, job.turns, self.journal, job.views)
+        if job.action == "preview":
+            return {"preview": json.dumps(data, ensure_ascii=False, indent=2)}
+        payload = dict(model=job.model, instructions=INSTRUCTIONS,
+                       input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))])
+        cards = parse_cards(self.plan.run(job.action, self.cancel, payload))
+        shown = {card["key"] for _, picks in job.turns for card in picks}
+        cards = [card for card in cards if card["key"] not in shown]
+        if not cards:
+            raise Failure("repeated")
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(lambda card: enrich(card, self.tmdb), cards))
+        return dict(cards=cards, prompt=job.prompt, conversation_id=job.conversation_id)
+
+    def run(self, job: RecommendationJob) -> None:
+        try:
+            result = self.execute(job)
+        except Failure as exc:
+            result = dict(error=exc.args[0], http=exc.args[1] if len(exc.args) > 1 else 0)
+        except ImportError:
+            result = dict(error="setup")
+        except OSError:
+            result = dict(error="network")
+        except Exception:
+            # Always clear busy state, including unexpected provider failures.
+            self.logger.exception("Recommendation job failed")
+            result = dict(error="service")
+        try:
+            self.completed.emit(result)
+        except RuntimeError:
+            pass  # The window closed during the request.
+
+class DetailKey(NamedTuple):
+    key: str
+    reference: str
+    epoch: int
+    online: bool
+    poster: str
+    genres: tuple[str, ...]
+
+class PickDetails:
+    def __init__(self, *, tmdb, lifetime, ready, updated, logger):
+        self.tmdb = tmdb
+        self.lifetime = lifetime
+        self.ready = ready
+        self.updated = updated
+        self.logger = logger
+        self._images = ThreadPoolExecutor(max_workers=3, thread_name_prefix="pick-metadata")
+        self._pending: set[DetailKey] = set()
+        self._details: dict[DetailKey, tuple[float, dict[str, Any]]] = {}
+
+    def shutdown(self):
+        self._images.shutdown(wait=False, cancel_futures=True)
+
+    def request(self, key, source, online):
+        tmdb = self.tmdb
+        epoch = tmdb.cache_epoch
+        identity = DetailKey(key, source.get("tmdbRef", ""), epoch, online, source.get("poster", ""),
+                             tuple(source.get("genres", ())))
+        until, result = self._details.get(identity, (0, {}))
+        if identity in self._pending or time.monotonic() < until:
+            return result
+        self._pending.add(identity)
+        card = source.copy()
+
+        def work():
+            result: dict[str, Any] = {}
+            try:
+                if epoch != tmdb.cache_epoch or self.lifetime.closing:
+                    return
+                needs_genres = not card.get("genres") or card.get("genreLocale", tmdb.locale) != tmdb.locale
+                if needs_genres and card.get("tmdbRef"):
+                    cached = tmdb.cached({"tmdb_ref": card["tmdbRef"]}) or {}
+                    if cached.get("genres"):
+                        card["genres"] = genre_names(cached["genres"])
+                        needs_genres = False
+                reason = enrich(card, tmdb) if online and (not card.get("poster") or needs_genres) else ""
+                result = {
+                    field_name: card[field_name]
+                    for field_name in ("rating", "url", "tmdbRef", "genres") if card.get(field_name)
+                }
+                result["needsToken"] = reason == "token"
+                result["posterUrl"] = tmdb.pick_poster(card.get("poster", ""), card.get("tmdbRef", ""), epoch, online)
+            except (OSError, ValueError, TypeError, KeyError):
+                self.logger.debug("Recommendation details unavailable", exc_info=True)
+            finally:
+                try:
+                    self.ready.emit((identity, result))
+                except RuntimeError:
+                    pass
+
+        self._images.submit(work)
+        return result
+
+    def publish(self, payload):
+        identity, result = payload
+        self._pending.discard(identity)
+        if self.lifetime.closing or identity.epoch != self.tmdb.cache_epoch:
+            return
+        lifetime = 3600 if result.get("posterUrl") else 60
+        if len(self._details) >= 256:
+            self._details.pop(next(iter(self._details)))
+        self._details[identity] = time.monotonic() + lifetime, result
+        self.updated.emit(identity.key)

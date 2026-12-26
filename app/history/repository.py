@@ -7,14 +7,15 @@ import uuid
 from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
-from history import parse_day
-from history.sampling import LiveSession
+from history import SAVE_PROGRESS, parse_day
+
+if TYPE_CHECKING:
+    from journal import LiveSession
 from i18n import tr
-from library.models import IndexedPath, PlaybackProgress
+from library import IndexedPath, PlaybackProgress
 from media import normalize_key
-
 
 class LibraryEntry(NamedTuple):
     id: str
@@ -27,7 +28,6 @@ class LibraryEntry(NamedTuple):
     @property
     def is_watched(self) -> bool:
         return self.watch_count > 0
-
 
 class HistoryRepository:
     def __init__(self, directory):
@@ -45,39 +45,7 @@ class HistoryRepository:
 
     @staticmethod
     def _create_tables(db):
-        db.executescript("""
-                CREATE TABLE IF NOT EXISTS fingerprints (
-                    path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, digest TEXT,
-                    title_id TEXT, kind TEXT, folder TEXT);
-                CREATE TABLE IF NOT EXISTS moved_paths (path TEXT PRIMARY KEY, target TEXT);
-                CREATE TABLE IF NOT EXISTS original_titles (id TEXT PRIMARY KEY, folder TEXT);
-                CREATE TABLE IF NOT EXISTS discovered (path TEXT PRIMARY KEY, added REAL);
-                CREATE TABLE IF NOT EXISTS retained_movies (
-                    id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT NOT NULL, added REAL);
-                CREATE TABLE IF NOT EXISTS retained_series (
-                    id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT NOT NULL, added REAL,
-                    kind TEXT NOT NULL, episodes TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS cleared_movies (id TEXT PRIMARY KEY, cleared REAL NOT NULL);
-                CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value TEXT);
-                CREATE TABLE IF NOT EXISTS library_entries (
-                    id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
-                    added REAL NOT NULL, watched INTEGER NOT NULL, tmdb_ref TEXT NOT NULL DEFAULT '',
-                    UNIQUE(kind, title COLLATE NOCASE));
-                CREATE TABLE IF NOT EXISTS personal_ratings (
-                    id TEXT PRIMARY KEY, score INTEGER NOT NULL CHECK(score BETWEEN 1 AND 10),
-                    updated REAL NOT NULL);
-                CREATE TABLE IF NOT EXISTS progress (path TEXT PRIMARY KEY, updated REAL,
-                    position REAL, duration REAL, finished INT);
-                CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, path TEXT, series TEXT,
-                    title TEXT, label TEXT, started REAL, seconds REAL, day TEXT, finished INT,
-                    source_id TEXT);
-                CREATE INDEX IF NOT EXISTS calendar ON sessions(day);
-                CREATE TABLE IF NOT EXISTS recording_offsets (
-                    source_id TEXT PRIMARY KEY, excluded_through REAL NOT NULL, credited REAL NOT NULL);
-                CREATE TABLE IF NOT EXISTS removed_sessions (source_id TEXT PRIMARY KEY);
-                CREATE TABLE IF NOT EXISTS ledger_state (path TEXT PRIMARY KEY, offset INTEGER,
-                    size INTEGER, mtime REAL, ino INTEGER, tail BLOB);
-            """)
+        db.executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
         db.execute("CREATE TABLE IF NOT EXISTS session_revision (id INTEGER PRIMARY KEY, revision INTEGER)")
         db.execute("INSERT OR IGNORE INTO session_revision VALUES(1,0)")
         for operation in ("INSERT", "UPDATE", "DELETE"):
@@ -87,25 +55,25 @@ class HistoryRepository:
 
     @staticmethod
     def _migrate(db):
-        if "tmdb_ref" not in {row[1] for row in db.execute("PRAGMA table_info(library_entries)")}:
+        def columns(table):
+            return {row[1] for row in db.execute(f"PRAGMA table_xinfo({table})")}
+
+        if "tmdb_ref" not in columns("library_entries"):
             db.execute("ALTER TABLE library_entries ADD COLUMN tmdb_ref TEXT NOT NULL DEFAULT ''")
-        columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
-        if "source_id" not in columns:
+        sessions = columns("sessions")
+        if "source_id" not in sessions:
             db.execute("ALTER TABLE sessions ADD COLUMN source_id TEXT")
         # A generated column covers existing databases and both recording paths.
         # SQLite stores the generated keys in the index, including pre-migration rows.
-        if "playback_id" not in {row[1] for row in db.execute("PRAGMA table_xinfo(sessions)")}:
+        if "playback_id" not in sessions:
             db.execute("""ALTER TABLE sessions ADD COLUMN playback_id TEXT AS (
                     CASE WHEN instr(source_id, '|') > 0
                     THEN substr(source_id, 1, instr(source_id, '|') - 1) END) VIRTUAL""")
         db.execute("CREATE INDEX IF NOT EXISTS sessions_playback ON sessions(playback_id)")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sessions_source ON sessions(source_id)")
-        db.execute(
-            "CREATE INDEX IF NOT EXISTS completed_sessions ON sessions(path, source_id) "
-            "WHERE finished=1 AND seconds>0"
-        )
-        ledger_columns = {row[1] for row in db.execute("PRAGMA table_info(ledger_state)")}
-        if "tail" not in ledger_columns:
+        db.execute("CREATE INDEX IF NOT EXISTS completed_sessions ON sessions(path, source_id) "
+                   "WHERE finished=1 AND seconds>0")
+        if "tail" not in columns("ledger_state"):
             db.execute("ALTER TABLE ledger_state ADD COLUMN tail BLOB")
 
     @contextmanager
@@ -115,19 +83,17 @@ class HistoryRepository:
 
     def save(self, name, value):
         changes = {name: value}
-        if (
-            name == "features"
-            and value.get("record")
-            and not self.options.get("features", {}).get("record", True)
-        ):
+        if (name == "features" and value.get("record") and not self.options.get("features", {}).get("record", True)):
             # Persist the new policy and its boundary in a single transaction.
             changes["record_since"] = int(time.time())
         with self.db() as db:
-            db.executemany(
-                "INSERT OR REPLACE INTO options VALUES (?,?)",
-                ((key, json.dumps(item)) for key, item in changes.items()),
-            )
+            self._write_options(db, changes)
         self.options.update(changes)
+
+    @staticmethod
+    def _write_options(db, changes):
+        db.executemany("INSERT OR REPLACE INTO options VALUES (?,?)",
+                       ((key, json.dumps(item)) for key, item in changes.items()))
 
     @staticmethod
     def _save_card(db, show, prior, moved=None):
@@ -141,8 +107,7 @@ class HistoryRepository:
         saved = json.loads(prior[5]) if prior and prior[4] == show["kind"] else {}
         absent = {
             normalize_key(path): (path, stamp)
-            for path, stamp in saved.items()
-            if normalize_key(path) not in (moved or {})
+            for path, stamp in saved.items() if normalize_key(path) not in (moved or {})
         }
         paths = {}
         for episode in show["episodes"]:
@@ -165,28 +130,18 @@ class HistoryRepository:
                 saved = movies if show["kind"] == "movie" else series
                 absent = self._save_card(db, show, saved.pop(show["id"], None), self.moved_paths)
                 if absent:
-                    missing.append(
-                        (
-                            show["id"],
-                            show["show_dir"],
-                            show["root"],
-                            show.get("added", 0),
-                            show["kind"],
-                            absent,
-                        )
-                    )
+                    key, path, root = show["id"], show["show_dir"], show["root"]
+                    missing.append((key, path, root, show.get("added", 0), show["kind"], absent))
         missing.extend((key, path, root, added, "movie", None) for key, path, root, added in movies.values())
         missing.extend(
-            (key, path, root, added, kind, json.loads(data))
-            for key, path, root, added, kind, data in series.values()
-        )
+            (key, path, root, added, kind, json.loads(data)) for key, path, root, added, kind, data in series.values())
         return missing
 
     def retain_title(self, show):
         """Ensure the card and per-episode resume data are durable before Storage deletes files."""
         table = "retained_movies" if show["kind"] == "movie" else "retained_series"
         with self.db() as db:
-            prior = db.execute(f"SELECT * FROM {table} WHERE id=?", (show["id"],)).fetchone()
+            prior = db.execute(f"SELECT * FROM {table} WHERE id=?", (show["id"], )).fetchone()
             self._save_card(db, show, prior)
             for episode in show["episodes"]:
                 progress = episode.get("progress")
@@ -195,72 +150,46 @@ class HistoryRepository:
 
     @staticmethod
     def _save_progress(db, path, progress):
-        db.execute(
-            """
-            INSERT INTO progress VALUES (?,?,?,?,?)
-            ON CONFLICT(path) DO UPDATE SET updated=excluded.updated,
-                position=excluded.position, duration=excluded.duration, finished=excluded.finished
-            WHERE progress.updated < excluded.updated
-        """,
-            (path, progress["updated"], progress["position"], progress["duration"], progress["finished"]),
-        )
+        db.execute(SAVE_PROGRESS,
+                   (path, progress["updated"], progress["position"], progress["duration"], progress["finished"]))
 
     def _remove_title_options(self, db, keys):
-        updates = {}
+        groups = self.options.get("collections", {})
+        remaining = {name: [k for k in members if k not in keys] for name, members in groups.items()}
+        changes = {"collections": remaining} if remaining != groups else {}
         for name in ("matches", "following"):
             before = self.options.get(name, {})
             if before.keys() & keys:
-                updates[name] = {
-                    option_key: option_value
-                    for option_key, option_value in before.items()
-                    if option_key not in keys
-                }
-                db.execute("INSERT OR REPLACE INTO options VALUES (?,?)", (name, json.dumps(updates[name])))
-        return updates
+                changes[name] = {k: v for k, v in before.items() if k not in keys}
+        self._write_options(db, changes)
+        return changes
 
     def remove_titles(self, keys, erase):
-        groups = self.options.get("collections", {})
-        remaining = {name: [key for key in members if key not in keys] for name, members in groups.items()}
         with self.db() as db:
             updates = self._remove_title_options(db, set(keys))
             now = time.time()
             for key in keys:
-                row = db.execute(
-                    "DELETE FROM retained_movies WHERE id=? RETURNING path, NULL", (key,)
-                ).fetchone()
+                row = db.execute("DELETE FROM retained_movies WHERE id=? RETURNING path, NULL", (key, )).fetchone()
                 if not row:
-                    row = db.execute(
-                        "DELETE FROM retained_series WHERE id=? RETURNING path, episodes", (key,)
-                    ).fetchone()
+                    row = db.execute("DELETE FROM retained_series WHERE id=? RETURNING path, episodes",
+                                     (key, )).fetchone()
                 if not row:
                     raise ValueError(tr("Обновите библиотеку и повторите попытку"))
-                db.execute("DELETE FROM original_titles WHERE id=?", (key,))
-                db.execute(
-                    "DELETE FROM moved_paths WHERE target IN (SELECT path FROM fingerprints WHERE title_id=?)",
-                    (key,),
-                )
-                db.execute("DELETE FROM fingerprints WHERE title_id=?", (key,))
+                db.execute("DELETE FROM original_titles WHERE id=?", (key, ))
+                db.execute("DELETE FROM moved_paths WHERE target IN (SELECT path FROM fingerprints WHERE title_id=?)",
+                           (key, ))
+                db.execute("DELETE FROM fingerprints WHERE title_id=?", (key, ))
                 if erase:
                     paths = json.loads(row[1]) if row[1] else [row[0]]
                     if row[1]:
-                        db.execute("DELETE FROM sessions WHERE series=?", (key,))
+                        db.execute("DELETE FROM sessions WHERE series=?", (key, ))
                     else:
-                        db.execute(
-                            "DELETE FROM sessions WHERE series=? OR path=?", (key, normalize_key(row[0]))
-                        )
+                        db.execute("DELETE FROM sessions WHERE series=? OR path=?", (key, normalize_key(row[0])))
                     # Zero marks override older resume data without editing mpv's files.
-                    db.executemany(
-                        "INSERT OR REPLACE INTO progress VALUES (?,?,0,0,0)",
-                        [(normalize_key(path), now) for path in paths],
-                    )
+                    db.executemany("INSERT OR REPLACE INTO progress VALUES (?,?,0,0,0)",
+                                   [(normalize_key(path), now) for path in paths])
                     db.execute("INSERT OR REPLACE INTO cleared_movies VALUES (?,?)", (key, now))
-            if remaining != groups:
-                db.execute(
-                    "INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),)
-                )
         self.options.update(updates)
-        if remaining != groups:
-            self.options["collections"] = remaining
 
     def play_counts(self):
         # A playback spanning midnight has a row per day, with the same ID before "|".
@@ -277,9 +206,7 @@ class HistoryRepository:
     def library_extras(self) -> tuple[list[LibraryEntry], dict[str, int]]:
         # Keep the legacy SQLite column named watched for older installations.
         with self.db() as db:
-            entries = db.execute(
-                "SELECT id, kind, title, added, watched, tmdb_ref FROM library_entries"
-            ).fetchall()
+            entries = db.execute("SELECT id, kind, title, added, watched, tmdb_ref FROM library_entries").fetchall()
             ratings = dict(db.execute("SELECT id, score FROM personal_ratings ORDER BY updated DESC"))
         return [LibraryEntry(*entry) for entry in entries], ratings
 
@@ -288,7 +215,7 @@ class HistoryRepository:
         if score:
             db.execute("INSERT OR REPLACE INTO personal_ratings VALUES (?,?,?)", (key, score, time.time()))
         else:
-            db.execute("DELETE FROM personal_ratings WHERE id=?", (key,))
+            db.execute("DELETE FROM personal_ratings WHERE id=?", (key, ))
 
     def rate(self, key, score):
         with self.db() as db:
@@ -297,43 +224,28 @@ class HistoryRepository:
     def save_entry(self, key, kind, title, watch_count, score, tmdb_ref=""):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            if any(
-                name.casefold() == title.casefold() or (tmdb_ref and ref == tmdb_ref)
-                for name, ref in db.execute(
-                    "SELECT title, tmdb_ref FROM library_entries WHERE kind=? AND id<>?", (kind, key)
-                )
-            ):
+            if any(name.casefold() == title.casefold() or (tmdb_ref and ref == tmdb_ref)
+                   for name, ref in db.execute("SELECT title, tmdb_ref FROM library_entries WHERE kind=? AND id<>?", (
+                       kind, key))):
                 raise ValueError(tr("Такая запись уже есть"))
             if key:
-                if not db.execute(
-                    "UPDATE library_entries SET kind=?, title=?, watched=?, tmdb_ref=? WHERE id=?",
-                    (kind, title, watch_count, tmdb_ref, key),
-                ).rowcount:
+                if not db.execute("UPDATE library_entries SET kind=?, title=?, watched=?, tmdb_ref=? WHERE id=?",
+                                  (kind, title, watch_count, tmdb_ref, key)).rowcount:
                     raise ValueError(tr("Обновите библиотеку и повторите попытку"))
             else:
                 key = "entry:" + uuid.uuid4().hex
-                db.execute(
-                    "INSERT INTO library_entries VALUES (?,?,?,?,?,?)",
-                    (key, kind, title, time.time(), watch_count, tmdb_ref),
-                )
+                db.execute("INSERT INTO library_entries VALUES (?,?,?,?,?,?)",
+                           (key, kind, title, time.time(), watch_count, tmdb_ref))
             self._rate(db, key, score)
         return key
 
     def remove_entry(self, key):
-        groups = self.options.get("collections", {})
-        remaining = {name: [item for item in members if item != key] for name, members in groups.items()}
         with self.db() as db:
-            if not db.execute("DELETE FROM library_entries WHERE id=?", (key,)).rowcount:
+            if not db.execute("DELETE FROM library_entries WHERE id=?", (key, )).rowcount:
                 return False
             self._rate(db, key, 0)
             updates = self._remove_title_options(db, {key})
-            if remaining != groups:
-                db.execute(
-                    "INSERT OR REPLACE INTO options VALUES ('collections',?)", (json.dumps(remaining),)
-                )
         self.options.update(updates)
-        if remaining != groups:
-            self.options["collections"] = remaining
         return True
 
     def discover(self, shows):
@@ -361,13 +273,9 @@ class HistoryRepository:
     def mark(self, episodes, is_watched):
         now = time.time()
         with self.db() as db:
-            db.executemany(
-                "INSERT OR REPLACE INTO progress VALUES (?,?,0,0,?)",
-                [
-                    (normalize_key(episode["path"]), now + i / 1000000, is_watched)
-                    for i, episode in enumerate(episodes)
-                ],
-            )
+            db.executemany("INSERT OR REPLACE INTO progress VALUES (?,?,0,0,?)",
+                           [(normalize_key(episode["path"]), now + i / 1000000, is_watched)
+                            for i, episode in enumerate(episodes)])
 
     def merge(self, entries: dict[str, PlaybackProgress], index: dict[str, IndexedPath]) -> None:
         # An external deletion has no Storage confirmation to save mpv's
@@ -385,13 +293,11 @@ class HistoryRepository:
                 if not done and not position:
                     entries.pop(path, None)
                 else:
-                    entries[path] = dict(
-                        position=position, duration=duration, finished=bool(done), updated=stamp
-                    )
+                    entries[path] = dict(position=position, duration=duration, finished=bool(done), updated=stamp)
             for path, progress in missing.items():
                 self._save_progress(db, path, progress)
 
-    def save_session(self, session: LiveSession) -> int | None:
+    def save_session(self, session: "LiveSession") -> int | None:
         with self.db() as db:
             flags = self.options.get("features", {})
             session_id = session["id"]
@@ -399,17 +305,10 @@ class HistoryRepository:
                 row = db.execute(
                     """INSERT OR REPLACE INTO sessions
                     (id, path, series, title, label, started, seconds, day, finished, source_id)
-                    VALUES (:id,:path,:series,:title,:label,:started,:seconds,:day,:finished,:source_id)""",
-                    session,
-                )
+                    VALUES (:id,:path,:series,:title,:label,:started,:seconds,:day,:finished,:source_id)""", session)
                 session_id = row.lastrowid
             if flags.get("progress", True):
-                db.execute(
-                    """INSERT INTO progress VALUES (:path,:updated,:position,:duration,:finished)
-                    ON CONFLICT(path) DO UPDATE SET updated=excluded.updated, position=excluded.position,
-                    duration=excluded.duration, finished=excluded.finished WHERE updated < excluded.updated""",
-                    session,
-                )
+                self._save_progress(db, session["path"], session)
         return session_id
 
     def remove_history(self, key, series, all_days):
@@ -422,24 +321,20 @@ class HistoryRepository:
             db.execute("BEGIN IMMEDIATE")
             # Recheck the selected row in case the library changed during confirmation.
             if not db.execute(
-                """SELECT 1 FROM sessions WHERE day=? AND file_key(path)=?
-                                 AND coalesce(series,'')=?""",
-                (day, path, series),
-            ).fetchone():
+                    """SELECT 1 FROM sessions WHERE day=? AND file_key(path)=?
+                                 AND coalesce(series,'')=?""", (day, path, series)).fetchone():
                 return None
             args: tuple[str, ...]
             if all_days and series:
-                where, args = "series=?", (series,)
+                where, args = "series=?", (series, )
             elif all_days:
-                where, args = "file_key(path)=? AND coalesce(series,'')=''", (path,)
+                where, args = "file_key(path)=? AND coalesce(series,'')=''", (path, )
             else:
                 where, args = "day=? AND file_key(path)=?", (day, path)
             # The external ledger can be rotated or replayed. Keep only the IDs
             # of erased daily segments so later watches of the same file still count.
             db.execute(
                 f"""INSERT OR IGNORE INTO removed_sessions
-                           SELECT source_id FROM sessions WHERE {where} AND source_id LIKE 'lua:%'""",
-                args,
-            )
+                           SELECT source_id FROM sessions WHERE {where} AND source_id LIKE 'lua:%'""", args)
             removed = db.execute(f"DELETE FROM sessions WHERE {where} RETURNING id", args).fetchall()
         return {row[0] for row in removed}

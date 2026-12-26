@@ -39,6 +39,44 @@ class LibraryTests(unittest.TestCase):
         entry = dict(path=str(path), position=position, duration=duration, updated=5, **extra)
         self.history.write_text(json.dumps({"entries": {"a": entry}}), encoding="utf-8")
 
+    def test_custom_script_paths_and_empty_overrides_keep_their_own_roots(self):
+        config, state = self.root / "cfg", self.root / "state"
+        options = config / "script-opts"
+        options.mkdir(parents=True)
+        (options / "intro_skip.conf").write_text(
+            "cache_file=\ntoken_file=~~/private/settings\nhelper_path=~~state/helper.py\n", encoding="utf-8"
+        )
+        (options / "resume_last.conf").write_text("state_file=~~state/progress.json\n", encoding="utf-8")
+        settings = load_settings(config, state)
+        # Windows TEMP can use an 8.3 alias. Settings return canonical paths.
+        config, state = config.resolve(), state.resolve()
+        self.assertEqual(settings["intro_cache_file"], str(state / "intro_skip_cache.json"))
+        self.assertEqual(settings["intro_token_file"], str(config / "private" / "settings"))
+        self.assertEqual(settings["intro_helper_file"], str(state / "helper.py"))
+        self.assertEqual(settings["resume_state_file"], str(state / "progress.json"))
+        self.assertIsNone(settings["resume_legacy_state_file"])
+
+    def test_scan_reuses_unchanged_titles_and_respects_nested_roots(self):
+        series = str(self.series)
+        films = str(self.series / "Films")
+        self.add("Series A", "S2/E03.mkv")
+        self.add("Series A", "E02.mkv")
+        self.add("Films", "First.mp4")
+        self.add("Films", "Second/Movie.mkv")
+        self.add("Films", "Second/Trailer.mkv")
+        self.add("Films", "Second/Extras/Behind.mkv")
+        self.add("Films", ".hidden.mkv")
+        def scan(previous=None):
+            return media.scan_library([series, films], previous, {films: "movie"})
+        first = scan()
+        self.assertEqual([r["episode_count"] for r in first["roots"]], [2, 2])
+        self.assertEqual([s["folder"] for s in first["shows"]], ["Series A", "First", "Movie"])
+        self.assertIs(scan(first)["shows"], first["shows"])
+        self.add("Series A", "S2/E04.mkv")
+        changed = scan(first)
+        self.assertEqual(changed["episode_count"], 5)
+        self.assertIs(changed["shows"][1], first["shows"][1])
+
     @unittest.skipUnless(os.name == "nt", "Windows paths")
     def test_drive_root_and_network_share_round_trip_without_scanning(self):
         paths = ["X:\\", r"\\sample-server\shows\Подборка #2"]
@@ -816,7 +854,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.app.libraryCard(0)["displayTitle"], "Alpha")
 
     def test_file_diagnostics_exclude_exception_contents_and_paths(self):
-        from diagnostics import setup_logger
+        from desktop.lifecycle import setup_logger
         logger = setup_logger(str(self.root))
         try:
             try:
@@ -881,6 +919,29 @@ class LibraryTests(unittest.TestCase):
         raw.update(idle=False, path="file.mkv")
         self.app.components.now_playing.sync()
         self.assertFalse(self.app.status["player"]["idle"])
+
+    def test_combined_refresh_and_rescan_publish_one_outcome(self):
+        components = self.app.components
+        for error in ("", "synthetic failure"):
+            components.scan_state.refresh_busy = components.scan_state.rescan_busy = True
+            self.messages.clear()
+            components.scans._finish_requests({"refresh", "rescan"}, error)
+            self.assertFalse(self.app.refreshBusy or self.app.rescanBusy)
+            self.assertEqual(self.messages, [] if error else ["success"])
+
+    def test_current_season_precedes_progress_then_falls_back_to_season_records(self):
+        lookups = self.app.components.views.lookups
+        show = dict(id="demo", episodes=[dict(season=1), dict(season=2), dict(season=1)],
+                    seasons=[dict(season=4)], progress=dict(active_season=2))
+        with patch.object(self.app.tmdb, "request_episode_ratings") as request:
+            lookups.request_show_ratings(show)
+            request.assert_called_with(show, [2, 1], priority=False)
+            self.app.components.session.view["current"] = dict(showId="demo", season=1)
+            lookups.request_show_ratings(show)
+            request.assert_called_with(show, [1, 2], priority=False)
+            show["episodes"] = [None, dict(season="invalid")]
+            lookups.request_show_ratings(show)
+            request.assert_called_with(show, [4], priority=False)
 
     def test_no_false_success_after_failed_rescan(self):
         with self.assertLogs("test", level="ERROR"), patch.object(self.app.library, "build", side_effect=OSError("test")):

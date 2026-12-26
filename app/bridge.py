@@ -3,14 +3,34 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Callable
+from functools import partial
+from typing import Any, Concatenate, ParamSpec, TypeVar
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from config import APP_VERSION
+from desktop import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowEvents
 from desktop.application import Desktop
-from desktop.events import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowEvents
 
+def view(kind: type, read: Callable[[Desktop], Any], notify: Signal) -> Property:
+    return Property(kind, lambda bridge: read(bridge.components), notify=notify)
+
+R = TypeVar("R")
+P = ParamSpec("P")
+
+def action(name: str, target: Callable[[Desktop], Callable[P, R]], *args: type,
+           result: type | None = None) -> Callable[Concatenate[ControlBridge, P], R]:
+    """Expose a controller method as a Qt slot on this window's bridge."""
+    def invoke(bridge: ControlBridge, /, *values: P.args, **kwargs: P.kwargs) -> R:
+        return target(bridge.components)(*values, **kwargs)
+
+    invoke.__name__ = name
+    Slot(*args, result=result)(invoke)
+    return invoke
+
+def command(name: str, action_name: str) -> Callable[[ControlBridge], None]:
+    return action(name, lambda app: partial(app.commands.send, action_name))
 
 class ControlBridge(QObject):
     pageChanged = Signal()
@@ -49,34 +69,24 @@ class ControlBridge(QObject):
     activityChanged = Signal()
     countdownChanged = Signal()
 
-    def __init__(
-        self,
-        config_dir: str | None = None,
-        state_dir: str | None = None,
-        mpv_exe: str | None = None,
-        extra_args: list[str] | None = None,
-        logger: logging.Logger | None = None,
-        parent: QObject | None = None,
-        external_pipe: str | None = None,
-    ):
+    def __init__(self, config_dir: str | None = None, state_dir: str | None = None, mpv_exe: str | None = None,
+                 extra_args: list[str] | None = None, logger: logging.Logger | None = None,
+                 parent: QObject | None = None, external_pipe: str | None = None):
         super().__init__(parent)
-        self.components = Desktop(
-            parent=self,
-            events=WindowEvents(self),
-            config_dir=config_dir,
-            state_dir=state_dir,
-            mpv_exe=mpv_exe,
-            extra_args=extra_args,
-            logger=logger,
-            external_pipe=external_pipe,
-        )
+        self.components = Desktop(parent=self, events=WindowEvents(self), config_dir=config_dir, state_dir=state_dir,
+                                  mpv_exe=mpv_exe, extra_args=extra_args, logger=logger, external_pipe=external_pipe)
         self.settings = self.components.settings
         self.logger = self.components.logger
         self.player_manager = self.components.player_manager
         self.library = self.components.library
         self.journal = self.components.journal
         self.tmdb = self.components.tmdb
+        self.enable_async_scans = self.components.scans.enable_async_scans
+        self.enable_async_commands = self.components.commands.enable_async_commands
         self._connect_signals()
+
+    def initialize(self) -> None:
+        self.components.loop.initialize()
 
     def _connect_signals(self) -> None:
         self.checksFinished.connect(self._on_checks_finished)
@@ -89,261 +99,113 @@ class ControlBridge(QObject):
         self.playerChanged.connect(self._notify_panel)
         self.busyChanged.connect(self._discard_obsolete_commands)
 
-    page = Property(str, lambda self: self.components.location.page, notify=pageChanged)
-    navSection = Property(str, lambda self: self.components.location.nav_section, notify=navSectionChanged)
-    search = Property(str, lambda self: self.components.location.search, notify=searchChanged)
-    headerTitle = Property(str, lambda self: self.components.location.header_title, notify=headerChanged)
-    headerSubtitle = Property(
-        str, lambda self: self.components.location.header_subtitle, notify=headerChanged
-    )
-    continueShows = Property(
-        QVARIANT_LIST, lambda self: self.components.catalog.continue_cards, notify=continueShowsChanged
-    )
-    libraryShows = Property(
-        QVARIANT_LIST, lambda self: self.components.catalog.visible_cards, notify=libraryShowsChanged
-    )
-    counts = Property(QVARIANT_MAP, lambda self: self.components.catalog.counts, notify=countsChanged)
-    selectedShow = Property(
-        QVARIANT_MAP, lambda self: self.components.location.selected_view or {}, notify=selectedShowChanged
-    )
-    status = Property(QVARIANT_MAP, lambda self: self.components.status_page.report, notify=statusChanged)
-    metaFetching = Property(
-        bool, lambda self: self.components.scan_state.fetching_metadata, notify=metaChanged
-    )
-    loading = Property(bool, lambda self: self.components.scan_state.loading, notify=loadingChanged)
-    libraryError = Property(
-        str, lambda self: self.components.scan_state.library_error, notify=libraryErrorChanged
-    )
-    refreshBusy = Property(bool, lambda self: self.components.scan_state.refresh_busy, notify=busyChanged)
-    rescanBusy = Property(bool, lambda self: self.components.scan_state.rescan_busy, notify=busyChanged)
-    checksBusy = Property(bool, lambda self: self.components.status_page.checks_busy, notify=busyChanged)
-    cacheBusy = Property(str, lambda self: self.components.cleanup.cache_busy, notify=busyChanged)
-    playerBusy = Property(bool, lambda self: self.components.session.busy, notify=busyChanged)
-    busyText = Property(str, lambda self: self.components.session.busy_text, notify=busyChanged)
+    page = view(str, lambda app: app.location.page, pageChanged)
+    navSection = view(str, lambda app: app.location.nav_section, navSectionChanged)
+    search = view(str, lambda app: app.location.search, searchChanged)
+    headerTitle = view(str, lambda app: app.location.header_title, headerChanged)
+    headerSubtitle = view(str, lambda app: app.location.header_subtitle, headerChanged)
+    continueShows = view(QVARIANT_LIST, lambda app: app.catalog.continue_cards, continueShowsChanged)
+    libraryShows = view(QVARIANT_LIST, lambda app: app.catalog.visible_cards, libraryShowsChanged)
+    counts = view(QVARIANT_MAP, lambda app: app.catalog.counts, countsChanged)
+    selectedShow = view(QVARIANT_MAP, lambda app: app.location.selected_view or {}, selectedShowChanged)
+    status = view(QVARIANT_MAP, lambda app: app.status_page.report, statusChanged)
+    metaFetching = view(bool, lambda app: app.scan_state.fetching_metadata, metaChanged)
+    loading = view(bool, lambda app: app.scan_state.loading, loadingChanged)
+    libraryError = view(str, lambda app: app.scan_state.library_error, libraryErrorChanged)
+    refreshBusy = view(bool, lambda app: app.scan_state.refresh_busy, busyChanged)
+    rescanBusy = view(bool, lambda app: app.scan_state.rescan_busy, busyChanged)
+    checksBusy = view(bool, lambda app: app.status_page.checks_busy, busyChanged)
+    cacheBusy = view(str, lambda app: app.cleanup.cache_busy, busyChanged)
+    playerBusy = view(bool, lambda app: app.session.busy, busyChanged)
+    busyText = view(str, lambda app: app.session.busy_text, busyChanged)
     version = Property(str, lambda self: APP_VERSION, constant=True)
-    player = Property(QVARIANT_MAP, lambda self: self.components.session.view, notify=playerChanged)
+    player = view(QVARIANT_MAP, lambda app: app.session.view, playerChanged)
     recommendations = Property(QObject, lambda self: self.components.recommendations, constant=True)
-    libraryRows = Property(QObject, lambda self: self.components.cards.library_rows, constant=True)
-    librarySize = Property(int, lambda self: self.components.cards.library_size, notify=libraryShowsChanged)
-    latestCard = Property(
-        QVARIANT_MAP, lambda self: self.components.cards.latest_card, notify=continueShowsChanged
-    )
-    selectedOverview = Property(
-        QVARIANT_MAP, lambda self: self.components.cards.selected_overview, notify=selectedShowChanged
-    )
-    storage = Property(
-        QVARIANT_MAP, lambda self: self.components.storage_actions.storage, notify=storageChanged
-    )
-    libraryRoots = Property(
-        QVARIANT_LIST, lambda self: self.components.folders.library_roots, notify=rootsChanged
-    )
-    scanActive = Property(bool, lambda self: self.components.folders.scan_active, notify=scanActiveChanged)
-    statusOverview = Property(
-        QVARIANT_MAP, lambda self: self.components.status_page.status_overview, notify=statusChanged
-    )
+    libraryRows = Property(QObject, lambda self: self.components.catalog.rows, constant=True)
+    librarySize = view(int, lambda app: len(app.catalog.visible_cards), libraryShowsChanged)
+    latestCard = view(QVARIANT_MAP, lambda app: app.views.cards.continue_card(0), continueShowsChanged)
+    selectedOverview = view(QVARIANT_MAP, lambda app: app.views.cards.selected_overview, selectedShowChanged)
+    storage = view(QVARIANT_MAP, lambda app: app.storage_actions.storage, storageChanged)
+    libraryRoots = view(QVARIANT_LIST, lambda app: app.folders.library_roots, rootsChanged)
+    scanActive = view(bool, lambda app: app.folders.scan_active, scanActiveChanged)
+    statusOverview = view(QVARIANT_MAP, lambda app: app.status_page.status_overview, statusChanged)
     releases = Property(QObject, lambda self: self.components.calendar, constant=True)
-    playbackSummary = Property(
-        QVARIANT_MAP, lambda self: self.components.now_playing.playback_summary, notify=playerChanged
-    )
-    playerTime = Property(
-        QVARIANT_MAP, lambda self: self.components.now_playing.player_time, notify=playerChanged
-    )
-    playerPanel = Property(
-        QVARIANT_MAP, lambda self: self.components.now_playing.player_panel, notify=playerPanelChanged
-    )
-    playerIndicator = Property(
-        QVARIANT_MAP, lambda self: self.components.now_playing.player_indicator, notify=playerPanelChanged
-    )
-    embeddedVideo = Property(
-        bool, lambda self: self.components.controls.embedded_video, notify=playerPanelChanged
-    )
-    following = Property(
-        QSTRING_LIST, lambda self: self.components.preferences.following, notify=optionsChanged
-    )
-    languageId = Property(str, lambda self: self.components.preferences.language_id, notify=languageChanged)
-    translations = Property(
-        QVARIANT_MAP, lambda self: self.components.preferences.translations, notify=languageChanged
-    )
-    themeId = Property(str, lambda self: self.components.preferences.theme_id, notify=themeChanged)
-    features = Property(
-        QVARIANT_MAP, lambda self: self.components.preferences.features, notify=optionsChanged
-    )
-    subtitleStyle = Property(
-        QVARIANT_MAP, lambda self: self.components.styles.subtitle_style, notify=optionsChanged
-    )
-    rewindSeconds = Property(
-        int, lambda self: self.components.preferences.rewind_seconds, notify=optionsChanged
-    )
-    autoplay = Property(bool, lambda self: self.components.autoplay_actions.autoplay, notify=optionsChanged)
-    countdown = Property(
-        QVARIANT_MAP, lambda self: self.components.autoplay_actions.countdown, notify=countdownChanged
-    )
-    history = Property(
-        QVARIANT_MAP, lambda self: self.components.history_actions.history, notify=activityChanged
-    )
-    statistics = Property(
-        QVARIANT_MAP, lambda self: self.components.history_actions.statistics, notify=activityChanged
-    )
-    recordedYears = Property(
-        QVARIANT_LIST, lambda self: self.components.history_actions.recorded_years, notify=activityChanged
-    )
-    collections = Property(QVARIANT_MAP, lambda self: self.components.grid.collections, notify=optionsChanged)
-    filters = Property(QVARIANT_MAP, lambda self: self.components.grid.filters, notify=filtersChanged)
-    facets = Property(QVARIANT_MAP, lambda self: self.components.grid.facets, notify=filtersChanged)
+    playbackSummary = view(QVARIANT_MAP, lambda app: app.now_playing.playback_summary, playerChanged)
+    playerTime = view(QVARIANT_MAP, lambda app: app.now_playing.player_time, playerChanged)
+    playerPanel = view(QVARIANT_MAP, lambda app: app.now_playing.player_panel, playerPanelChanged)
+    playerIndicator = view(QVARIANT_MAP, lambda app: app.now_playing.playback_summary, playerPanelChanged)
+    embeddedVideo = view(bool, lambda app: app.controls.embedded_video, playerPanelChanged)
+    following = view(QSTRING_LIST, lambda app: app.preferences.following, optionsChanged)
+    languageId = view(str, lambda app: app.preferences.language_id, languageChanged)
+    translations = view(QVARIANT_MAP, lambda app: app.preferences.translations, languageChanged)
+    themeId = view(str, lambda app: app.preferences.theme_id, themeChanged)
+    features = view(QVARIANT_MAP, lambda app: app.preferences.features, optionsChanged)
+    subtitleStyle = view(QVARIANT_MAP, lambda app: app.styles.subtitle_style, optionsChanged)
+    rewindSeconds = view(int, lambda app: app.preferences.rewind_seconds, optionsChanged)
+    autoplay = view(bool, lambda app: app.autoplay_actions.autoplay, optionsChanged)
+    countdown = view(QVARIANT_MAP, lambda app: app.autoplay_actions.countdown, countdownChanged)
+    history = view(QVARIANT_MAP, lambda app: app.history_actions.history, activityChanged)
+    statistics = view(QVARIANT_MAP, lambda app: app.history_actions.statistics, activityChanged)
+    recordedYears = view(QVARIANT_LIST, lambda app: app.history_actions.recorded_years, activityChanged)
+    collections = view(QVARIANT_MAP, lambda app: app.views.grid.collections, optionsChanged)
+    filters = view(QVARIANT_MAP, lambda app: app.location.selected_filters, filtersChanged)
+    facets = view(QVARIANT_MAP, lambda app: app.catalog.available_filters, filtersChanged)
 
-    def initialize(self) -> None:
-        return self.components.loop.initialize()
-
-    @Slot(int, result=QVARIANT_MAP)
-    def libraryCard(self, index: int) -> dict[str, Any]:
-        return self.components.cards.library_card(index)
-
-    @Slot(int, result=QVARIANT_MAP)
-    def continueCard(self, index: int) -> dict[str, Any]:
-        return self.components.cards.continue_card(index)
-
-    @Slot(int, int, result=QVARIANT_MAP)
-    def selectedEpisode(self, season_index: int, index: int) -> dict[str, Any]:
-        return self.components.cards.selected_episode(season_index, index)
-
-    @Slot(str)
-    def revealEpisode(self, path):
-        return self.components.navigation.reveal_episode(path)
-
-    @Slot(result=QVARIANT_LIST)
-    def missingTitles(self):
-        return self.components.storage_actions.missing_titles()
-
-    @Slot(QSTRING_LIST, bool)
-    def removeMissingTitles(self, ids, erase):
-        return self.components.storage_actions.remove_missing_titles(ids, erase)
-
-    @Slot(str, result=QVARIANT_MAP)
-    def prepareDeletion(self, key):
-        return self.components.storage_actions.prepare_deletion(key)
-
-    @Slot()
-    def cancelDeletion(self):
-        return self.components.pages.cancel_deletion()
-
-    @Slot(str)
-    def confirmDeletion(self, token):
-        return self.components.storage_actions.confirm_deletion(token)
-
-    @Slot(result=QVARIANT_LIST)
-    def configuredFolders(self) -> list[dict[str, Any]]:
-        # Settings remain accessible before the first successful scan.
-        return self.components.folders.configured_folders()
-
-    @Slot(str, result=QUrl)
-    def folderUrl(self, path: str) -> QUrl:
-        return self.components.folders.folder_url(path)
-
-    @Slot(QUrl, result=QVARIANT_MAP)
-    def selectedFolder(self, url: QUrl) -> dict[str, Any]:
-        return self.components.folders.selected_folder(url)
-
-    @Slot(QVARIANT_LIST, result=str)
-    def saveLibraryFolders(self, folders: list[dict[str, str]]) -> str:
-        return self.components.folders.save_library_folders(folders)
-
-    @Slot(int, result=QVARIANT_MAP)
-    def introEntry(self, index: int) -> dict[str, Any]:
-        return self.components.status_page.intro_entry(index)
-
-    def enable_async_scans(self) -> None:
-        return self.components.scans.enable_async_scans()
+    libraryCard = action("libraryCard", lambda app: app.views.cards.library_card, int, result=QVARIANT_MAP)
+    continueCard = action("continueCard", lambda app: app.views.cards.continue_card, int, result=QVARIANT_MAP)
+    selectedEpisode = action("selectedEpisode", lambda app: app.views.cards.selected_episode, int, int,
+                             result=QVARIANT_MAP)
+    revealEpisode = action("revealEpisode", lambda app: app.navigation.reveal_episode, str)
+    missingTitles = action("missingTitles", lambda app: app.storage_actions.missing_titles, result=QVARIANT_LIST)
+    removeMissingTitles = action("removeMissingTitles", lambda app: app.storage_actions.remove_missing_titles,
+                                 QSTRING_LIST, bool)
+    prepareDeletion = action("prepareDeletion", lambda app: app.storage_actions.prepare_deletion, str,
+                             result=QVARIANT_MAP)
+    cancelDeletion = action("cancelDeletion", lambda app: app.views.pages.cancel_deletion)
+    confirmDeletion = action("confirmDeletion", lambda app: app.storage_actions.confirm_deletion, str)
+    configuredFolders = action("configuredFolders", lambda app: app.folders.configured_folders, result=QVARIANT_LIST)
+    folderUrl = action("folderUrl", lambda app: app.folders.folder_url, str, result=QUrl)
+    selectedFolder = action("selectedFolder", lambda app: app.folders.selected_folder, QUrl, result=QVARIANT_MAP)
+    saveLibraryFolders = action("saveLibraryFolders", lambda app: app.folders.save_library_folders, QVARIANT_LIST,
+                                result=str)
+    introEntry = action("introEntry", lambda app: app.status_page.intro_entry, int, result=QVARIANT_MAP)
 
     @Slot(object, object, str)
     def _on_scan_finished(self, reasons: set[str], result: Any, error: str) -> None:
         return self.components.scans.finish_scan(reasons, result, error)
 
-    @Slot(str)
-    def navigate(self, page: str) -> None:
-        return self.components.navigation.navigate(page)
-
-    @Slot(str)
-    def removeEntry(self, key):
-        return self.components.entries.remove_entry(key)
-
-    @Slot(str, int)
-    def rateTitle(self, key, score):
-        return self.components.entries.rate_title(key, score)
-
-    @Slot()
-    def cancelSuggestions(self):
-        return self.components.lookups.cancel_suggestions()
-
-    @Slot(str, str, result=int)
-    def suggestTitles(self, kind, text):
-        return self.components.lookups.suggest_titles(kind, text)
-
-    @Slot(str, str, result=str)
-    def fixMatch(self, key, ref):
-        return self.components.entries.fix_match(key, ref)
+    navigate = action("navigate", lambda app: app.navigation.navigate, str)
+    removeEntry = action("removeEntry", lambda app: app.entries.remove_entry, str)
+    rateTitle = action("rateTitle", lambda app: app.entries.rate_title, str, int)
+    cancelSuggestions = action("cancelSuggestions", lambda app: app.views.lookups.cancel_suggestions)
+    suggestTitles = action("suggestTitles", lambda app: app.views.lookups.suggest_titles, str, str, result=int)
+    fixMatch = action("fixMatch", lambda app: app.entries.fix_match, str, str, result=str)
 
     @Slot(str, str, str, bool, int, str, result=str)
     @Slot(str, str, str, int, int, str, str, str, result=str)
     def saveEntry(self, key, kind, title, watch_count, score, tmdb_ref="", pick_key="", why=""):
-        return self.components.entries.save_entry(
-            key, kind, title, watch_count, score, tmdb_ref, pick_key, why
-        )
+        return self.components.entries.save_entry(key, kind, title, watch_count, score, tmdb_ref, pick_key, why)
 
-    @Slot(str)
-    def openShow(self, show_id: str) -> None:
-        return self.components.navigation.open_show(show_id)
-
-    @Slot()
-    def openCurrentShow(self) -> None:
-        return self.components.navigation.open_current_show()
-
-    @Slot(int)
-    def requestSeasonRatings(self, season: int) -> None:
-        return self.components.lookups.request_season_ratings(season)
-
-    @Slot()
-    def goBack(self) -> None:
-        return self.components.navigation.go_back()
-
-    @Slot(str)
-    def setSearch(self, text: str) -> None:
-        return self.components.navigation.set_search(text)
-
-    @Slot()
-    def clearSearch(self) -> None:
-        return self.components.navigation.clear_search()
-
-    @Slot(str, result=bool)
-    def openTrackerSearch(self, query: str) -> bool:
-        return self.components.navigation.open_tracker_search(query)
-
-    @Slot(str, result=bool)
-    def openTrackerForShow(self, show_id: str) -> bool:
-        return self.components.navigation.open_tracker_for_show(show_id)
-
-    @Slot(result=bool)
-    def openTrackerForCurrent(self) -> bool:
-        return self.components.navigation.open_tracker_for_current()
-
-    @Slot()
-    def manualRefresh(self) -> None:
-        return self.components.scans.manual_refresh()
-
-    @Slot()
-    def rescan(self) -> None:
-        return self.components.scans.rescan()
-
-    @Slot(str)
-    def clearCache(self, target: str) -> None:
-        return self.components.cleanup.clear_cache(target)
+    openShow = action("openShow", lambda app: app.navigation.open_show, str)
+    openCurrentShow = action("openCurrentShow", lambda app: app.navigation.open_current_show)
+    requestSeasonRatings = action("requestSeasonRatings", lambda app: app.views.lookups.request_season_ratings, int)
+    goBack = action("goBack", lambda app: app.navigation.go_back)
+    setSearch = action("setSearch", lambda app: app.navigation.set_search, str)
+    clearSearch = action("clearSearch", lambda app: app.navigation.clear_search)
+    openTrackerSearch = action("openTrackerSearch", lambda app: app.navigation.open_tracker_search, str, result=bool)
+    openTrackerForShow = action("openTrackerForShow", lambda app: app.navigation.open_tracker_for_show, str,
+                                result=bool)
+    openTrackerForCurrent = action("openTrackerForCurrent", lambda app: app.navigation.open_tracker_for_current,
+                                   result=bool)
+    manualRefresh = action("manualRefresh", lambda app: app.scans.manual_refresh)
+    rescan = action("rescan", lambda app: app.scans.rescan)
+    clearCache = action("clearCache", lambda app: app.cleanup.clear_cache, str)
 
     @Slot(str, str, object)
     def _finish_cache_clear(self, target: str, error: str, cleared: list[str]) -> None:
         return self.components.cleanup.finish_cache_clear(target, error, cleared)
 
-    @Slot()
-    def checkApis(self) -> None:
-        return self.components.status_page.check_apis()
+    checkApis = action("checkApis", lambda app: app.status_page.check_apis)
 
     def _on_checks_finished(self, result: dict[str, Any]) -> None:
         return self.components.status_page.on_checks_finished(result)
@@ -352,17 +214,9 @@ class ControlBridge(QObject):
     def _on_status_finished(self, status: dict[str, Any] | None) -> None:
         return self.components.status_page.on_status_finished(status)
 
-    @Slot()
-    def shutdown(self) -> None:
-        return self.components.shutdown()
-
-    @Slot()
-    def clearMpvOsd(self) -> None:
-        return self.components.connection.clear_mpv_osd()
-
-    @Slot(result=QVARIANT_LIST)
-    def playbackEpisodes(self):
-        return self.components.now_playing.playback_episodes()
+    shutdown = action("shutdown", lambda app: app.shutdown)
+    clearMpvOsd = action("clearMpvOsd", lambda app: app.connection.clear_mpv_osd)
+    playbackEpisodes = action("playbackEpisodes", lambda app: app.now_playing.playback_episodes, result=QVARIANT_LIST)
 
     def _notify_panel(self) -> None:
         # Position updates can reuse artwork, menus and tracks.
@@ -372,31 +226,14 @@ class ControlBridge(QObject):
     def _on_play_finished(self, ok: bool, message: str) -> None:
         return self.components.playback.on_play_finished(ok, message)
 
-    @Slot(str)
-    def playShow(self, show_id: str) -> None:
-        return self.components.playback.play_show(show_id)
-
-    @Slot(str)
-    def playShowNext(self, show_id: str) -> None:
-        return self.components.playback.play_show_next(show_id)
-
-    @Slot(str, str, bool)
-    def playEpisode(self, path: str, show_id: str, restart: bool) -> None:
-        return self.components.playback.play_episode(path, show_id, restart)
-
-    @Slot()
-    def launchPlayer(self) -> None:
-        return self.components.playback.launch_player()
-
-    @Slot()
-    def quitMpv(self) -> None:
-        return self.components.playback.quit_mpv()
+    playShow = action("playShow", lambda app: app.playback.play_show, str)
+    playShowNext = action("playShowNext", lambda app: app.playback.play_show_next, str)
+    playEpisode = action("playEpisode", lambda app: app.playback.play_episode, str, str, bool)
+    launchPlayer = action("launchPlayer", lambda app: app.playback.launch_player)
+    quitMpv = action("quitMpv", lambda app: app.playback.quit_mpv)
 
     def _on_quit_finished(self) -> None:
         return self.components.playback.on_quit_finished()
-
-    def enable_async_commands(self) -> None:
-        return self.components.commands.enable_async_commands()
 
     def _discard_obsolete_commands(self) -> None:
         return self.components.commands.discard_obsolete_commands()
@@ -405,138 +242,50 @@ class ControlBridge(QObject):
     def _on_command_finished(self, action: str, error: str) -> None:
         return self.components.commands.on_command_finished(action, error)
 
-    @Slot(str)
-    def videoKey(self, key: str) -> None:
-        return self.components.controls.video_key(key)
-
-    @Slot(float)
-    def setSpeed(self, speed):
-        return self.components.controls.set_speed(speed)
-
-    @Slot(bool)
-    def fastForward(self, held):
-        return self.components.controls.fast_forward(held)
-
-    @Slot(QObject)
-    def bindPlaybackKeys(self, window):
-        return self.components.controls.bind_playback_keys(window)
-
-    @Slot()
-    def togglePause(self) -> None:
-        return self.components.controls.toggle_pause()
+    videoKey = action("videoKey", lambda app: app.controls.video_key, str)
+    setSpeed = action("setSpeed", lambda app: app.controls.set_speed, float)
+    fastForward = action("fastForward", lambda app: app.controls.fast_forward, bool)
+    bindPlaybackKeys = action("bindPlaybackKeys", lambda app: app.controls.bind_playback_keys, QObject)
+    togglePause = command("togglePause", "play_pause")
 
     @Slot(float)
     def seek(self, position: float) -> None:
-        return self.components.controls.seek(position)
+        self.components.commands.send("seek", {"position": float(position)})
 
     @Slot(float)
     def seekBy(self, delta: float) -> None:
-        return self.components.controls.seek_by(delta)
+        self.components.commands.send("seek_by", {"delta": float(delta)})
 
     @Slot(float)
     def setVolume(self, value: float) -> None:
-        return self.components.controls.set_volume(value)
+        self.components.commands.send("volume", {"value": float(value)})
 
     @Slot(float)
     def adjustVolume(self, delta: float) -> None:
-        return self.components.controls.adjust_volume(delta)
+        self.components.commands.send("volume_by", {"delta": delta})
 
-    @Slot()
-    def toggleMute(self) -> None:
-        return self.components.controls.toggle_mute()
-
-    @Slot(int)
-    def selectAudio(self, track_id: int) -> None:
-        return self.components.controls.select_audio(track_id)
-
-    @Slot(str)
-    def selectSubtitle(self, raw_id: str) -> None:
-        return self.components.controls.select_subtitle(raw_id)
-
-    @Slot()
-    def toggleSubtitles(self) -> None:
-        return self.components.controls.toggle_subtitles()
-
-    @Slot(str)
-    def playerAction(self, command: str) -> None:
-        return self.components.controls.player_action(command)
-
-    @Slot()
-    def skipAccept(self) -> None:
-        return self.components.controls.skip_accept()
-
-    @Slot()
-    def skipCancel(self) -> None:
-        return self.components.controls.skip_cancel()
-
-    @Slot()
-    def nextEpisode(self) -> None:
-        return self.components.controls.next_episode()
-
-    @Slot(str, bool)
-    def followReleases(self, key, follow):
-        return self.components.preferences.follow_releases(key, follow)
-
-    @Slot(str)
-    def setLanguage(self, code):
-        return self.components.options.set_language(code)
-
-    @Slot(str)
-    def setTheme(self, theme_id):
-        return self.components.preferences.set_theme(theme_id)
-
-    @Slot(str, bool)
-    def setFeature(self, key, enabled):
-        return self.components.options.set_feature(key, enabled)
-
-    @Slot(bool)
-    def normalizeAudio(self, enabled):
-        return self.components.options.normalize_audio(enabled)
-
-    @Slot(float)
-    def subtitleDelay(self, delay):
-        return self.components.styles.subtitle_delay(delay)
-
-    @Slot(str, int, str, int, int)
-    def saveSubtitles(self, font, size, color, outline, position):
-        return self.components.options.save_subtitles(font, size, color, outline, position)
-
-    @Slot(int)
-    def setRewind(self, seconds):
-        return self.components.preferences.set_rewind(seconds)
-
-    @Slot(bool)
-    def setAutoplay(self, enabled):
-        return self.components.autoplay_actions.set_autoplay(enabled)
-
-    @Slot(bool)
-    def countdownAction(self, play):
-        return self.components.autoplay_actions.countdown_action(play)
-
-    @Slot(str)
-    def forgetTracks(self, key):
-        return self.components.tracks.forget_tracks(key)
-
-    @Slot()
-    def moreHistory(self):
-        return self.components.history_actions.more_history()
-
-    @Slot(str, str, bool)
-    def removeHistory(self, key, series, all_days):
-        return self.components.history_actions.remove_history(key, series, all_days)
-
-    @Slot(int, result=QVARIANT_MAP)
-    def annualReport(self, year):
-        return self.components.history_actions.annual_report(year)
-
-    @Slot(str, str, int, bool)
-    def markProgress(self, key, path, season, is_watched):
-        return self.components.history_actions.mark_progress(key, path, season, is_watched)
-
-    @Slot(str, str, str, result=bool)
-    def editCollection(self, operation, name, value):
-        return self.components.grid.edit_collection(operation, name, value)
-
-    @Slot(str, str)
-    def setFilter(self, field, value):
-        return self.components.grid.set_filter(field, value)
+    toggleMute = command("toggleMute", "mute_toggle")
+    selectAudio = action("selectAudio", lambda app: app.controls.select_audio, int)
+    selectSubtitle = action("selectSubtitle", lambda app: app.controls.select_subtitle, str)
+    toggleSubtitles = command("toggleSubtitles", "subtitles_toggle")
+    playerAction = action("playerAction", lambda app: app.controls.player_action, str)
+    skipAccept = command("skipAccept", "skip_accept")
+    skipCancel = command("skipCancel", "skip_cancel")
+    nextEpisode = action("nextEpisode", lambda app: app.controls.next_episode)
+    followReleases = action("followReleases", lambda app: app.preferences.follow_releases, str, bool)
+    setLanguage = action("setLanguage", lambda app: app.options.set_language, str)
+    setTheme = action("setTheme", lambda app: app.preferences.set_theme, str)
+    setFeature = action("setFeature", lambda app: app.options.set_feature, str, bool)
+    normalizeAudio = action("normalizeAudio", lambda app: app.options.normalize_audio, bool)
+    subtitleDelay = action("subtitleDelay", lambda app: app.styles.subtitle_delay, float)
+    saveSubtitles = action("saveSubtitles", lambda app: app.options.save_subtitles, str, int, str, int, int)
+    setRewind = action("setRewind", lambda app: app.preferences.set_rewind, int)
+    setAutoplay = action("setAutoplay", lambda app: app.autoplay_actions.set_autoplay, bool)
+    countdownAction = action("countdownAction", lambda app: app.autoplay_actions.countdown_action, bool)
+    forgetTracks = action("forgetTracks", lambda app: app.tracks.forget_tracks, str)
+    moreHistory = action("moreHistory", lambda app: app.history_actions.more_history)
+    removeHistory = action("removeHistory", lambda app: app.history_actions.remove_history, str, str, bool)
+    annualReport = action("annualReport", lambda app: app.history_actions.annual_report, int, result=QVARIANT_MAP)
+    markProgress = action("markProgress", lambda app: app.history_actions.mark_progress, str, str, int, bool)
+    editCollection = action("editCollection", lambda app: app.views.grid.edit_collection, str, str, str, result=bool)
+    setFilter = action("setFilter", lambda app: app.views.grid.set_filter, str, str)

@@ -1,11 +1,25 @@
 [tool.ruff]
 target-version = "py312"
-line-length = 110
+line-length = 120
 src = ["app"]
 extend-exclude = ["app/tests"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+lines-after-imports = 1
+
+[tool.yapf]
+based_on_style = "pep8"
+column_limit = 120
+blank_lines_around_top_level_definition = 1
+blank_line_before_nested_class_or_def = false
+join_multiple_lines = false
+each_dict_entry_on_separate_line = false
+allow_split_before_dict_value = false
+split_before_named_assigns = false
+split_before_logical_operator = true
 
 [tool.mypy]
 python_version = "3.12"

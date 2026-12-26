@@ -1,37 +1,30 @@
-"""Launch, reconnect, play and stop mpv from the desktop."""
-
-from __future__ import annotations
+"""Launch, reconnect, play, advance and stop mpv."""
 
 import threading
 import time
 from dataclasses import dataclass
+from typing import Any
 
-from desktop.pages import Headings, Navigator
-from desktop.state import (
-    PlaybackSession,
-    ViewState,
-    WindowContext,
-)
+from config import parse_bool
+from desktop import CatalogState, PlaybackSession, ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
+from library.presentation import CatalogPresenter
 from media import normalize_key
 from personal import Preferences
+from playback.controls import CommandDispatcher
 from playback.presentation import PlayerPresenter
-from playback.titles import MediaTitles
 from player import PlayerError, PlayerManager
+from tmdb import MetadataService
 
-
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class PlaybackController:
-    window: WindowContext
     state: ViewState
-    headings: Headings
+    window: WindowContext
+    views: CatalogPresenter
     now_playing: PlayerPresenter
-    pages: Navigator
     player_manager: PlayerManager
-    preferences: Preferences
     status_page: StatusController
-    titles: MediaTitles
 
     def __post_init__(self) -> None:
         self.quit_failed = False
@@ -53,35 +46,43 @@ class PlaybackController:
         return actual, position, episode_match["show"]["id"]
 
     def start_play(self, actual_path: str, position: float, show_id: str) -> None:
+        self._open_player(actual_path, position)
+
+    def launch_player(self) -> None:
+        self._open_player()
+
+    def _open_player(self, path: str | None = None, position: float = 0.0) -> None:
         session = self.state.session
         if session.busy:
             return
         session.busy = True
-        session.style_path = session.level_path = ""
-        session.busy_text = tr("Открываю видео…")
+        if path is not None:
+            session.style_path = session.level_path = ""
+        session.busy_text = tr("Запускаю mpv…") if path is None else tr("Открываю видео…")
         self.window.events.busy_changed.emit()
-        self.pages.leave_show()
-        self.pages.change_page("player")
-        self.headings.refresh()
-        threading.Thread(
-            target=self.play_worker,
-            args=(actual_path, self.preferences.resume_start(position), show_id),
-            name="native-player-play",
-            daemon=True,
-        ).start()
+        if path is not None:
+            self.views.pages.leave_show()
+            self.views.pages.change_page("player")
+            self.views.headings.refresh()
+            position = self.views.preferences.resume_start(position)
+        action = "launch" if path is None else "play"
 
-    def play_worker(self, path: str, position: float, show_id: str) -> None:
-        try:
-            self.window.logger.info("play request")
-            self.player_manager.play(path, position)
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(True, "")
-        except Exception as exc:  # noqa: BLE001
-            self.window.logger.exception("play failed")
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(False, str(exc) or tr("Не удалось открыть видео"))
+        def run() -> None:
+            try:
+                if path is None:
+                    self.player_manager.launch()
+                else:
+                    self.window.logger.info("play request")
+                    self.player_manager.play(path, position)
+                ok, message = True, ""
+            except Exception as exc:
+                self.window.logger.exception("%s failed", action)
+                fallback = tr("Не удалось запустить mpv") if path is None else tr("Не удалось открыть видео")
+                ok, message = False, str(exc) or fallback
+            if not self.window.lifetime.closing:
+                self.window.events.play_finished.emit(ok, message)
+
+        threading.Thread(target=run, name=f"native-player-{action}", daemon=True).start()
 
     def on_play_finished(self, ok: bool, message: str) -> None:
         self.state.session.busy = False
@@ -89,7 +90,7 @@ class PlaybackController:
         # Publish the loaded file before the UI decides whether to leave fullscreen.
         self.now_playing.sync()
         self.window.events.busy_changed.emit()
-        self.titles.sync(force=True)
+        self.now_playing.titles.sync(force=True)
         if not ok:
             self.window.events.toast.emit(message or tr("Не удалось открыть видео"), "error")
         self.state.scan.schedule(650)
@@ -97,8 +98,6 @@ class PlaybackController:
             self.status_page.refresh()
 
     def play_show(self, show_id: str) -> None:
-        if self.state.session.busy:
-            return
         show = self.state.catalog.shows.get(show_id)
         if not show or show.get("fileless"):
             return
@@ -106,55 +105,19 @@ class PlaybackController:
         if progress:
             path = progress.get("resume_path") or ""
         else:
-            path = next((episode["path"] for episode in show["episodes"] if not episode.get("missing")), "")
-        validated = self.validate_play(path, show_id)
-        if validated:
-            actual, position, sid = validated
-            self.start_play(actual, position, sid)
+            path = next((item["path"] for item in show["episodes"] if not item.get("missing")), "")
+        self.play_episode(path, show_id, restart=False)
 
     def play_show_next(self, show_id: str) -> None:
-        if self.state.session.busy:
-            return
         show = self.state.catalog.shows.get(show_id)
-        if not show:
-            return
-        progress = show.get("progress")
-        path = (progress["next_path"] or "") if progress else ""
-        validated = self.validate_play(path, show_id)
-        if validated:
-            actual, position, sid = validated
-            self.start_play(actual, position, sid)
+        if show:
+            progress = show.get("progress")
+            self.play_episode((progress["next_path"] or "") if progress else "", show_id, restart=False)
 
     def play_episode(self, path: str, show_id: str, restart: bool) -> None:
-        if self.state.session.busy:
-            return
-        validated = self.validate_play(path, show_id)
-        if not validated:
-            return
-        actual, position, sid = validated
-        if restart:
-            position = 0.0
-        self.start_play(actual, position, sid)
-
-    def launch_player(self) -> None:
-        if self.state.session.busy:
-            return
-        self.state.session.busy = True
-        self.state.session.busy_text = tr("Запускаю mpv…")
-        self.window.events.busy_changed.emit()
-        threading.Thread(target=self.launch_worker, name="native-player-launch", daemon=True).start()
-
-    def launch_worker(self) -> None:
-        try:
-            self.player_manager.launch()
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(True, "")
-        except Exception as exc:  # noqa: BLE001
-            self.window.logger.exception("launch failed")
-            if self.window.lifetime.closing:
-                return
-            self.window.events.play_finished.emit(False, str(exc) or tr("Не удалось запустить mpv"))
+        if not self.state.session.busy and (target := self.validate_play(path, show_id)):
+            actual, position, sid = target
+            self.start_play(actual, 0.0 if restart else position, sid)
 
     def quit_mpv(self) -> None:
         if self.state.session.busy:
@@ -186,9 +149,8 @@ class PlaybackController:
         self.window.events.toast.emit(tr("mpv закрыт"), "success")
         if self.state.location.page == "player":
             # QML refreshes on playerState changes. Update the title immediately.
-            self.headings.refresh()
+            self.views.headings.refresh()
         self.state.scan.schedule(300)
-
 
 @dataclass(eq=False)
 class PlayerConnection:
@@ -241,3 +203,76 @@ class PlayerConnection:
             self.window.logger.debug("Reconnect probe failed", exc_info=True)
         finally:
             self.reconnect_running = False
+
+@dataclass(eq=False)
+class AutoplayController:
+    window: WindowContext
+    catalog: CatalogState
+    commands: CommandDispatcher
+    preferences: Preferences
+    session: PlaybackSession
+    tmdb: MetadataService
+
+    def __post_init__(self) -> None:
+        self.plan: dict[str, Any] | None = None
+        self.active_countdown: dict[str, Any] = {}
+
+    @property
+    def autoplay(self):
+        return self.preferences.options.get("autoplay", parse_bool(self.catalog.settings["resume"]["auto_next"]))
+
+    def set_autoplay(self, enabled):
+        if self.preferences.save("autoplay", enabled):
+            if not enabled and self.active_countdown:
+                self.countdown_action(False)
+            self.update()
+
+    @property
+    def countdown(self):
+        return self.active_countdown
+
+    def countdown_action(self, play):
+        if self.active_countdown:
+            self.commands.send("night-play" if play else "night-cancel")
+
+    def update(self):
+        raw = self.session.raw
+        night = raw.get("night") or {}
+        countdown = night if isinstance(night, dict) and night.get("seconds") else {}
+        if countdown != self.active_countdown:
+            self.active_countdown = countdown
+            self.window.events.countdown_changed.emit()
+        if self.session.busy:
+            self.plan = None
+            return
+        if not isinstance(raw.get("night"), dict) or raw.get("idle") or not raw.get("connected"):
+            self.plan = None
+            return
+        path = raw["path"]
+        episode_match = self.catalog.playable.get(normalize_key(path))
+        target = (episode_match and episode_match["next"] if self.autoplay and not raw.get("sleep_active") else None)
+        if target and episode_match:
+            here = episode_match["episode"]
+            if (here["season"] == target["season"] and here["episode"] and target["episode"]
+                    and target["episode"] != here["episode"] + 1):
+                target = None
+        dest = target["path"] if target else ""
+        label = target["label"] if target else ""
+        progress = target.get("progress") if target else None
+        if target and (not self.preferences.features.get("spoilers") or (progress and progress["finished"])):
+            title = ""
+            tmdb = self.tmdb
+            if tmdb is not None and episode_match is not None:
+                try:
+                    title = str(
+                        tmdb.episode_title(episode_match["show"], target.get("season"), target.get("episode")) or "")
+                except (KeyError, AttributeError, TypeError, ValueError):
+                    self.window.logger.exception("Invalid episode title in cache")
+                    title = ""
+            if title and title != label:
+                label = f"{label} · {title}" if label else title
+        plan = dict(current=path, path=dest, label=label,
+                    position=self.preferences.resume_start(self.catalog.resume_target(dest)[0]) if dest else 0)
+        if plan != self.plan:
+            self.plan = plan
+            self.commands.send("night_plan", plan)

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Start the Qt Quick control center from F9 or the desktop launcher."""
 
-from __future__ import annotations
-
 import argparse
 import ctypes
 import os
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
+PLATFORM_ERRORS = (AttributeError, OSError, RuntimeError, TypeError)
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -50,19 +50,15 @@ APP_NAME = "BetterMPV"
 APP_DISPLAY_NAME = "BetterMPV — Центр управления"
 APP_USER_MODEL_ID = "BetterMPV.Center"
 
-
 def _set_windows_app_user_model_id() -> None:
     """Give the app its own taskbar group, title and icon."""
     if os.name != "nt":
         return
-    try:
-        shell32 = ctypes.windll.shell32
-        shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.c_wchar_p]
-        shell32.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
-        shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
-    except (AttributeError, OSError, RuntimeError, TypeError):
-        pass
-
+    with suppress(*PLATFORM_ERRORS):
+        set_id = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID
+        set_id.argtypes = [ctypes.c_wchar_p]
+        set_id.restype = ctypes.c_long
+        set_id(APP_USER_MODEL_ID)
 
 def load_window_icon() -> QIcon:
     """Prefer the multi-resolution ICO asset with PNG as a fallback."""
@@ -72,39 +68,26 @@ def load_window_icon() -> QIcon:
             return icon
     return QIcon(str(ASSETS_DIR / "better-mpv-256.png"))
 
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=tr("BetterMPV — центр управления"))
-    parser.add_argument(
-        "--config-dir", default=None, help=tr("папка конфигурации mpv (по умолчанию %%APPDATA%%\\mpv)")
-    )
-    parser.add_argument(
-        "--state-dir", default=None, help=tr("папка состояния mpv (по умолчанию %%LOCALAPPDATA%%\\mpv)")
-    )
-    parser.add_argument("--mpv-exe", default=None, help=tr("путь к mpv.exe"))
-    parser.add_argument(
-        "--mpv-arg",
-        action="append",
-        default=[],
-        help=tr("дополнительный аргумент запуска mpv (можно несколько)"),
-    )
+    parser.add_argument("--config-dir", help=tr("папка конфигурации mpv (по умолчанию %%APPDATA%%\\mpv)"))
+    parser.add_argument("--state-dir", help=tr("папка состояния mpv (по умолчанию %%LOCALAPPDATA%%\\mpv)"))
+    parser.add_argument("--mpv-exe", help=tr("путь к mpv.exe"))
+    parser.add_argument("--mpv-arg", action="append", default=[],
+                        help=tr("дополнительный аргумент запуска mpv (можно несколько)"))
     return parser.parse_args(argv)
-
 
 def activate_existing() -> bool:
     socket = QLocalSocket()
     socket.connectToServer(SERVER_NAME)
     if not socket.waitForConnected(350):
         return False
-    try:
+    with suppress(*PLATFORM_ERRORS):
         socket.write(b"activate\n")
         socket.flush()
         socket.waitForBytesWritten(350)
-    except (AttributeError, OSError, RuntimeError, TypeError):
-        pass
     socket.disconnectFromServer()
     return True
-
 
 def activate_existing_for(timeout_s: float = 3.0) -> bool:
     """Retry while the first instance is starting its local server."""
@@ -115,7 +98,6 @@ def activate_existing_for(timeout_s: float = 3.0) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.08)
-
 
 class InstanceGuard:
     """Keep a single window owner using a Windows mutex released on process exit or QLockFile elsewhere."""
@@ -131,7 +113,7 @@ class InstanceGuard:
 
     def acquire(self) -> bool:
         if os.name == "nt":
-            try:
+            with suppress(*PLATFORM_ERRORS):
                 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
                 kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
                 kernel32.CreateMutexW.restype = ctypes.c_void_p
@@ -143,44 +125,55 @@ class InstanceGuard:
                     self._handle = handle
                     self.primary = err != self.ERROR_ALREADY_EXISTS
                     return self.primary
-            except (AttributeError, OSError, RuntimeError, TypeError):
-                pass
         self._lock = QLockFile(QDir.temp().filePath(self.name + ".lock"))
         self.primary = bool(self._lock.tryLock(0))
         return self.primary
 
     def release(self) -> None:
         if self._handle is not None and self._kernel32 is not None:
-            try:
+            with suppress(*PLATFORM_ERRORS):
                 self._kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
                 self._kernel32.CloseHandle.restype = ctypes.c_bool
                 self._kernel32.CloseHandle(self._handle)
-            except (AttributeError, OSError, RuntimeError, TypeError):
-                pass
             self._handle = None
         if self._lock is not None:
-            try:
+            with suppress(*PLATFORM_ERRORS):
                 if self._lock.isLocked():
                     self._lock.unlock()
-            except (AttributeError, OSError, RuntimeError, TypeError):
-                pass
             self._lock = None
         self.primary = False
 
+def _connect_activation(local_server: QLocalServer, window: object, bridge: ControlBridge) -> None:
+    # Repeated F9 requests activate the existing window.
+    def on_new_connection() -> None:
+        while local_server.hasPendingConnections():
+            conn = local_server.nextPendingConnection()
+            # Connecting is sufficient to signal activation.
+            conn.disconnectFromServer()
+            conn.deleteLater()
+        with suppress(*PLATFORM_ERRORS):
+            if isinstance(window, QQuickWindow):
+                if window.visibility() == QQuickWindow.Visibility.Minimized:
+                    window.showNormal()
+                window.raise_()
+                window.requestActivate()
+        QTimer.singleShot(1700, bridge.clearMpvOsd)
+
+    local_server.newConnection.connect(on_new_connection)
+    if local_server.hasPendingConnections():
+        QTimer.singleShot(0, on_new_connection)
+    # Older launch scripts may leave a long-lived message on screen.
+    QTimer.singleShot(1700, bridge.clearMpvOsd)
 
 def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QLocalServer) -> int:
-    if os.path.isdir(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+    translations = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if os.path.isdir(translations):
         translator = QTranslator(app)
-        if translator.load("qtbase_ru", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        if translator.load("qtbase_ru", translations):
             app.installTranslator(translator)
 
-    bridge = ControlBridge(
-        config_dir=args.config_dir,
-        state_dir=args.state_dir,
-        mpv_exe=args.mpv_exe,
-        extra_args=args.mpv_arg,
-        external_pipe=EXTERNAL_IPC_PIPE,
-    )
+    bridge = ControlBridge(config_dir=args.config_dir, state_dir=args.state_dir, mpv_exe=args.mpv_exe,
+                           extra_args=args.mpv_arg, external_pipe=EXTERNAL_IPC_PIPE)
     bridge.enable_async_commands()
     bridge.enable_async_scans()
     bridge.logger.info("native control center starting")
@@ -190,19 +183,14 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
 
     def on_warnings(warnings) -> None:
         for warning in warnings or []:
-            try:
+            with suppress(*PLATFORM_ERRORS):
                 bridge.logger.warning("QML warning at line %d, column %d", warning.line(), warning.column())
-            except (AttributeError, OSError, RuntimeError, TypeError):
-                pass
 
-    try:
+    with suppress(*PLATFORM_ERRORS):
         engine.warnings.connect(on_warnings)
         engine.setOutputWarningsToStandardError(False)
-    except (AttributeError, OSError, RuntimeError, TypeError):
-        pass
 
-    main_qml = QML_DIR / "Main.qml"
-    engine.load(QUrl.fromLocalFile(str(main_qml)))
+    engine.load(QUrl.fromLocalFile(str(QML_DIR / "Main.qml")))
     roots = engine.rootObjects()
     if not roots:
         bridge.logger.error("failed to load Main.qml")
@@ -210,7 +198,7 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
         return 1
     window = roots[0]
     if isinstance(window, QQuickWindow):
-        try:
+        with suppress(*PLATFORM_ERRORS):
 
             def update_app_name():
                 QLocale.setDefault(QLocale(bridge.components.preferences.language_id))
@@ -221,8 +209,6 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
             icon = load_window_icon()
             if not icon.isNull():
                 window.setIcon(icon)
-        except (AttributeError, OSError, RuntimeError, TypeError):
-            pass
         if sys.platform == "win32" and app.platformName() == "windows":
             from video_host import VideoHost
 
@@ -232,41 +218,17 @@ def _run_center(app: QGuiApplication, args: argparse.Namespace, local_server: QL
 
     bridge.initialize()
 
-    # Repeated F9 requests activate the existing window.
-    def on_new_connection() -> None:
-        while local_server.hasPendingConnections():
-            conn = local_server.nextPendingConnection()
-            # Connecting is sufficient to signal activation.
-            conn.disconnectFromServer()
-            conn.deleteLater()
-        try:
-            if isinstance(window, QQuickWindow):
-                if window.visibility() == QQuickWindow.Visibility.Minimized:
-                    window.showNormal()
-                window.raise_()
-                window.requestActivate()
-        except (AttributeError, OSError, RuntimeError, TypeError):
-            pass
-        QTimer.singleShot(1700, bridge.clearMpvOsd)
-
-    local_server.newConnection.connect(on_new_connection)
-    if local_server.hasPendingConnections():
-        QTimer.singleShot(0, on_new_connection)
-    # Older launch scripts may leave a long-lived message on screen.
-    QTimer.singleShot(1700, bridge.clearMpvOsd)
+    _connect_activation(local_server, window, bridge)
 
     started = time.time()
 
     def on_about_to_quit() -> None:
-        try:
+        with suppress(*PLATFORM_ERRORS):
             bridge.logger.info("native control center stopped (uptime %.1fs)", time.time() - started)
             bridge.shutdown()
-        except (AttributeError, OSError, RuntimeError, TypeError):
-            pass
 
     app.aboutToQuit.connect(on_about_to_quit)
     return int(app.exec())
-
 
 def main(argv: list[str] | None = None) -> int:
     i18n.set_language(i18n.read_preference(default_state_dir() / "control_center"))
@@ -283,19 +245,15 @@ def main(argv: list[str] | None = None) -> int:
     # used by the QML controls on Windows.
     QQuickStyle.setStyle("Basic")
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-    try:
+    with suppress(*PLATFORM_ERRORS):
         QLocale.setDefault(QLocale(i18n.language()))
-    except (AttributeError, OSError, RuntimeError, TypeError):
-        pass
 
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(APP_NAME)
     app.setApplicationDisplayName(tr(APP_DISPLAY_NAME))
-    try:
+    with suppress(*PLATFORM_ERRORS):
         app.setDesktopFileName(APP_NAME)
-    except (AttributeError, OSError, RuntimeError, TypeError):
-        pass
     icon = load_window_icon()
     if not icon.isNull():
         app.setWindowIcon(icon)
@@ -319,12 +277,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return _run_center(app, args, local_server)
     finally:
-        try:
+        with suppress(*PLATFORM_ERRORS):
             local_server.close()
-        except (AttributeError, OSError, RuntimeError, TypeError):
-            pass
         guard.release()
-
 
 if __name__ == "__main__":
     sys.exit(main())

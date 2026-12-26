@@ -1,23 +1,123 @@
-"""Translate keyboard and QML input to playback commands."""
+"""Dispatch playback commands, handle keyboard input and restore tracks and styles."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+import threading
+from collections import deque
+from dataclasses import dataclass
+from typing import Any
 
-from desktop.state import PlaybackSession, ScanState
-from playback.dispatch import CommandDispatcher
-from playback.tracks import TrackPreferences
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, SignalInstance
 
+from desktop import CatalogState, PlaybackSession, ScanState, WindowContext, WindowEvents
+from i18n import tr
+from media import normalize_key
+from personal import Preferences
+from playback import PlayerState
+from player import FILE_ACTIONS, SUB_DEFAULTS, PlayerError, PlayerManager
+
+@dataclass(eq=False)
+class CommandDispatcher:
+    window: WindowContext
+    player_manager: PlayerManager
+    request_sync: SignalInstance
+    scan_state: ScanState
+    session: PlaybackSession
+
+    def __post_init__(self) -> None:
+        self.pending: deque[tuple[str, dict[str, Any], str | None]] = deque()
+        self.active = False
+        self.async_commands = False
+
+    def enable_async_commands(self) -> None:
+        """Use workers with an event loop and synchronous calls for direct clients."""
+        self.async_commands = True
+
+    def discard_obsolete_commands(self) -> None:
+        if self.session.busy:
+            # Drop pending commands on file changes and shutdown.
+            self.pending.clear()
+
+    def enqueue_command(self, action: str, params: dict[str, Any]) -> None:
+        # Only absolute seeks and volume settings can supersede earlier values.
+        if action in ("seek", "volume", "sub_delay") and self.pending and self.pending[-1][0] == action:
+            self.pending.pop()
+        self.pending.append((action, params, self.command_path(action)))
+        self.run_next_command()
+
+    def run_next_command(self) -> None:
+        if self.active or self.window.lifetime.closing or not self.pending:
+            return
+        self.active = True
+        threading.Thread(target=self.command_worker, args=self.pending.popleft(), name="native-player-command",
+                         daemon=True).start()
+
+    def command_path(self, action: str) -> str | None:
+        return (self.session.raw.get("path") or "") if action in FILE_ACTIONS else None
+
+    def command_worker(self, action: str, params: dict[str, Any], expected_path: str | None) -> None:
+        if self.window.lifetime.closing:
+            return
+        if self.session.busy:
+            self.window.events.command_finished.emit(action, "")
+            return
+        error = ""
+        try:
+            self.player_manager.command(action, params, expected_path=expected_path)
+        except Exception as exc:
+            self.window.logger.exception("player command failed: %s", action)
+            error = str(exc) or tr("Команда не выполнена")
+        if not self.window.lifetime.closing:
+            self.window.events.command_finished.emit(action, error)
+
+    def on_command_finished(self, action: str, error: str) -> None:
+        self.active = False
+        if self.window.lifetime.closing or self.session.busy:
+            return
+        if error:
+            self.window.events.toast.emit(error, "error")
+        self.request_sync.emit()
+        if error and action in ("seek", "volume"):
+            self.window.events.sliders_reset.emit()
+        if not error:
+            self._schedule_scan(action)
+        self.run_next_command()
+
+    def _schedule_scan(self, action: str) -> None:
+        if action in ("seek", "seek_by", "next_episode", "audio", "subtitle"):
+            self.scan_state.schedule(500 if action == "next_episode" else 900)
+
+    def send(self, action: str, params: dict[str, Any] | None = None) -> None:
+        if self.session.busy:
+            return
+        if self.async_commands:
+            if not self.window.lifetime.closing:
+                self.enqueue_command(action, params or {})
+            return
+        try:
+            self.player_manager.command(action, params or {}, expected_path=self.command_path(action))
+        except Exception as exc:
+            if not isinstance(exc, PlayerError):
+                self.window.logger.exception("player command failed: %s", action)
+            self.window.events.toast.emit(str(exc) or tr("Команда не выполнена"), "error")
+            return
+        self.request_sync.emit()
+        self._schedule_scan(action)
+
+    def clear(self) -> None:
+        self.pending.clear()
+
+    def playback_changed(self, running: bool, had_file: bool) -> None:
+        if not running:
+            self.clear()
+        elif had_file:
+            self.pending = deque(job for job in self.pending if job[0] not in FILE_ACTIONS)
+
+VIDEO_KEYS = frozenset("F6 F7 F8 ENTER ESC LEFT RIGHT m j v a s [ ]".split())
 
 class PlaybackControls(QObject):
-    def __init__(
-        self,
-        *,
-        commands: CommandDispatcher,
-        scan_state: ScanState,
-        session: PlaybackSession,
-        tracks: TrackPreferences,
-    ):
+    def __init__(self, *, commands: CommandDispatcher, scan_state: ScanState, session: PlaybackSession,
+                 tracks: TrackPreferences):
         super().__init__()
         self.commands = commands
         self.scan_state = scan_state
@@ -31,30 +131,11 @@ class PlaybackControls(QObject):
 
     @property
     def embedded_video(self):
-        return bool(
-            self.session.raw.get("embedded")
-            and self.session.raw.get("path")
-            and not self.session.raw.get("idle")
-            and self.session.raw.get("running")
-        )
+        raw = self.session.raw
+        return bool(raw.get("embedded") and raw.get("path") and not raw.get("idle") and raw.get("running"))
 
     def video_key(self, key: str) -> None:
-        if self.embedded_video and key in {
-            "F6",
-            "F7",
-            "F8",
-            "ENTER",
-            "ESC",
-            "LEFT",
-            "RIGHT",
-            "m",
-            "j",
-            "v",
-            "a",
-            "s",
-            "[",
-            "]",
-        }:
+        if self.embedded_video and key in VIDEO_KEYS:
             self.commands.send("keypress", {"key": key})
 
     def set_speed(self, speed):
@@ -81,44 +162,20 @@ class PlaybackControls(QObject):
         # A Shortcut fires on press and auto-repeat. Space needs both edges.
         if event.type() == QEvent.Type.WindowDeactivate:
             self.cancel_hold()
-        elif (
-            event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and event.key() == Qt.Key.Key_Space
-        ):
+        elif (event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and event.key() == Qt.Key.Key_Space):
             if self.space_down:
                 if event.type() == QEvent.Type.KeyRelease and not event.isAutoRepeat():
                     tap = self.space_timer.isActive()
                     self.cancel_hold()
                     if tap and source.property("spaceEnabled"):
-                        self.toggle_pause()
+                        self.commands.send("play_pause")
                 return True
-            if (
-                event.type() == QEvent.Type.KeyPress
-                and not event.isAutoRepeat()
-                and not event.modifiers()
-                and source.property("spaceEnabled")
-            ):
+            if (event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat() and not event.modifiers()
+                    and source.property("spaceEnabled")):
                 self.space_down = True
                 self.space_timer.start(350)
                 return True
         return False
-
-    def toggle_pause(self) -> None:
-        self.commands.send("play_pause")
-
-    def seek(self, position: float) -> None:
-        self.commands.send("seek", {"position": float(position)})
-
-    def seek_by(self, delta: float) -> None:
-        self.commands.send("seek_by", {"delta": float(delta)})
-
-    def set_volume(self, value: float) -> None:
-        self.commands.send("volume", {"value": float(value)})
-
-    def adjust_volume(self, delta: float) -> None:
-        self.commands.send("volume_by", {"delta": delta})
-
-    def toggle_mute(self) -> None:
-        self.commands.send("mute_toggle")
 
     def select_audio(self, track_id: int) -> None:
         self.tracks.remember_selected("audio", track_id)
@@ -136,19 +193,140 @@ class PlaybackControls(QObject):
                 return
             self.commands.send("subtitle", {"id": track_id})
 
-    def toggle_subtitles(self) -> None:
-        self.commands.send("subtitles_toggle")
-
     def player_action(self, command: str) -> None:
         if command in ("blur", "night", "sleep"):
             self.commands.send(command)
 
-    def skip_accept(self) -> None:
-        self.commands.send("skip_accept")
-
-    def skip_cancel(self) -> None:
-        self.commands.send("skip_cancel")
-
     def next_episode(self) -> None:
         self.commands.send("next_episode")
         self.scan_state.schedule(700)
+
+@dataclass(eq=False)
+class TrackPreferences:
+    catalog: CatalogState
+    events: WindowEvents
+    preferences: Preferences
+    session: PlaybackSession
+
+    commands: CommandDispatcher
+
+    def __post_init__(self) -> None:
+        self.previous_tracks: dict[str, Any] = {}
+        self.restoring: dict[str, Any] = {}
+
+    def observe(self, raw: PlayerState, path: str, key: str | None) -> None:
+        if key is None or self.session.busy or not self.preferences.features["tracks"]:
+            self.session.track_path = ""
+            return
+        if not raw.get("tracks"):
+            return
+        name = "tracks/" + key
+        saved = self.preferences.options.get(name, {})
+        current = {kind: preference(raw, kind) for kind in ("audio", "sub")}
+        current["visibility"] = raw["sub_visibility"]
+        if path != self.session.track_path:
+            self.session.track_path = path
+            self.previous_tracks = current
+            self.restoring.clear()
+            for kind in ("audio", "sub"):
+                if kind in saved:
+                    choice = match_track(raw["tracks"], kind, saved[kind])
+                    if choice is not None and choice != (current[kind] or {}).get("id"):
+                        self.restoring[kind] = choice
+                        self.commands.send("audio" if kind == "audio" else "subtitle", {"id": choice})
+            if "visibility" in saved and saved["visibility"] != current["visibility"]:
+                self.commands.send("visibility", {"visible": saved["visibility"]})
+        else:
+            changes = {
+                track_kind: selected_track
+                for track_kind, selected_track in current.items()
+                if selected_track is not None and selected_track != self.previous_tracks[track_kind]
+            }
+            for kind in ("audio", "sub"):
+                if kind in changes and self.restoring.pop(kind, None) == changes[kind]["id"]:
+                    del changes[kind]
+            if changes:
+                self.preferences.save(name, {**saved, **changes})
+            self.previous_tracks = current
+
+    def remember_selected(self, kind, value):
+        # A click on a track already active in mpv produces no state change.
+        raw = self.session.raw
+        episode_match = self.catalog.playable.get(normalize_key(raw.get("path")))
+        saved_track = preference(raw, kind)
+        if (self.preferences.features["tracks"] and episode_match and saved_track
+                and str(saved_track["id"]) == str(value)):
+            name = "tracks/" + episode_match["show"]["id"]
+            self.preferences.save(name, {**self.preferences.options.get(name, {}), kind: saved_track})
+
+    def forget_tracks(self, key):
+        if key and self.preferences.save("tracks/" + key, {}):
+            self.events.toast.emit(tr("Выбор дорожек сброшен для следующих серий"), "success")
+
+def track_key(track):
+    return [str(track.get(field_name) or "").strip().casefold() for field_name in ("lang", "title", "codec")
+            ] + [bool(track.get("forced")), bool(track.get("external"))]
+
+def preference(raw, kind):
+    selected = raw.get("aid" if kind == "audio" else "sid")
+    if kind == "sub" and selected in ("no", False, None):
+        return {"id": "no"}
+    for track in raw.get("tracks", []):
+        if track["type"] == kind and track["id"] == selected:
+            return {"id": selected, "key": track_key(track)}
+
+def match_track(tracks, kind, saved_track):
+    if saved_track.get("id") == "no":
+        return "no"
+    key = saved_track["key"]
+    candidates = [track for track in tracks if track["type"] == kind]
+    exact = [track for track in candidates if track_key(track) == key]
+    if exact:
+        return next((track["id"] for track in exact if track["id"] == saved_track["id"]), exact[0]["id"])
+    # Avoid silently switching dubs when more than one has the same language.
+    for field in (1, 0):
+        hits = [
+            track for track in candidates
+            if key[field] and track_key(track)[field] == key[field] and track_key(track)[3] == key[3]
+        ]
+        if len(hits) == 1:
+            return hits[0]["id"]
+
+@dataclass(eq=False)
+class PlaybackStyles:
+    commands: CommandDispatcher
+    preferences: Preferences
+    session: PlaybackSession
+
+    def observe(self, raw: PlayerState, path: str) -> None:
+        self.sync_levels(raw)
+        if not self.session.busy and path != self.session.style_path:
+            self.session.style_path = path
+            if path and self.preferences.features["custom"]:
+                self.commands.send("sub_style", {"style": self.subtitle_style})
+
+    def apply_style(self):
+        if self.session.raw.get("path") and not self.session.busy:
+            self.commands.send("sub_style",
+                               {"style": self.subtitle_style if self.preferences.features["custom"] else {}})
+
+    def sync_levels(self, raw):
+        if self.session.busy or not raw.get("connected") or raw.get("idle"):
+            self.session.level_path = ""
+            return
+        desired = self.preferences.features["levels"] and not raw.get("af_night")
+        if desired and not any(track["type"] == "audio" for track in raw.get("tracks", [])):
+            return
+        signature = (raw["path"], desired, raw.get("pid"))
+        if signature != self.session.level_path:
+            self.session.level_path = signature
+            if desired != bool(raw.get("levels")):
+                self.commands.send("levels", {"enabled": desired})
+
+    @property
+    def subtitle_style(self):
+        return self.preferences.options.get("sub_style") or SUB_DEFAULTS
+
+    def subtitle_delay(self, delay):
+        if -30 <= delay <= 30:
+            self.commands.send("sub_delay", {"delay": round(delay, 2)})

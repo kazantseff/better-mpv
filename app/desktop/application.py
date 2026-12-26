@@ -1,7 +1,5 @@
 """Compose window services once. Each controller receives only its declared dependencies."""
 
-from __future__ import annotations
-
 import logging
 import os
 import sqlite3
@@ -9,321 +7,97 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject
 
+import desktop
 import viewmodel as vm
-from config import load_settings
-from desktop.cleanup import CacheController
-from desktop.events import RefreshTrigger, WindowEvents
-from desktop.lifecycle import ApplicationLoop, PlaybackObserver
+from config import default_config_dir, default_state_dir, load_settings
+from desktop.lifecycle import ApplicationLoop, PlaybackObserver, setup_logger
 from desktop.navigation import NavigationController
-from desktop.options import SettingsController
-from desktop.pages import Headings, Navigator
-from desktop.state import (
-    CatalogState,
-    Lifetime,
-    NavigationState,
-    PlaybackSession,
-    ScanState,
-    ViewState,
-    WindowContext,
-)
-from desktop.status import StatusController
-from diagnostics import setup_logger
+from desktop.status import CacheController, StatusController
 from history.controller import HistoryController
 from journal import Journal
-from library.cards import CardPresenter, LibraryRows
-from library.entries import EntryEditor
-from library.grid import LibraryGrid
-from library.presentation import CatalogPresenter
+from library.presentation import CatalogPresenter, LibraryRows
 from library.scans import ScanController
-from library.storage import FolderController, StorageActions
+from library.storage import EntryEditor, FolderController, StorageActions
 from media import MediaLibrary
-from metadata.requests import MetadataRequests
-from personal import Preferences
-from playback.autoplay import AutoplayController
-from playback.controller import PlaybackController, PlayerConnection
-from playback.controls import PlaybackControls
-from playback.dispatch import CommandDispatcher
-from playback.presentation import PlayerPresenter
-from playback.titles import MediaTitles
-from playback.tracks import PlaybackStyles, TrackPreferences
+from metadata.requests import ReleaseCalendar
+from personal import Preferences, SettingsController
+from playback.controller import AutoplayController, PlaybackController, PlayerConnection
+from playback.controls import CommandDispatcher, PlaybackControls, PlaybackStyles, TrackPreferences
+from playback.presentation import MediaTitles, PlayerPresenter
 from player import PlayerError, PlayerManager, default_state
 from recommendations import Recommendations
-from releases import ReleaseCalendar
 from tmdb import MetadataService
 
-
 class Desktop:
-    def __init__(
-        self,
-        *,
-        parent: QObject,
-        events: WindowEvents,
-        config_dir: str | None,
-        state_dir: str | None,
-        mpv_exe: str | None,
-        extra_args: list[str] | None,
-        logger: logging.Logger | None,
-        external_pipe: str | None,
-    ):
-        from config import default_config_dir, default_state_dir
-
+    def __init__(self, *, parent: QObject, events: desktop.WindowEvents, config_dir: str | None, state_dir: str | None,
+                 mpv_exe: str | None, extra_args: list[str] | None, logger: logging.Logger | None,
+                 external_pipe: str | None):
         config_path = os.path.abspath(config_dir) if config_dir else str(default_config_dir())
         state_path = os.path.abspath(state_dir) if state_dir else str(default_state_dir())
-        self.settings = load_settings(config_path, state_path)
-        self.logger = logger or setup_logger(self.settings["control_dir"])
-        self.library = MediaLibrary(self.settings)
-        self.journal = Journal(
-            self.settings["control_dir"], self.settings.get("watch_time_file"), self.settings
-        )
-        self.library.repository = self.journal.repository
-        self.lifetime = Lifetime()
-        self.scan_state = ScanState(self.lifetime)
-        self.catalog = CatalogState(self.settings, LibraryRows(parent))
-        self.preferences = Preferences(self.catalog, events, self.journal, self.settings)
-        self.location = NavigationState(
-            "continue" if self.preferences.features["continuePage"] else "library"
-        )
-        self.tmdb = MetadataService(self.settings)
-        self.window = WindowContext(events, self.logger, self.lifetime)
-        self.calendar = ReleaseCalendar(
-            window=self.window,
-            parent=parent,
-            location=self.location,
-            catalog=self.catalog,
-            tmdb=self.tmdb,
-            preferences=self.preferences,
-        )
-        self.recommendations = self.create_recommendations(parent)
-        self.player_manager = PlayerManager(
-            self.settings,
-            mpv_exe=mpv_exe,
-            extra_args=[
-                *(extra_args or []),
-                "--script-opts=resume_last-auto_next=no",
-                "--script=" + str(Path(__file__).resolve().parents[1] / "night_next.lua"),
-            ],
-            logger=self.logger,
-            external_pipe=external_pipe,
-        )
+        settings = self.settings = load_settings(config_path, state_path)
+        self.logger = logger or setup_logger(settings["control_dir"])
+        journal = self.journal = Journal(settings["control_dir"], settings.get("watch_time_file"), settings)
+        self.library = MediaLibrary(settings)
+        self.library.repository = journal.repository
+        window = self.window = desktop.WindowContext(events, self.logger, desktop.Lifetime())
+        scan = self.scan_state = desktop.ScanState(window.lifetime)
+        catalog = self.catalog = desktop.CatalogState(settings, LibraryRows(parent))
+        prefs = self.preferences = Preferences(catalog, events, journal, settings)
+        location = self.location = desktop.NavigationState("continue" if prefs.features["continuePage"] else "library")
+        # Metadata and playback read the saved language and feature flags at startup.
+        tmdb = self.tmdb = MetadataService(settings)
+        player = self.player_manager = PlayerManager(
+            settings, mpv_exe=mpv_exe, logger=self.logger, external_pipe=external_pipe, extra_args=[
+                *(extra_args or []), "--script-opts=resume_last-auto_next=no",
+                "--script=" + str(Path(__file__).resolve().parents[1] / "night_next.lua")
+            ])
 
         initial = default_state()
-        self.session = PlaybackSession(initial, vm.build_player_view(initial, {}, self.tmdb))
-        self.state = ViewState(self.catalog, self.location, self.scan_state, self.session)
-        self.trigger = RefreshTrigger(parent)
-        self._connect_controllers(events)
-        self._library_actions(events)
-        self._playback_actions()
-        self.trigger.requested.connect(self.now_playing.sync)
+        session = self.session = desktop.PlaybackSession(initial, vm.build_player_view(initial, {}, tmdb))
+        state = desktop.ViewState(catalog, location, scan, session)
 
-    def _connect_controllers(self, events: WindowEvents) -> None:
-        self.headings = Headings(self.state, events)
-        self.pages = Navigator(events, self.location)
-        self.grid = LibraryGrid(
-            catalog=self.catalog,
-            events=events,
-            headings=self.headings,
-            location=self.location,
-            preferences=self.preferences,
-        )
-        self.cards = CardPresenter(self.catalog, self.location, self.preferences)
-        self.lookups = MetadataRequests(
-            window=self.window,
-            catalog=self.catalog,
-            location=self.location,
-            preferences=self.preferences,
-            session=self.session,
-            tmdb=self.tmdb,
-        )
-        self.views = CatalogPresenter(
-            catalog=self.catalog,
-            events=events,
-            grid=self.grid,
-            headings=self.headings,
-            location=self.location,
-            pages=self.pages,
-            backlog=self.recommendations.backlog_store,
-            scan_state=self.scan_state,
-            tmdb=self.tmdb,
-        )
-        self.status_page = StatusController(
-            window=self.window,
-            catalog=self.catalog,
-            player_manager=self.player_manager,
-            scan_state=self.scan_state,
-            settings=self.settings,
-            tmdb=self.tmdb,
-        )
-        self.commands = CommandDispatcher(
-            window=self.window,
-            player_manager=self.player_manager,
-            request_sync=self.trigger.requested,
-            scan_state=self.scan_state,
-            session=self.session,
-        )
-        self.tracks = TrackPreferences(
-            catalog=self.catalog,
-            events=events,
-            preferences=self.preferences,
-            session=self.session,
-            commands=self.commands,
-        )
-        self.controls = PlaybackControls(
-            commands=self.commands, scan_state=self.scan_state, session=self.session, tracks=self.tracks
-        )
-        self.titles = MediaTitles(self.window, self.player_manager, self.session)
-        self.now_playing = PlayerPresenter(
-            window=self.window,
-            state=self.state,
-            cards=self.cards,
-            commands=self.commands,
-            controls=self.controls,
-            headings=self.headings,
-            lookups=self.lookups,
-            player_manager=self.player_manager,
-            preferences=self.preferences,
-            status_page=self.status_page,
-            titles=self.titles,
-            tmdb=self.tmdb,
-        )
+        self.calendar = ReleaseCalendar(window=window, parent=parent, location=location, catalog=catalog, tmdb=tmdb,
+                                        preferences=prefs)
+        self.recommendations = self.create_recommendations(parent)
+        backlog = self.recommendations.backlog_store
+        views = self.views = CatalogPresenter(state, window, prefs, backlog, tmdb)
+        status = self.status_page = StatusController(window, catalog, player, scan, tmdb)
 
-    def _library_actions(self, events: WindowEvents) -> None:
-        self.scans = ScanController(
-            window=self.window,
-            state=self.state,
-            headings=self.headings,
-            library=self.library,
-            lookups=self.lookups,
-            now_playing=self.now_playing,
-            preferences=self.preferences,
-            settings=self.settings,
-            status_page=self.status_page,
-            tmdb=self.tmdb,
-            views=self.views,
-        )
-        self.history_actions = HistoryController(
-            window=self.window,
-            cards=self.cards,
-            catalog=self.catalog,
-            journal=self.journal,
-            preferences=self.preferences,
-            scan_state=self.scan_state,
-            scans=self.scans,
-        )
-        self.entries = EntryEditor(
-            window=self.window,
-            catalog=self.catalog,
-            repository=self.journal.repository,
-            lookups=self.lookups,
-            preferences=self.preferences,
-            backlog=self.recommendations.backlog_store,
-            scans=self.scans,
-            tmdb=self.tmdb,
-        )
-        self.folders = FolderController(self.catalog, self.scan_state, self.scans, self.settings)
-        self.storage_actions = StorageActions(
-            state=self.state,
-            events=events,
-            repository=self.journal.repository,
-            player_manager=self.player_manager,
-            preferences=self.preferences,
-            scans=self.scans,
-            settings=self.settings,
-        )
-        self.navigation = NavigationController(
-            window=self.window,
-            catalog=self.catalog,
-            grid=self.grid,
-            headings=self.headings,
-            history_actions=self.history_actions,
-            location=self.location,
-            lookups=self.lookups,
-            now_playing=self.now_playing,
-            pages=self.pages,
-            backlog=self.recommendations.backlog_store,
-            session=self.session,
-            status_page=self.status_page,
-        )
-        self.cleanup = CacheController(
-            window=self.window,
-            scan_state=self.scan_state,
-            scans=self.scans,
-            settings=self.settings,
-            status_page=self.status_page,
-            tmdb=self.tmdb,
-        )
+        self.trigger = desktop.RefreshTrigger(parent)
+        commands = self.commands = CommandDispatcher(window, player, self.trigger.requested, scan, session)
+        tracks = self.tracks = TrackPreferences(catalog, events, prefs, session, commands)
+        controls = self.controls = PlaybackControls(commands=commands, scan_state=scan, session=session, tracks=tracks)
+        titles = self.titles = MediaTitles(window, player, session)
+        playing = self.now_playing = PlayerPresenter(state, window, views, controls, player, status, titles)
+        self.trigger.requested.connect(playing.sync)
+        self.playback = PlaybackController(state, window, views, playing, player, status)
 
-    def _playback_actions(self) -> None:
-        self.styles = PlaybackStyles(self.commands, self.preferences, self.session)
-        self.autoplay_actions = AutoplayController(
-            window=self.window,
-            catalog=self.catalog,
-            commands=self.commands,
-            preferences=self.preferences,
-            session=self.session,
-            settings=self.settings,
-            tmdb=self.tmdb,
-        )
-        self.observer = PlaybackObserver(
-            autoplay_actions=self.autoplay_actions,
-            catalog=self.catalog,
-            history_actions=self.history_actions,
-            session=self.session,
-            styles=self.styles,
-            tracks=self.tracks,
-        )
-        self.playback = PlaybackController(
-            window=self.window,
-            state=self.state,
-            headings=self.headings,
-            now_playing=self.now_playing,
-            pages=self.pages,
-            player_manager=self.player_manager,
-            preferences=self.preferences,
-            status_page=self.status_page,
-            titles=self.titles,
-        )
-        self.connection = PlayerConnection(self.window, self.player_manager, self.session)
-        self.options = SettingsController(
-            window=self.window,
-            autoplay_actions=self.autoplay_actions,
-            catalog=self.catalog,
-            commands=self.commands,
-            grid=self.grid,
-            history_actions=self.history_actions,
-            location=self.location,
-            now_playing=self.now_playing,
-            preferences=self.preferences,
-            scans=self.scans,
-            session=self.session,
-            styles=self.styles,
-            tmdb=self.tmdb,
-        )
-        self.loop = ApplicationLoop(
-            connection=self.connection,
-            lifetime=self.lifetime,
-            now_playing=self.now_playing,
-            observer=self.observer,
-            scan_state=self.scan_state,
-            scans=self.scans,
-            session=self.session,
-        )
+        scans = self.scans = ScanController(state, window, views, self.library, playing, status, tmdb)
+        history = self.history_actions = HistoryController(window, views.cards, catalog, journal, prefs, scan, scans)
+        self.entries = EntryEditor(window, catalog, journal.repository, views.lookups, prefs, backlog, scans, tmdb)
+        self.folders = FolderController(catalog, scan, scans)
+        self.storage_actions = StorageActions(state, events, journal.repository, player, prefs, scans)
+        self.navigation = NavigationController(state, window, views, history, playing, status)
+        self.cleanup = CacheController(window, scan, scans, settings, status, tmdb)
+
+        styles = self.styles = PlaybackStyles(commands, prefs, session)
+        autoplay = self.autoplay_actions = AutoplayController(window, catalog, commands, prefs, session, tmdb)
+        self.options = SettingsController(state, window, views, autoplay_actions=autoplay, history_actions=history,
+                                          now_playing=playing, preferences=prefs, scans=scans, styles=styles,
+                                          commands=commands)
+        self.observer = PlaybackObserver(autoplay, catalog, history, session, styles, tracks)
+        self.connection = PlayerConnection(window, player, session)
+        self.loop = ApplicationLoop(self.connection, window.lifetime, playing, self.observer, scan, scans, session)
 
     def create_recommendations(self, parent: QObject) -> Recommendations:
-        return Recommendations(
-            window=self.window,
-            parent=parent,
-            directory=self.settings["control_dir"],
-            preferences=self.preferences,
-            catalog=self.catalog,
-            journal=self.journal,
-            tmdb=self.tmdb,
-        )
+        return Recommendations(window=self.window, parent=parent, directory=self.settings["control_dir"],
+                               preferences=self.preferences, catalog=self.catalog, journal=self.journal, tmdb=self.tmdb)
 
     def shutdown(self) -> None:
         """Close embedded playback and detach from external mpv."""
-        if self.lifetime.closing:
+        if self.window.lifetime.closing:
             return
-        self.lifetime.closing = True
+        self.window.lifetime.closing = True
         self.recommendations.shutdown()
         self.titles.cancel()
         try:

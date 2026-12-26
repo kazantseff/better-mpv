@@ -1,20 +1,23 @@
 """Qt recommendation controller. Background jobs publish results through signals."""
 
 import threading
-from typing import Any, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from chatgpt import PRESETS, STORAGE_ERRORS, Plan, ProtectedFile
-from desktop.events import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP
-from desktop.state import WindowContext
+from desktop import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowContext
 from i18n import tr
 
 from .backlog import BacklogController
-from .cards import Pick
-from .jobs import PickDetails, RecommendationJob, RecommendationWorker
+from .cards import Pick, PickDetails, RecommendationJob, RecommendationWorker
 from .profile import request_history
 
+class Feedback(TypedDict):
+    key: str
+    title: str
+    year: int
+    vote: int
 
 class RecommendationState(TypedDict):
     busy: str
@@ -27,14 +30,13 @@ class RecommendationState(TypedDict):
     count: int
     requests: list[str]
     requestPicks: list[list[Pick]]
-    feedback: list[dict[str, Any]]
+    feedback: list[Feedback]
     accounts: list[str]
     includeHistory: bool
     titleNotes: NotRequired[dict[str, str]]
-    modelNames: NotRequired[list[str]]
-    modelIndex: NotRequired[int]
-    modelReady: NotRequired[bool]
-
+    modelNames: list[str]
+    modelIndex: int
+    modelReady: bool
 
 class Recommendations(QObject):
     changed = Signal()
@@ -47,13 +49,12 @@ class Recommendations(QObject):
 
     backlogChanged = Signal()
 
-    @Property(QVARIANT_LIST, notify=backlogChanged)
-    def backlog(self):
-        return self.backlog_store.backlog
-
-    @Property(str, notify=backlogChanged)
-    def backlogSort(self):
-        return self.backlog_store.backlog_sort
+    backlog = Property(QVARIANT_LIST, lambda self: self.backlog_store.backlog, notify=backlogChanged)
+    backlogSort = Property(str, lambda self: self.backlog_store.backlog_sort, notify=backlogChanged)
+    backlogKeys = Property(QSTRING_LIST, lambda self: self.backlog_store.backlog_keys, notify=backlogChanged)
+    libraryReasons = Property(QVARIANT_MAP, lambda self: self.backlog_store.library_reasons, notify=backlogChanged)
+    state = Property(QVARIANT_MAP, lambda self: self.status, notify=changed)
+    results = Property(QVARIANT_LIST, lambda self: self.cards, notify=resultsChanged)
 
     @Slot(str)
     def sortBacklog(self, order):
@@ -63,25 +64,19 @@ class Recommendations(QObject):
     def setPriority(self, key, level):
         return self.backlog_store.set_priority(key, level)
 
-    @Property(QSTRING_LIST, notify=backlogChanged)
-    def backlogKeys(self):
-        return self.backlog_store.backlog_keys
-
-    @Property(QVARIANT_MAP, notify=backlogChanged)
-    def libraryReasons(self):
-        return self.backlog_store.library_reasons
-
-    def _cards_for(self, request):
+    def _cards_for(self, request: int) -> list[Pick]:
         if request == -1:
             return self.cards
         picks = self.status["requestPicks"]
         return picks[request] if 0 <= request < len(picks) else []
 
+    def _find_card(self, request: int, key: str) -> Pick | None:
+        return next((card for card in self._cards_for(request) if card["key"] == key), None)
+
     @Slot(str, bool)
     @Slot(str, bool, int)
     def setSaved(self, key, save, request=-1):
-        card = next((item for item in self._cards_for(request) if item["key"] == key), None)
-        self.backlog_store.set_saved(key, save, card)
+        self.backlog_store.set_saved(key, save, self._find_card(request, key))
 
     @Slot(str, str, QVARIANT_MAP, result=str)
     def addManual(self, kind, title, search_result):
@@ -92,54 +87,24 @@ class Recommendations(QObject):
         self.catalog = catalog
         self.preferences = preferences
         self.lifetime = window.lifetime
-        self.backlog_store = BacklogController(
-            catalog=catalog,
-            preferences=preferences,
-            events=window.events,
-            changed=self.backlogChanged,
-            directory=directory,
-        )
+        self.backlog_store = BacklogController(catalog=catalog, preferences=preferences, events=window.events,
+                                               changed=self.backlogChanged, directory=directory)
         self.plan = Plan(directory)
         self.profile = ProtectedFile(directory, "taste")
         self.cancel = threading.Event()
-        self.status = RecommendationState(
-            busy="",
-            error="",
-            http=0,
-            signed=False,
-            email="",
-            notes="",
-            votes={},
-            count=0,
-            requests=[],
-            requestPicks=[],
-            feedback=[],
-            accounts=[],
-            includeHistory=False,
-        )
+        self.status = RecommendationState(busy="", error="", http=0, signed=False, email="", notes="", votes={},
+                                          count=0, requests=[], requestPicks=[], feedback=[], accounts=[],
+                                          includeHistory=False, modelNames=[], modelIndex=-1, modelReady=False)
         self.cards: list[Pick] = []
         self._turns: list[tuple[str, list[Pick]]] = []
         self._conversation_id = 0
         self.client = ""
         self.models: list[str] = []
-        self.status.update({"modelNames": [], "modelIndex": -1, "modelReady": False})
         self.completed.connect(self._finish)
-        self.details = PickDetails(
-            tmdb=tmdb,
-            lifetime=window.lifetime,
-            ready=self._detailsReady,
-            updated=self.pickUpdated,
-            logger=window.logger,
-        )
-        self.worker = RecommendationWorker(
-            plan=self.plan,
-            profile=self.profile,
-            tmdb=tmdb,
-            journal=journal,
-            logger=window.logger,
-            cancel=self.cancel,
-            completed=self.completed,
-        )
+        self.details = PickDetails(tmdb=tmdb, lifetime=window.lifetime, ready=self._detailsReady,
+                                   updated=self.pickUpdated, logger=window.logger)
+        self.worker = RecommendationWorker(plan=self.plan, profile=self.profile, tmdb=tmdb, journal=journal,
+                                           logger=window.logger, cancel=self.cancel, completed=self.completed)
         self._detailsReady.connect(self._show_details)
 
     def shutdown(self):
@@ -151,10 +116,7 @@ class Recommendations(QObject):
         """Load metadata for visible cards only, including older Backlog and request records."""
         if self.lifetime.closing or not key:
             return {}
-        if request == -2:
-            source = self.backlog_store.lookup(key)
-        else:
-            source = next((card for card in self._cards_for(request) if card["key"] == key), None)
+        source = self.backlog_store.lookup(key) if request == -2 else self._find_card(request, key)
         if not source:
             return {}
         return self.details.request(key, source, self.preferences.features["online"])
@@ -162,14 +124,6 @@ class Recommendations(QObject):
     @Slot(object)
     def _show_details(self, payload):
         self.details.publish(payload)
-
-    @Property(QVARIANT_MAP, notify=changed)
-    def state(self):
-        return self.status
-
-    @Property(QVARIANT_LIST, notify=resultsChanged)
-    def results(self):
-        return self.cards
 
     @Property(str, notify=resultsChanged)
     def lastPrompt(self):
@@ -218,39 +172,30 @@ class Recommendations(QObject):
             choices = list(PRESETS) if client else []
             if not preferred:
                 preferred = next((key for key in choices if key in self.models), None)
-            names = [
-                PRESETS[key]["label"] + ("" if key in self.models else tr(" (недоступно)")) for key in choices
-            ]
-            self.status.update(
-                {
-                    "modelNames": names,
-                    "modelReady": preferred in self.models,
-                    "modelIndex": choices.index(preferred) if preferred in choices else -1,
-                }
-            )
-            self.status.update(
-                {
-                    "signed": bool(account.get("tokens")),
-                    "email": account.get("email", ""),
-                    "includeHistory": profile.get(
-                        "include_history",
-                        self.preferences.features["history"] and self.preferences.features["record"],
-                    ),
-                    "accounts": [
-                        registration["email"] + " · " + registration["client_id"][-6:]
-                        for registration in account.get("registrations", [])
-                    ],
-                    "titleNotes": profile.get("title_notes", {}),
-                    "notes": profile.get("notes", ""),
-                    "count": len(profile.get("requests", [])),
-                    "requests": profile.get("requests", []),
-                    "feedback": profile.get("feedback", []),
-                    "requestPicks": [cards for _, cards in saved],
-                    "votes": {
-                        vote_entry["key"]: vote_entry["vote"] for vote_entry in profile.get("feedback", [])
-                    },
-                }
-            )
+            names = [PRESETS[key]["label"] + ("" if key in self.models else tr(" (недоступно)")) for key in choices]
+            requests = profile.get("requests", [])
+            feedback = profile.get("feedback", [])
+            self.status.update({
+                "modelNames": names,
+                "modelReady": preferred in self.models,
+                "modelIndex": choices.index(preferred) if preferred in choices else -1,
+                "signed": bool(account.get("tokens")),
+                "email": account.get("email", ""),
+                "includeHistory": profile.get(
+                    "include_history", self.preferences.features["history"] and self.preferences.features["record"]),
+                "accounts": [
+                    registration["email"] + " · " + registration["client_id"][-6:]
+                    for registration in account.get("registrations", [])
+                ],
+                "titleNotes": profile.get("title_notes", {}),
+                "notes": profile.get("notes", ""),
+                "count": len(requests),
+                "requests": requests,
+                "feedback": feedback,
+                "requestPicks": [cards for _, cards in saved],
+                "votes": {entry["key"]: entry["vote"]
+                          for entry in feedback},
+            })
         except STORAGE_ERRORS:
             self.status.update({"error": "storage"})
         self.changed.emit()
@@ -334,10 +279,8 @@ class Recommendations(QObject):
             self.changed.emit()
             return
         items = [vote_entry for vote_entry in feedback if vote_entry["key"] != card["key"]]
-        if vote and not any(
-            vote_entry["key"] == card["key"] and vote_entry["vote"] == vote for vote_entry in feedback
-        ):
-            items.append(dict(key=card["key"], title=card["title"], year=card["year"], vote=vote))
+        if vote and not any(vote_entry["key"] == card["key"] and vote_entry["vote"] == vote for vote_entry in feedback):
+            items.append(Feedback(key=card["key"], title=card["title"], year=card["year"], vote=vote))
         self._save(feedback=items[-60:])
 
     @Slot()
@@ -393,17 +336,11 @@ class Recommendations(QObject):
         if action != "preview":
             self.status.update({"error": "", "http": 0})
         self.changed.emit()
-        job = RecommendationJob(
-            action=action,
-            model=model,
-            registration=registration,
-            prompt=prompt,
-            language=self.preferences.language_id,
-            turns=tuple(self._turns),
-            conversation_id=self._conversation_id,
-            views=self.catalog.cards.copy() if history and action in ("ask", "preview") else None,
-        )
-        threading.Thread(target=self.worker.run, args=(job,), name="recommendation", daemon=True).start()
+        job = RecommendationJob(action=action, model=model, registration=registration, prompt=prompt,
+                                language=self.preferences.language_id, turns=tuple(self._turns),
+                                conversation_id=self._conversation_id,
+                                views=self.catalog.cards.copy() if history and action in ("ask", "preview") else None)
+        threading.Thread(target=self.worker.run, args=(job, ), name="recommendation", daemon=True).start()
 
     @Slot(object)
     def _finish(self, result):

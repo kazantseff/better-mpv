@@ -17,6 +17,16 @@ class PlayerTests(unittest.TestCase):
         self.addCleanup(self.ipc.close)
         self.addCleanup(self.player.shutdown)
 
+    def test_empty_snapshot_has_fresh_track_list_and_idle_defaults(self):
+        state = default_state()
+        state["tracks"].append({"type": "audio"})
+        idle = default_state()
+        self.assertEqual(idle["tracks"], [])
+        self.assertTrue(idle["idle"])
+        self.assertFalse(idle["connected"] or idle["running"])
+        self.assertEqual((idle["volume"], idle["speed"], idle["playlist_pos"]), (100, 1, -1))
+        self.assertFalse({"embedded", "levels", "delay", "night"} & idle.keys())
+
     def test_native_video_is_parented_from_first_launch(self):
         self.player.video_handle = 42
         args = self.player._build_args("mpv", "test")
@@ -94,6 +104,21 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(state["playlist_pos"], 0)
         self.assertEqual(state["volume"], 0)
         self.assertEqual(len(state["tracks"]), 1)
+
+    def test_snapshot_uses_one_batch_and_filters_invalid_track_data(self):
+        values = {"path": 10, "filename": False, "media-title": ["invalid"], "aid": 0,
+                  "track-list": [None, {"type": "video"}, {"type": "audio", "lang": "en", "selected": 1}]}
+        self.ipc.get_properties = Mock(return_value=values)
+        snapshot = self.player._query_state(self.ipc)
+        names, = self.ipc.get_properties.call_args.args
+        self.ipc.get_properties.assert_called_once()
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(values.keys() <= set(names))
+        self.assertEqual(snapshot["aid"], 0)
+        self.assertTrue(snapshot["idle"])
+        self.assertEqual([snapshot[k] for k in ("path", "filename", "media_title")], ["", "", ""])
+        self.assertEqual(snapshot["tracks"], [dict(id=None, type="audio", lang="en", title="",
+                         selected=True, external=False, default=False, forced=False, codec="")])
 
     def test_stale_monitor_cannot_overwrite_command(self):
         def poll(ipc):

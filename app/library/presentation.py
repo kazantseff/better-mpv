@@ -1,40 +1,220 @@
-"""Rebuild changed show cards and publish a coherent catalog."""
+"""Build, filter and publish library cards and Qt rows."""
 
-from __future__ import annotations
-
+from collections import Counter
 from dataclasses import dataclass
+from typing import Any
+
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, Qt
 
 import viewmodel as vm
-from desktop.events import WindowEvents
-from desktop.pages import LIST_PAGES, Headings, Navigator
-from desktop.state import CatalogState, NavigationState, ScanState
-from library.grid import LibraryGrid
-from library.models import CatalogSnapshot, LibraryShow
+from desktop import CatalogState, NavigationState, ViewState, WindowContext, WindowEvents
+from desktop.navigation import LIST_PAGES, Headings, Navigator
+from i18n import tr
+from library import CatalogSnapshot, LibraryShow
+from media import normalize_key
+from metadata.requests import MetadataRequests
+from personal import Preferences
 from recommendations.backlog import BacklogController
 from tmdb import MetadataService
-from views.models import ShowView
+from views import ShowView
+from views.shows import EMPTY_EPISODE
 
+@dataclass(eq=False)
+class CardPresenter:
+    catalog: CatalogState
+    location: NavigationState
+    preferences: Preferences
 
-@dataclass(eq=False, kw_only=True)
-class CatalogPresenter:
+    def library_card(self, index: int) -> dict[str, Any]:
+        return card_at(self.catalog.visible_cards, index)
+
+    def continue_card(self, index: int) -> dict[str, Any]:
+        return card_at(self.catalog.continue_cards, index)
+
+    @property
+    def selected_overview(self) -> dict[str, Any]:
+        show: dict[str, Any] = dict(self.location.selected_view) if self.location.selected_view else {}
+        if show:
+            seasons = []
+            for item in show["seasons"]:
+                season = dict(item)
+                season["rowCount"] = len(season.pop("episodes"))
+                seasons.append(season)
+            show["seasons"] = seasons
+        return show
+
+    def selected_episode(self, season_index: int, index: int) -> dict[str, Any]:
+        seasons = self.location.selected_view["seasons"] if self.location.selected_view else []
+        if not 0 <= season_index < len(seasons):
+            return {}
+        episodes = seasons[season_index]["episodes"]
+        return self.display_episode(episodes[index]) if 0 <= index < len(episodes) else {}
+
+    def display_episode(self, episode):
+        if not self.preferences.features["spoilers"] or episode.get("finished"):
+            return episode
+        if normalize_key(episode["path"]) in self.catalog.revealed:
+            return dict(episode, revealed=True)
+        return dict(episode, concealed=True, filename="", **EMPTY_EPISODE)
+
+def card_at(views: list[ShowView], index: int) -> dict[str, Any]:
+    if not 0 <= index < len(views):
+        return {}
+    card = dict(views[index])
+    card.pop("seasons", None)
+    return card
+
+class LibraryRows(QAbstractListModel):
+    """Expose stable grid positions and let Qt request cards on demand."""
+
+    CardRole = int(Qt.ItemDataRole.UserRole) + 1
+
+    def __init__(self, parent: QObject):
+        super().__init__(parent)
+        self._rows: list[ShowView] = []
+
+    def roleNames(self):
+        return {self.CardRole: b"showCard"}
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self._rows)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if role == self.CardRole and index.isValid():
+            return card_at(self._rows, index.row())
+        return None
+
+    def update_rows(self, rows: list[ShowView]) -> None:
+        before, after = len(self._rows), len(rows)
+        changed = [
+            i for i, (previous_card, updated_card) in enumerate(zip(self._rows, rows))
+            if updated_card is not previous_card
+        ]
+        if after < before:
+            self.beginRemoveRows(QModelIndex(), after, before - 1)
+        elif after > before:
+            self.beginInsertRows(QModelIndex(), before, after - 1)
+        self._rows = rows
+        if after < before:
+            self.endRemoveRows()
+        elif after > before:
+            self.endInsertRows()
+        if changed:
+            self.dataChanged.emit(self.index(changed[0]), self.index(changed[-1]), [self.CardRole])
+
+@dataclass(eq=False)
+class LibraryGrid:
     catalog: CatalogState
     events: WindowEvents
-    grid: LibraryGrid
     headings: Headings
     location: NavigationState
-    pages: Navigator
+    preferences: Preferences
+
+    def refresh(self) -> None:
+        page = self.location.page
+        views = self.catalog.all_cards
+        if page in ("series", "anime", "movie"):
+            views = [card for card in views if card["kind"] == page]
+        if tokens := self.location.search.lower().split():
+
+            def matches(card):
+                text = " ".join(
+                    str(card.get(k) or "") for k in ("displayTitle", "folder", "originalTitle", "kindLabel"))
+                text = text.lower()
+                return all(token in text for token in tokens)
+
+            views = [card for card in views if matches(card)]
+        views = sorted(self.filter_library(views),
+                       key=lambda card: str(card.get("displayTitle") or card.get("folder") or "").casefold())
+        self.catalog.visible_cards = views
+        self.catalog.rows.update_rows(views)
+        self.events.library_shows_changed.emit()
+
+    def filter_library(self, views):
+        filters = self.location.selected_filters
+        if not filters:
+            return views
+        group = set(self.collections.get(filters.get("collection"), []))
+
+        def matches(view):
+            status = (tr("Просмотрено") if view["watched"] else
+                      (tr("В процессе") if view["hasProgress"] else tr("Не начато")))
+            return (("collection" not in filters or view["id"] in group)
+                    and ("status" not in filters or filters["status"] == status)
+                    and ("genre" not in filters or filters["genre"] in view["genres"])
+                    and ("year" not in filters or filters["year"] == view["yearText"])
+                    and ("rating" not in filters or view["rating"] >= float(filters["rating"].rstrip("+"))))
+
+        return [view for view in views if matches(view)]
+
+    def set_filter(self, field, value):
+        if not field:
+            self.location.selected_filters = {}
+        elif field not in ("status", "genre", "year", "rating", "collection"):
+            return
+        elif value:
+            self.location.selected_filters[field] = value
+        else:
+            self.location.selected_filters.pop(field, None)
+        self.events.filters_changed.emit()
+        self.events.filter_selection_changed.emit()
+        self.refresh()
+        self.headings.refresh()
+
+    def edit_collection(self, operation, name, value):
+        groups = dict(self.collections)
+        value = value.strip()
+        if operation in ("create", "rename"):
+            taken = {key.casefold() for key in groups if key != name}
+            if not value or len(value) > 60 or value.casefold() in taken:
+                self.events.toast.emit(tr("Введите уникальное название коллекции"), "error")
+                return False
+            if operation == "rename" and name not in groups:
+                return False
+            groups[value] = groups.pop(name) if operation == "rename" else []
+        elif operation == "delete" and name in groups:
+            del groups[name]
+        elif operation == "toggle" and name in groups and value in self.catalog.cards:
+            members = groups[name]
+            groups[name] = ([member for member in members
+                             if member != value] if value in members else members + [value])
+        else:
+            return False
+        if not self.preferences.save("collections", groups):
+            return False
+        if (name and self.location.selected_filters.get("collection") == name and operation in ("rename", "delete")):
+            self.set_filter("collection", value if operation == "rename" else "")
+        else:
+            self.refresh()
+        return True
+
+    @property
+    def collections(self):
+        return self.preferences.options.get("collections", {})
+
+@dataclass(eq=False)
+class CatalogPresenter:
+    state: ViewState
+    window: WindowContext
+    preferences: Preferences
     backlog: BacklogController
-    scan_state: ScanState
     tmdb: MetadataService
 
     def __post_init__(self) -> None:
+        catalog, location = self.state.catalog, self.state.location
+        self.events = self.window.events
+        self.headings = Headings(self.state, self.events)
+        self.pages = Navigator(self.events, location)
+        self.grid = LibraryGrid(catalog, self.events, self.headings, location, self.preferences)
+        self.cards = CardPresenter(catalog, location, self.preferences)
+        self.lookups = MetadataRequests(self.state, self.window, self.preferences, self.tmdb)
         self.view_sources: dict[str, LibraryShow] = {}
         self.view_generation = -1
         self.published_revisions = self.tmdb.revisions()
 
     def updated_cards(self, built: CatalogSnapshot, generation: int) -> list[ShowView]:
         # Workers read one complete, published snapshot.
-        sources, views = self.view_sources, self.catalog.cards
+        sources, views = self.view_sources, self.state.catalog.cards
         same_meta = self.view_generation == generation
         epoch, revisions = self.tmdb.revisions()
         old_epoch, old_revisions = self.published_revisions
@@ -53,86 +233,72 @@ class CatalogPresenter:
         return result
 
     def rebuild(self) -> None:
-        if self.catalog.snapshot is None:
+        if self.state.catalog.snapshot is None:
             return
-        if self.view_sources and (self.scan_state.views_pending or self.scan_state.asynchronous):
-            self.publish(self.updated_cards(self.catalog.snapshot, self.tmdb.generation))
+        if self.view_sources and (self.state.scan.views_pending or self.state.scan.asynchronous):
+            self.publish(self.updated_cards(self.state.catalog.snapshot, self.tmdb.generation))
             return
-        views = [vm.build_show_view(show, self.tmdb) for show in self.catalog.snapshot.get("shows") or []]
+        views = [vm.build_show_view(show, self.tmdb) for show in self.state.catalog.snapshot.get("shows") or []]
         self.publish(views)
 
     def publish(self, views: list[ShowView]) -> None:
-        self.scan_state.views_pending = False
-        storage_dirty = (
-            self.view_generation != self.scan_state.metadata_generation
-            or self.catalog.storage_revision != self.catalog.revision
-        )
-        self.catalog.storage_revision = self.catalog.revision
-        self.view_sources = self.catalog.shows
-        self.view_generation = self.scan_state.metadata_generation
+        catalog, location, scan = self.state.catalog, self.state.location, self.state.scan
+        scan.views_pending = False
+        storage_dirty = (self.view_generation != scan.metadata_generation
+                         or catalog.storage_revision != catalog.revision)
+        catalog.storage_revision = catalog.revision
+        self.view_sources = catalog.shows
+        self.view_generation = scan.metadata_generation
         if self.tmdb.generation == self.view_generation:
             self.published_revisions = self.tmdb.revisions()
-        if len(views) == len(self.catalog.all_cards) and all(
-            updated_card is previous_card
-            for updated_card, previous_card in zip(views, self.catalog.all_cards)
-        ):
+        if len(views) == len(catalog.all_cards) and all(
+                updated_card is previous_card for updated_card, previous_card in zip(views, catalog.all_cards)):
             self.headings.refresh()
             return
-        refresh_history = self.location.page == "history" and (
-            self.catalog.cards.keys() != self.catalog.shows.keys()
-            or any(
-                self.catalog.cards[card["id"]]["posterUrl"] != card["posterUrl"]
-                or self.catalog.cards[card["id"]]["displayTitle"] != card["displayTitle"]
-                for card in views
-            )
-        )
-        self.catalog.all_cards = views
-        facets = dict(
-            genre=sorted({genre_name for card in views for genre_name in card["genres"]}),
-            year=sorted({card["yearText"] for card in views if card["yearText"]}, reverse=True),
-        )
-        if self.catalog.available_filters != facets:
-            self.catalog.available_filters = facets
+        refresh_history = location.page == "history" and (catalog.cards.keys() != catalog.shows.keys() or any(
+            catalog.cards[card["id"]]["posterUrl"] != card["posterUrl"]
+            or catalog.cards[card["id"]]["displayTitle"] != card["displayTitle"] for card in views))
+        catalog.all_cards = views
+        facets = dict(genre=sorted({genre_name
+                                    for card in views
+                                    for genre_name in card["genres"]}),
+                      year=sorted({card["yearText"]
+                                   for card in views if card["yearText"]}, reverse=True))
+        if catalog.available_filters != facets:
+            catalog.available_filters = facets
             self.events.filters_changed.emit()
-        self.catalog.cards = {view["id"]: view for view in views}
+        catalog.cards = {view["id"]: view for view in views}
         self.backlog.sync_library()
         if storage_dirty:
             self.events.storage_changed.emit()
         if refresh_history:
             self.events.activity_changed.emit()
-        self.catalog.continue_cards = [
-            view for view in views if self.catalog.shows[view["id"]]["can_continue"]
-        ]
+        catalog.continue_cards = [view for view in views if catalog.shows[view["id"]]["can_continue"]]
         self.events.continue_shows_changed.emit()
 
-        series_count = sum(1 for view in views if view.get("kind") == "series")
-        anime_count = sum(1 for view in views if view.get("kind") == "anime")
+        totals = Counter(card["kind"] for card in views)
+        missing = Counter(card["kind"] for card in views if card.get("missing"))
+        kinds = ("series", "anime", "movie")
         counts = {
-            "continue": len(self.catalog.continue_cards),
-            "series": series_count,
-            "anime": anime_count,
-            "movie": sum(1 for view in views if view.get("kind") == "movie"),
-            "missing": {
-                kind: sum(1 for card in views if card.get("missing") and kind in ("library", card["kind"]))
-                for kind in ("library", "movie", "series", "anime")
-            },
+            "continue": len(catalog.continue_cards),
+            **{kind: totals[kind]
+               for kind in kinds},
+            "missing": {"library": missing.total(), **{kind: missing[kind]
+                                                       for kind in kinds}},
             "all": len(views),
         }
-        if counts != self.catalog.counts:
-            self.catalog.counts = counts
+        if counts != catalog.counts:
+            catalog.counts = counts
             self.events.counts_changed.emit()
 
-        if self.location.selected_id:
-            selected = self.catalog.cards.get(self.location.selected_id)
-            self.location.selected_view = selected
-            if not selected and self.location.page == "show":
+        if location.selected_id:
+            selected = catalog.cards.get(location.selected_id)
+            location.selected_view = selected
+            if not selected and location.page == "show":
                 # Return to the list if the selected show disappeared.
-                target = (
-                    self.location.return_page
-                    if self.location.return_page in LIST_PAGES + ("player", "history", "stats", "storage")
-                    else "continue"
-                )
-                self.location.selected_id = ""
+                target = (location.return_page if location.return_page in LIST_PAGES +
+                          ("player", "history", "stats", "storage") else "continue")
+                location.selected_id = ""
                 self.pages.change_page(target)
             self.events.selected_show_changed.emit()
 

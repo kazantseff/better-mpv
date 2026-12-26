@@ -1,18 +1,25 @@
-"""Read and persist per-user desktop preferences."""
+"""Read, persist and apply user preferences."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import i18n
 from config import parse_bool
-from desktop.events import WindowEvents
-from desktop.state import CatalogState
+from desktop import CatalogState, ViewState, WindowContext, WindowEvents
 from i18n import tr
 from journal import Journal
 
+if TYPE_CHECKING:
+    from history.controller import HistoryController
+    from library.presentation import CatalogPresenter
+    from library.scans import ScanController
+    from playback.controller import AutoplayController
+    from playback.controls import CommandDispatcher, PlaybackStyles
+    from playback.presentation import PlayerPresenter
 
 @dataclass(eq=False)
 class Preferences:
@@ -24,33 +31,12 @@ class Preferences:
     def __post_init__(self) -> None:
         self.settings["language"] = i18n.read_preference(self.settings["control_dir"])
         i18n.set_language(self.language_id)
-        self.defaults = dict(
-            series=True,
-            anime=True,
-            autoScan=True,
-            tracks=True,
-            record=True,
-            progress=True,
-            online=True,
-            spoilers=False,
-            filters=True,
-            collections=True,
-            marks=True,
-            movie=True,
-            recent=True,
-            history=True,
-            stats=True,
-            storage=True,
-            resume=True,
-            levels=False,
-            custom=bool(self.options.get("sub_style")),
-            intro=parse_bool(self.settings["intro"].get("enabled"), True),
-            blur=True,
-            night=True,
-            sleep=True,
-            continuePage=True,
-            shortcuts=True,
-        )
+        self.defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True,
+                             online=True, spoilers=False, filters=True, collections=True, marks=True, movie=True,
+                             recent=True, history=True, stats=True, storage=True, resume=True, levels=False,
+                             custom=bool(self.options.get("sub_style")),
+                             intro=parse_bool(self.settings["intro"].get("enabled"), True), blur=True, night=True,
+                             sleep=True, continuePage=True, shortcuts=True)
         self.settings["features"] = self.defaults | self.options.get("features", {})
 
     @property
@@ -69,10 +55,8 @@ class Preferences:
             self.events.toast.emit(tr("Не удалось сохранить изменения: {}").format(exc), "error")
             return False
         statuses = ("Не начато", "В процессе", "Просмотрено")
-        status = next(
-            (status_label for status_label in statuses if tr(status_label) == selected_filters.get("status")),
-            None,
-        )
+        status = next((status_label for status_label in statuses if tr(status_label) == selected_filters.get("status")),
+                      None)
         i18n.set_language(code)
         self.settings["language"] = code
         if status:
@@ -138,3 +122,87 @@ class Preferences:
 
     def resume_start(self, position):
         return max(0, position - self.rewind_seconds) if self.features["resume"] else 0
+
+@dataclass(eq=False)
+class SettingsController:
+    state: ViewState
+    window: WindowContext
+    views: CatalogPresenter
+    autoplay_actions: AutoplayController
+    history_actions: HistoryController
+    now_playing: PlayerPresenter
+    preferences: Preferences
+    scans: ScanController
+    styles: PlaybackStyles
+    commands: CommandDispatcher
+
+    def set_feature(self, key, enabled):
+        if key not in self.preferences.defaults or self.preferences.features[key] == enabled:
+            return
+        values = {**self.preferences.features, key: enabled}
+        try:
+            if key in ("record", "progress"):
+                # Consume complete pending events under the previous policy.
+                self.history_actions.finish_session()
+            self.preferences.save_features(values)
+        except (OSError, sqlite3.Error) as exc:
+            self.window.logger.exception("Could not save feature settings")
+            self.window.events.toast.emit(tr("Не удалось сохранить изменения: {}").format(type(exc).__name__), "error")
+            return
+        if key == "spoilers":
+            self.state.catalog.revealed.clear()
+            self.scans.reload()
+            self.autoplay_actions.update()
+            self.window.events.selected_show_changed.emit()
+            self.now_playing.refresh()
+        if key == "filters" and not enabled:
+            self.views.grid.set_filter("", "")
+        if key == "collections" and not enabled:
+            self.views.grid.set_filter("collection", "")
+        if key == "tracks":
+            self.state.session.track_path = ""
+        if key == "online":
+            self.views.tmdb.allow_downloads(enabled)
+        if key in ("movie", "recent", "storage") or (key in ("autoScan", "online") and enabled):
+            self.scans.reload(force_scan=True)
+        if key == "custom":
+            self.styles.apply_style()
+        if key == "levels":
+            self.state.session.level_path = ""
+            self.styles.sync_levels(self.state.session.raw)
+        if key == "intro" and self.state.session.raw.get("running"):
+            self.window.events.toast.emit(tr("Настройка вступит в силу после перезапуска mpv"), "info")
+
+    def set_language(self, code):
+        if code not in ("ru", "en") or code == self.preferences.language_id:
+            return
+        if not self.preferences.set_language(code, self.state.location.selected_filters):
+            return
+        self.views.tmdb.set_language(code)
+        self.window.events.language_changed.emit()
+        if self.state.session.raw.get("connected"):
+            self.commands.send("language")
+        self.scans.refresh_language()
+
+    def normalize_audio(self, enabled):
+        if enabled == self.preferences.features["levels"]:
+            self.state.session.level_path = ""
+            self.styles.sync_levels(self.state.session.raw)
+        else:
+            self.set_feature("levels", enabled)
+
+    def save_subtitles(self, font, size, color, outline, position):
+        style = {}
+        if font:
+            if not (10 <= size <= 100 and 0 <= outline <= 8 and 0 <= position <= 100
+                    and re.fullmatch("#[0-9a-fA-F]{6}", color)):
+                return
+            style = {
+                "sub-font": font, "sub-font-size": size, "sub-color": color, "sub-outline-size": outline,
+                "sub-pos": position, "sub-ass-override": "force"
+            }
+        if self.preferences.save("sub_style", style):
+            if self.preferences.features["custom"] == bool(style):
+                self.styles.apply_style()
+            else:
+                self.set_feature("custom", bool(style))

@@ -1,5 +1,6 @@
 """Coverage of application-owned labels and language preferences."""
 import ast
+import json
 from pathlib import Path
 import re
 from string import Formatter
@@ -10,6 +11,14 @@ import i18n
 
 
 class TranslationTests(unittest.TestCase):
+    def test_catalog_has_unique_text_entries(self):
+        path = Path(i18n.__file__).with_name("en.json")
+        pairs = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=list)
+        self.assertEqual(len(pairs), len(i18n.ENGLISH))
+        for key, value in pairs:
+            self.assertIsInstance(value, str)
+            self.assertEqual(i18n.ENGLISH[key], value)
+
     def test_catalog_covers_ui_keys_and_format_fields(self):
         app = Path(__file__).resolve().parents[1]
         keys = set()

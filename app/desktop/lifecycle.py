@@ -1,23 +1,21 @@
-"""Manage periodic updates, startup and timers."""
+"""Per-window startup, local diagnostics, polling and shutdown."""
 
-from __future__ import annotations
-
+import logging
+import os
 import threading
 from dataclasses import dataclass
 
 from PySide6.QtCore import QTimer
 
-from desktop.state import CatalogState, Lifetime, PlaybackSession, ScanState
+from desktop import CatalogState, Lifetime, PlaybackSession, ScanState
 from history.controller import HistoryController
 from library.scans import ScanController
 from media import normalize_key
-from playback.autoplay import AutoplayController
-from playback.controller import PlayerConnection
+from playback.controller import AutoplayController, PlayerConnection
+from playback.controls import PlaybackStyles, TrackPreferences
 from playback.presentation import PlayerPresenter
-from playback.tracks import PlaybackStyles, TrackPreferences
 
-
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class PlaybackObserver:
     autoplay_actions: AutoplayController
     catalog: CatalogState
@@ -35,8 +33,7 @@ class PlaybackObserver:
         self.history_actions.observe(raw, episode_match)
         self.tracks.observe(raw, path, episode_match["show"]["id"] if episode_match else None)
 
-
-@dataclass(eq=False, kw_only=True)
+@dataclass(eq=False)
 class ApplicationLoop:
     connection: PlayerConnection
     lifetime: Lifetime
@@ -66,9 +63,7 @@ class ApplicationLoop:
         self.timer.timeout.connect(self.tick)
         self.timer.start()
 
-        threading.Thread(
-            target=self.connection.reconnect_worker, name="native-reconnect", daemon=True
-        ).start()
+        threading.Thread(target=self.connection.reconnect_worker, name="native-reconnect", daemon=True).start()
         self.now_playing.sync()
 
     def tick(self) -> None:
@@ -92,3 +87,43 @@ class ApplicationLoop:
             self.scan_state.timer.stop()
         if self.timer is not None:
             self.timer.stop()
+
+class DiagnosticFormatter(logging.Formatter):
+    def formatException(self, exc_info):
+        # Exception strings, source lines and absolute paths can contain private data.
+        kind, _, trace = exc_info
+        frames = []
+        while trace:
+            frames.append(f"{trace.tb_frame.f_code.co_name}:{trace.tb_lineno}")
+            trace = trace.tb_next
+        return f"{kind.__name__} ({' -> '.join(frames)})"
+
+def setup_logger(control_dir: str) -> logging.Logger:
+    logger = logging.getLogger("better_mpv_native")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        try:
+            handler.close()
+        except (OSError, ValueError):
+            pass
+    try:
+        os.makedirs(control_dir, exist_ok=True)
+        log_path = os.path.join(control_dir, "native.log")
+        try:
+            if os.path.isfile(log_path) and os.path.getsize(log_path) > 1024 * 1024:
+                backup = log_path + ".1"
+                try:
+                    os.remove(backup)
+                except OSError:
+                    pass
+                os.replace(log_path, backup)
+        except OSError:
+            pass
+        handler = logging.FileHandler(log_path, encoding="utf-8")
+        handler.setFormatter(DiagnosticFormatter("%(asctime)s %(levelname)s %(message)s"))
+        logger.addHandler(handler)
+    except OSError:
+        logger.addHandler(logging.NullHandler())
+    return logger

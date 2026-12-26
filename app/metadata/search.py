@@ -1,7 +1,5 @@
 """Provider search and release details without any worker or queue state."""
 
-from __future__ import annotations
-
 import re
 import urllib.error
 import urllib.parse
@@ -11,19 +9,9 @@ from datetime import date
 from typing import Any
 
 from config import parse_float, parse_int
+from metadata import _clean_title, _suggestion_queries, has_cyrillic, normalize_title, title_score
 from metadata.cache import MetadataCache
-from metadata.providers import (
-    TMDB_BASE,
-    ProviderError,
-)
-from metadata.titles import (
-    _clean_title,
-    _suggestion_queries,
-    has_cyrillic,
-    normalize_title,
-    title_score,
-)
-
+from metadata.providers import TMDB_BASE, ProviderError
 
 class TitleLookup:
     def __init__(self, cache: MetadataCache, token: Callable[[], str], request: Callable[..., Any]):
@@ -54,11 +42,8 @@ class TitleLookup:
                 continue
             attempted.add(term)
             params = urllib.parse.urlencode(dict(query=term, language=language, include_adult="false"))
-            data = self.request(
-                f"{TMDB_BASE}/search/{endpoint}?{params}",
-                {"Authorization": "Bearer " + token},
-                timeout=min(4, self.cache.timeout),
-            )
+            data = self.request(f"{TMDB_BASE}/search/{endpoint}?{params}", {"Authorization": "Bearer " + token},
+                                timeout=min(4, self.cache.timeout))
             for candidate in data.get("results") or []:
                 media = candidate.get("media_type", endpoint)
                 if media not in ("movie", "tv") or candidate.get("adult"):
@@ -79,20 +64,9 @@ class TitleLookup:
                 ref = f"{media}:{number}"
                 weight = score + (0.25 if year and year == released else 0)
                 candidates.setdefault(
-                    ref,
-                    (
-                        weight,
-                        dict(
-                            title=name,
-                            original=original,
-                            year=released,
-                            media=media,
-                            ref=ref,
-                            rating=parse_float(candidate.get("vote_average"), 0),
-                            posterPath=candidate.get("poster_path") or "",
-                        ),
-                    ),
-                )
+                    ref, (weight,
+                          dict(title=name, original=original, year=released, media=media, ref=ref, rating=parse_float(
+                              candidate.get("vote_average"), 0), posterPath=candidate.get("poster_path") or "")))
             if candidates and max(score for score, _ in candidates.values()) >= 0.8:
                 break
         return [item for _, item in sorted(candidates.values(), key=lambda pair: -pair[0])[:5]]
@@ -102,24 +76,19 @@ class TitleLookup:
         if category == "movie":
             title = folder.replace(".", " ").replace("_", " ")
             match = re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", title)
-            if match and title[: match.start()].strip(" (["):
+            if match and title[:match.start()].strip(" (["):
                 year = match.group()
-                title = title[: match.start()].strip(" ([")
-            folder = (
-                re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web-dl)\b", title, flags=re.I)[0].strip(" -[(")
-                or folder
-            )
+                title = title[:match.start()].strip(" ([")
+            folder = (re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web-dl)\b", title, flags=re.I)[0].strip(" -[(")
+                      or folder)
         attempts = [self.cache.locale, "ru-RU" if self.cache.language == "en" else "en-US"]
         for language in attempts:
             params = urllib.parse.urlencode({"query": folder, "language": language, "include_adult": "false"})
             if year:
                 params += "&primary_release_year=" + year
             try:
-                data = self.request(
-                    f"{TMDB_BASE}/search/{category}?{params}",
-                    {"Authorization": "Bearer " + token},
-                    timeout=self.cache.timeout,
-                )
+                data = self.request(f"{TMDB_BASE}/search/{category}?{params}", {"Authorization": "Bearer " + token},
+                                    timeout=self.cache.timeout)
             except ProviderError:
                 continue
             results = data.get("results") if isinstance(data, dict) else None
@@ -132,7 +101,7 @@ class TitleLookup:
                     continue
                 names = [
                     str(item.get("name") or item.get("title") or ""),
-                    str(item.get("original_name") or item.get("original_title") or ""),
+                    str(item.get("original_name") or item.get("original_title") or "")
                 ]
                 score = title_score(folder, names)
                 if best is None or score > best[0]:
@@ -175,10 +144,8 @@ class TitleLookup:
         if show.get("status") not in ("Ended", "Canceled"):
             seasons.add(parse_int(show.get("number_of_seasons"), 0))
         seasons.update(
-            parse_int(season_info.get("season_number"), 0)
-            for season_info in show.get("seasons") or []
-            if str(season_info.get("air_date") or "") >= today.isoformat()
-        )
+            parse_int(season_info.get("season_number"), 0) for season_info in show.get("seasons") or []
+            if str(season_info.get("air_date") or "") >= today.isoformat())
         for season in sorted(seasons):
             if season <= 0 or not self.cache.downloads_enabled:
                 continue
@@ -192,11 +159,8 @@ class TitleLookup:
         headers = {"Authorization": "Bearer " + token}
         for language in ["en-US"] if self.cache.language == "en" else ["ru-RU", "en-US"]:
             try:
-                data = self.request(
-                    f"{TMDB_BASE}/{category}/{tmdb_id}?language={language}",
-                    headers,
-                    timeout=self.cache.timeout,
-                )
+                data = self.request(f"{TMDB_BASE}/{category}/{tmdb_id}?language={language}", headers,
+                                    timeout=self.cache.timeout)
             except ProviderError:
                 continue
             if isinstance(data, dict) and data.get("id"):
