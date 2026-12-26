@@ -2,7 +2,8 @@ from typing import Any
 
 from i18n import tr
 from library import Episode, LibraryShow
-from media import PlaybackLink, episode_label, file_basename, is_url, parse_episode_info
+from library.scanner import episode_label, file_basename, is_url, normalize_key, parse_episode_info
+from media import PlaybackLink
 from metadata import CachedMetadata, MetadataReader
 from playback import PlayerState
 from views import CurrentFileView, NextEpisodeView, PlaybackControls, PlayerView, TrackView
@@ -146,8 +147,7 @@ def build_player_view(raw: PlayerState, episode_index: dict[str, PlaybackLink],
         return player
     path = str(raw["path"])
     filename = raw.get("filename") or file_basename(path)
-    key = path.replace("\\", "/").lower()
-    match = episode_index.get(key)
+    match = episode_index.get(normalize_key(path))
     if match:
         current, player["nextLabel"] = _library_file(path, filename, match, tmdb)
         next_info = current["next"]

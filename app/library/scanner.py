@@ -66,12 +66,16 @@ def natural_key(path: Any) -> tuple[str, str]:
     name = file_basename(path).lower()
     return re.sub(r"\d+", lambda m: m[0].zfill(12), name), name
 
-def parse_episode_info(path: Any) -> dict[str, Any]:
+def episode_folders(path: Any) -> tuple[str, str, str]:
+    """Return the immediate directory, show directory and optional season folder name."""
     parent = split_dir(path)
     folder = file_basename(parent)
-    in_season = is_season_dir_name(folder)
-    show = (split_dir(parent) or parent) if in_season else parent
-    season = season_number(folder) if in_season else None
+    return (parent, split_dir(parent), folder) if is_season_dir_name(folder) else (parent, parent, "")
+
+def parse_episode_info(path: Any) -> dict[str, Any]:
+    parent, show_dir, season_folder = episode_folders(path)
+    show = show_dir or parent
+    season = season_number(season_folder) if season_folder else None
     episode = None
     name = file_basename(path).lower()
     match = re.search(r"s(\d{1,2})[\s_.\-]*e(\d+)", name)

@@ -9,7 +9,7 @@ import library
 from config import end_threshold as end_threshold
 from config import parse_float
 
-from .scanner import file_basename, is_season_dir_name, normalize_key, parse_episode_info, season_number, split_dir
+from .scanner import episode_folders, file_basename, normalize_key, parse_episode_info, season_number
 
 class ResumeTarget(NamedTuple):
     path: str
@@ -216,11 +216,9 @@ def _resolve_missing_path(path: str, roots: list[str], by_norm: dict[str, librar
     if not base:
         return None
 
-    parent = split_dir(path)
-    folder = file_basename(parent)
-    in_season = is_season_dir_name(folder)
-    show = file_basename(split_dir(parent)) if in_season else folder
-    suffix = (show, folder, base) if in_season else (show, base)
+    _, show_dir, season_folder = episode_folders(path)
+    show = file_basename(show_dir)
+    suffix = (show, season_folder, base) if season_folder else (show, base)
     exact = {
         item["path"]
         for root in roots
@@ -232,11 +230,11 @@ def _resolve_missing_path(path: str, roots: list[str], by_norm: dict[str, librar
     matches = by_basename.get(base.lower(), [])
     if len(matches) > 1:
         # Never use directory order to decide an ambiguous filename.
-        season = season_number(folder) if in_season else None
+        season = season_number(season_folder) if season_folder else None
         matches = [
             item for item in matches
             if (info := parse_episode_info(item["path"]))["title"].lower() == show.lower() and (
-                not in_season or info["season"] == season)
+                not season_folder or info["season"] == season)
         ]
     return matches[0]["path"] if len(matches) == 1 else None
 
