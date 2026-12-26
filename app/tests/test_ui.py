@@ -842,7 +842,7 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not app.scanActive)
         self.assertEqual(app.libraryCard(0)["episodeCount"], 3)
         hit = app.components.catalog.playable[self.first.lower().replace(chr(92), "/")]
-        app.journal.last = None
+        app.journal.sampler.last = None
         for i in range(8):
             app.journal.sample(dict(self.raw, position=60+i), hit, "Synthetic", now=i)
         app.navigate("history")

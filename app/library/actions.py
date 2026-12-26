@@ -11,8 +11,8 @@ from typing import Any
 import viewmodel as vm
 from desktop.events import WindowEvents
 from desktop.state import CatalogState, NavigationState, PlaybackSession, ScanState
+from history.repository import HistoryRepository
 from i18n import tr
-from journal import Journal
 from library.scans import ScanController
 from library.storage import DeletionPlan, validate_missing
 from personal import Preferences
@@ -23,7 +23,7 @@ from player import PlayerManager
 class StorageActions:
     catalog: CatalogState
     events: WindowEvents
-    journal: Journal
+    repository: HistoryRepository
     location: NavigationState
     player_manager: PlayerManager
     preferences: Preferences
@@ -49,7 +49,7 @@ class StorageActions:
             return
         try:
             validate_missing(keys, self.catalog.shows, self.settings["library_roots"])
-            self.journal.remove_titles(keys, erase)
+            self.repository.remove_titles(keys, erase)
         except (ValueError, sqlite3.Error) as exc:
             self.events.toast.emit(str(exc), "error")
         else:
@@ -97,7 +97,7 @@ class StorageActions:
         if not pending or pending[0] != token:
             return
         _, plan = pending
-        message, kind = plan.execute(self.deletion_snapshot, self.catalog.shows, self.journal)
+        message, kind = plan.execute(self.deletion_snapshot, self.catalog.shows, self.repository)
         if self.scan_state.asynchronous:
             self.scans.request_scan("deletion")
         else:

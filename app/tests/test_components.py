@@ -105,3 +105,21 @@ class CommandTests(unittest.TestCase):
         ipc.command.reset_mock()
         commands.dispatch(ipc, "end_boost", {})
         ipc.command.assert_not_called()
+
+
+class SessionSamplerTests(unittest.TestCase):
+    def test_finish_resets_live_state_and_persists_only_moving_time(self):
+        from history.sampling import SessionSampler
+
+        persist = Mock(return_value=4)
+        sampler = SessionSampler({}, persist)
+        episode = {"show": {"id": "test"}, "episode": {"label": "First"}}
+        raw = dict(path="synthetic.mkv", connected=True, idle=False, paused=False, duration=40)
+        for clock, position in enumerate((0, 1, 25, 26)):
+            sampler.sample(dict(raw, position=position), episode, "Synthetic", now=clock)
+        self.assertTrue(sampler.finish())
+        self.assertFalse(sampler.finish())
+        self.assertIsNone(sampler.current)
+        self.assertIsNone(sampler.last)
+        persist.assert_called_once()
+        self.assertEqual(persist.call_args.args[0]["seconds"], 2)

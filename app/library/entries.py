@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 from desktop.events import WindowEvents
 from desktop.state import CatalogState
+from history.repository import HistoryRepository
 from i18n import tr
-from journal import Journal
 from library.scans import ScanController
 from metadata.requests import MetadataRequests
 from personal import Preferences
@@ -23,7 +23,7 @@ from tmdb import MetadataService
 class EntryEditor:
     catalog: CatalogState
     events: WindowEvents
-    journal: Journal
+    repository: HistoryRepository
     logger: logging.Logger
     lookups: MetadataRequests
     preferences: Preferences
@@ -33,7 +33,7 @@ class EntryEditor:
 
     def remove_entry(self, key):
         try:
-            if self.journal.remove_entry(key):
+            if self.repository.remove_entry(key):
                 self.events.options_changed.emit()
                 self.scans.reload()
         except sqlite3.Error:
@@ -44,7 +44,7 @@ class EntryEditor:
         if not view or not 0 <= score <= 10 or (view["fileless"] and not view["watched"]):
             return
         try:
-            self.journal.rate(key, score)
+            self.repository.rate(key, score)
             self.scans.reload()
         except sqlite3.Error:
             self.events.toast.emit(tr("Не удалось сохранить оценку"), "error")
@@ -58,7 +58,7 @@ class EntryEditor:
             or (show["kind"] != "anime" and ref.startswith("movie:") != (show["kind"] == "movie"))
         ):
             return tr("Выберите совпадение в TMDB")
-        matches = dict(self.journal.options.get("matches", {}))
+        matches = dict(self.repository.options.get("matches", {}))
         if ref:
             matches[key] = ref
         else:
@@ -92,7 +92,7 @@ class EntryEditor:
             return tr("Проверьте название и оценку")
         creating = not key
         try:
-            key = self.journal.save_entry(key, kind, title, watch_count, score, tmdb_ref)
+            key = self.repository.save_entry(key, kind, title, watch_count, score, tmdb_ref)
         except ValueError as exc:
             return str(exc)
         except sqlite3.Error:
@@ -106,7 +106,7 @@ class EntryEditor:
                 # Undo only a freshly created entry so Save can be retried safely.
                 if creating:
                     try:
-                        self.journal.remove_entry(key)
+                        self.repository.remove_entry(key)
                     except sqlite3.Error:
                         self.logger.error("Could not undo a partial backlog transfer")
                     else:

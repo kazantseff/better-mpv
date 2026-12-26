@@ -11,12 +11,13 @@ from typing import Any
 from desktop.events import WindowEvents
 from desktop.state import CatalogState, PlaybackSession, ScanState
 from history.controller import HistoryController
-from journal import Journal, match_track, preference
+from journal import Journal
 from media import normalize_key
 from personal import Preferences
 from playback.autoplay import AutoplayController
 from playback.dispatch import CommandDispatcher
 from playback.styles import PlaybackStyles
+from playback.track_matching import match_track, preference
 
 
 @dataclass(eq=False, kw_only=True)
@@ -54,10 +55,8 @@ class PlaybackObserver:
             if raw.get("watch_time"):
                 # When watch_time.lua tracks playback, live polling only
                 # closes an earlier session from a player without the script.
-                if self.journal.current:
-                    if self.journal.flush():
-                        self.events.activity_changed.emit()
-                    self.journal.current = self.journal.last = None
+                if self.journal.finish_session():
+                    self.events.activity_changed.emit()
             elif (
                 self.preferences.features["record"] or self.preferences.features["progress"]
             ) and self.journal.sample(raw, episode_match, title):

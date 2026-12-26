@@ -23,7 +23,7 @@ from .scanner import (
 )
 
 if TYPE_CHECKING:
-    from journal import Journal
+    from history.repository import HistoryRepository
 
 
 class MediaLibrary:
@@ -33,7 +33,7 @@ class MediaLibrary:
 
     def __init__(self, settings: dict[str, Any]):
         self.settings = settings
-        self.journal: Journal | None = None
+        self.repository: HistoryRepository | None = None
         self._lock = threading.RLock()
         self._snapshots: dict[str, Any] = {}
         self._catalog_revision = 0
@@ -84,12 +84,12 @@ class MediaLibrary:
                 dates=flags.get("recent", True),
                 excluded=self.settings.get("library_roots") or (),
             )
-            if self.journal and self._indexed_shows is not self._raw["shows"]:
+            if self.repository and self._indexed_shows is not self._raw["shows"]:
                 from relink import identify
 
-                identify(self.journal, self._raw["shows"])
+                identify(self.repository, self._raw["shows"])
                 if flags.get("recent", True):
-                    self.journal.discover(self._raw["shows"])
+                    self.repository.discover(self._raw["shows"])
             self._raw_time = time.time()
             return self._raw
 
@@ -100,11 +100,11 @@ class MediaLibrary:
     def _catalog_with_retained_titles(self, raw):
         # Keep the disk scan and its file counts independent of retained cards.
         roots = {normalize_key(r["path"]): r["kind"] for r in raw["roots"]}
-        if not roots or not self.journal:
+        if not roots or not self.repository:
             return raw["shows"]
         shows = {s["id"]: s for s in raw["shows"]}
         configured = {normalize_key(norm_path(r)) for r in self.settings["library_roots"]}
-        for key, path, root, added, kind, saved in self.journal.sync_titles(raw["shows"]):
+        for key, path, root, added, kind, saved in self.repository.sync_titles(raw["shows"]):
             current = shows.get(key)
             if roots.get(normalize_key(root)) != kind or (current and current["kind"] != kind):
                 continue
@@ -135,7 +135,7 @@ class MediaLibrary:
                 title = _series(path, root, kind, episodes)
             title.update(
                 id=key,
-                folder=self.journal.original_titles.get(key, title["folder"]),
+                folder=self.repository.original_titles.get(key, title["folder"]),
                 missing=current is None,
                 added=added,
             )
@@ -189,10 +189,10 @@ class MediaLibrary:
             roots,
             index=self._index,
             snapshots=self._snapshots,
-            moved=getattr(self.journal, "moved_paths", None),
+            moved=self.repository.moved_paths if self.repository else None,
         )
-        if self.journal:
-            self.journal.merge(resolved_map, self._index[0])
+        if self.repository:
+            self.repository.merge(resolved_map, self._index[0])
         threshold = end_threshold(self.settings)
         spoilers = self.settings.get("features", {}).get("spoilers", False)
         if spoilers != getattr(self, "_spoilers", False):
@@ -203,14 +203,14 @@ class MediaLibrary:
             show_id = self._index[0][path]["show_id"]
             groups.setdefault(show_id, {})[path] = entry
         shows = []
-        entries, ratings = self.journal.library_extras() if self.journal else ([], {})
+        entries, ratings = self.repository.library_extras() if self.repository else ([], {})
         counts_by_show: dict[str, dict[str, int]] = {}
-        if self.journal:
-            for path, count in self.journal.play_counts().items():
+        if self.repository:
+            for path, count in self.repository.play_counts().items():
                 episode_match = self._index[0].get(path)
                 if episode_match:
                     counts_by_show.setdefault(episode_match["show_id"], {})[path] = count
-        matches = self.journal.options.get("matches", {}) if self.journal else {}
+        matches = self.repository.options.get("matches", {}) if self.repository else {}
         for source in self._catalog:
             key = source["id"]
             group = groups.get(key, {})

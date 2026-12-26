@@ -6,7 +6,7 @@ import time
 import unittest
 
 from bridge import ControlBridge
-from journal import match_track, preference
+from playback.track_matching import match_track, preference
 from media import normalize_key
 from player import default_state
 

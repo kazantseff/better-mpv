@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from desktop.events import WindowEvents
 from desktop.state import CatalogState, PlaybackSession
 from i18n import tr
-from journal import Journal, preference
+from journal import Journal
 from media import normalize_key
 from personal import Preferences
+from playback.track_matching import preference
 
 
 @dataclass(eq=False, kw_only=True)

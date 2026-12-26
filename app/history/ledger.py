@@ -275,14 +275,24 @@ def _decode_events(complete):
             yield event
 
 
-def ingest_ledger(journal, resolve, record=True, progress=True, limit_bytes=2_000_000, *, drain=False):
+def ingest_ledger(
+    ledger_path,
+    connect,
+    apply_batch,
+    resolve,
+    record=True,
+    progress=True,
+    limit_bytes=2_000_000,
+    *,
+    drain=False,
+):
     """Import new events from the mpv watch_time.lua JSONL ledger.
 
     Events contain cumulative seconds per local day for each playback session,
     so importing is idempotent (replayed lines never double-count).  The read
     offset is committed together with the imported rows.
     """
-    path = Path(journal.ledger_path)
+    path = Path(ledger_path)
     key = str(path)
     try:
         handle = open(path, "rb")
@@ -295,7 +305,7 @@ def ingest_ledger(journal, resolve, record=True, progress=True, limit_bytes=2_00
     try:
         with handle:
             stat = os.fstat(handle.fileno())
-            with journal.db() as db:
+            with connect() as db:
                 row = db.execute("SELECT offset, ino, tail FROM ledger_state WHERE path=?", (key,)).fetchone()
                 offset = int(row[0] or 0) if row else 0
                 old_ino = int(row[1] or 0) if row else 0
@@ -314,9 +324,7 @@ def ingest_ledger(journal, resolve, record=True, progress=True, limit_bytes=2_00
                 for new_offset, complete, tail in _batches(
                     handle, offset, stat.st_size, max(1, int(limit_bytes)), drain
                 ):
-                    changed |= journal._apply_ledger_events(
-                        db, _decode_events(complete), resolve, record, progress
-                    )
+                    changed |= apply_batch(db, _decode_events(complete), resolve, record, progress)
                     db.execute(
                         "INSERT OR REPLACE INTO ledger_state (path, offset, size, mtime, ino, tail) "
                         "VALUES (?,?,?,?,?,?)",

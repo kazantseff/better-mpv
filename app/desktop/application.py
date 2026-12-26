@@ -72,7 +72,7 @@ class Desktop:
         self.journal = Journal(
             self.settings["control_dir"], self.settings.get("watch_time_file"), self.settings
         )
-        self.library.journal = self.journal
+        self.library.repository = self.journal.repository
         self.lifetime = Lifetime()
         self.scan_state = ScanState(self.lifetime)
         self.catalog = CatalogState(self.settings, LibraryRows(parent))
@@ -242,7 +242,7 @@ class Desktop:
         self.entries = EntryEditor(
             catalog=self.catalog,
             events=events,
-            journal=self.journal,
+            repository=self.journal.repository,
             logger=self.logger,
             lookups=self.lookups,
             preferences=self.preferences,
@@ -256,7 +256,7 @@ class Desktop:
         self.storage_actions = StorageActions(
             catalog=self.catalog,
             events=events,
-            journal=self.journal,
+            repository=self.journal.repository,
             location=self.location,
             player_manager=self.player_manager,
             preferences=self.preferences,

@@ -58,8 +58,7 @@ class SettingsController:
             if key in ("record", "progress"):
                 # Consume complete pending events under the previous policy.
                 self.history_actions.ingest(drain=True)
-                self.journal.flush()
-                self.journal.current = self.journal.last = None
+                self.journal.finish_session()
             self.journal.save("features", values)
         except (OSError, sqlite3.Error) as exc:
             self.logger.exception("Could not save feature settings")

@@ -9,7 +9,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
-from history.statistics import SessionReports
+from history.dates import parse_day
+from history.sampling import LiveSession
 from i18n import tr
 from media import normalize_key
 
@@ -28,18 +29,13 @@ class LibraryEntry(NamedTuple):
 
 
 class HistoryRepository:
-    def __init__(self, directory, ledger_path=None, settings=None):
-        self.settings = settings if settings is not None else {}
+    def __init__(self, directory):
         self.path = Path(directory) / "viewing.sqlite3"
-        self.ledger_path = (
-            Path(ledger_path) if ledger_path is not None else self.path.parent.parent / "watch_time.jsonl"
-        )
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             self._create_tables(db)
             self._migrate(db)
             self.options = {k: json.loads(v) for k, v in db.execute("SELECT * FROM options")}
-        self.reports = SessionReports(self.db)
         self.moved_paths = {}
         self.original_titles = {}
 
@@ -381,3 +377,56 @@ class HistoryRepository:
                     entries[path] = dict(position=pos, duration=dur, finished=bool(done), updated=stamp)
             for path, p in missing.items():
                 self._save_progress(db, path, p)
+
+    def save_session(self, session: LiveSession) -> int | None:
+        with self.db() as db:
+            flags = self.options.get("features", {})
+            session_id = session["id"]
+            if flags.get("record", True):
+                row = db.execute(
+                    """INSERT OR REPLACE INTO sessions
+                    (id, path, series, title, label, started, seconds, day, finished, source_id)
+                    VALUES (:id,:path,:series,:title,:label,:started,:seconds,:day,:finished,:source_id)""",
+                    session,
+                )
+                session_id = row.lastrowid
+            if flags.get("progress", True):
+                db.execute(
+                    """INSERT INTO progress VALUES (:path,:updated,:position,:duration,:finished)
+                    ON CONFLICT(path) DO UPDATE SET updated=excluded.updated, position=excluded.position,
+                    duration=excluded.duration, finished=excluded.finished WHERE updated < excluded.updated""",
+                    session,
+                )
+        return session_id
+
+    def remove_history(self, key, series, all_days):
+        """Delete a displayed file/day or the recorded title, including off-screen days."""
+        day, _, path = key.partition("|")
+        if not path or not parse_day(day):
+            return None
+        with self.db() as db:
+            db.create_function("file_key", 1, normalize_key)
+            db.execute("BEGIN IMMEDIATE")
+            # Recheck the selected row in case the library changed during confirmation.
+            if not db.execute(
+                """SELECT 1 FROM sessions WHERE day=? AND file_key(path)=?
+                                 AND coalesce(series,'')=?""",
+                (day, path, series),
+            ).fetchone():
+                return None
+            args: tuple[str, ...]
+            if all_days and series:
+                where, args = "series=?", (series,)
+            elif all_days:
+                where, args = "file_key(path)=? AND coalesce(series,'')=''", (path,)
+            else:
+                where, args = "day=? AND file_key(path)=?", (day, path)
+            # The external ledger can be rotated or replayed. Keep only the IDs
+            # of erased daily segments so later watches of the same file still count.
+            db.execute(
+                f"""INSERT OR IGNORE INTO removed_sessions
+                           SELECT source_id FROM sessions WHERE {where} AND source_id LIKE 'lua:%'""",
+                args,
+            )
+            removed = db.execute(f"DELETE FROM sessions WHERE {where} RETURNING id", args).fetchall()
+        return {row[0] for row in removed}

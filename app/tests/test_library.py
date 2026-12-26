@@ -466,7 +466,7 @@ class LibraryTests(unittest.TestCase):
         app.saveLibraryFolders([dict(path=str(video.parent), kind="movie")])
         app.navigate("storage")
         token = app.prepareDeletion(media.show_id_for(video))["token"]
-        with patch.object(app.journal, "retain_title", side_effect=sqlite3.OperationalError("locked")):
+        with patch.object(app.journal.repository, "retain_title", side_effect=sqlite3.OperationalError("locked")):
             app.confirmDeletion(token)
         self.assertTrue(video.is_file())
         self.assertEqual(self.messages[-1], "error")
@@ -490,7 +490,7 @@ class LibraryTests(unittest.TestCase):
         event = dict(id="sample", path=str(video), at=1714923000, started=1714923000,
                      days={"2024-05-05": 100}, finished=True)
         with app.journal.db() as db:
-            app.journal._apply_ledger_events(db, [event], app.components.history_actions.resolve, True, True)
+            app.journal.apply_ledger_events(db, [event], app.components.history_actions.resolve, True, True)
         app.navigate("storage")
         app.confirmDeletion(app.prepareDeletion(key)["token"])
         video.touch()
@@ -512,7 +512,7 @@ class LibraryTests(unittest.TestCase):
         video.touch()
         app.components.scans.reload(True)
         with app.journal.db() as db:
-            app.journal._apply_ledger_events(db, [event], app.components.history_actions.resolve, True, True)
+            app.journal.apply_ledger_events(db, [event], app.components.history_actions.resolve, True, True)
         self.assertEqual(app.history["rows"], [])
         self.assertFalse(app.components.catalog.cards[key]["hasProgress"])
 
