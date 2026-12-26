@@ -67,81 +67,54 @@ class MetadataRequests:
         threading.Thread(target=lookup, name="title-search", daemon=True).start()
         return seq
 
+    def _ratings(self, show: LibraryShow, seasons: list[int], *, priority: bool = False) -> None:
+        if not seasons or not self.preferences.features.get("online", True):
+            return
+        try:
+            self.tmdb.request_episode_ratings(show, seasons, priority=priority)
+        except (OSError, ValueError, TypeError, RuntimeError):
+            self.window.logger.exception("episode ratings request failed")
+
     def request_season_ratings(self, season: int) -> None:
-        """Prioritize ratings for the selected season."""
+        show = self.state.catalog.shows.get(self.state.location.selected_id)
+        if show:
+            try:
+                number = int(season)
+            except (TypeError, ValueError):
+                return
+            self._ratings(show, [number], priority=True)
+
+    @staticmethod
+    def show_seasons(raw: LibraryShow) -> list[int]:
+        for rows in (raw.get("episodes"), raw.get("seasons")):
+            seasons: dict[int, None] = {}
+            for row in rows or []:
+                if isinstance(row, dict):
+                    try:
+                        seasons[int(row.get("season") or 0)] = None
+                    except (TypeError, ValueError):
+                        continue
+            if seasons:
+                return list(seasons)
+        return []
+
+    def request_show_ratings(self, show: LibraryShow) -> None:
         if not self.preferences.features.get("online", True):
             return
-        raw = self.state.catalog.shows.get(self.state.location.selected_id)
-        if not raw:
-            return
-        try:
-            season_number = int(season)
-        except (TypeError, ValueError):
-            return
-        try:
-            self.tmdb.request_episode_ratings(raw, [season_number], priority=True)
-        except (OSError, ValueError, TypeError, RuntimeError):
-            self.window.logger.exception("episode ratings request failed")
-
-    def show_seasons(self, raw: LibraryShow) -> list[int]:
-        seasons: list[int] = []
-        for episode in raw.get("episodes") or []:
-            if not isinstance(episode, dict):
-                continue
-            try:
-                season = int(episode.get("season") or 0)
-            except (TypeError, ValueError):
-                continue
-            if season not in seasons:
-                seasons.append(season)
-        if not seasons:
-            for info in raw.get("seasons") or []:
-                if not isinstance(info, dict):
-                    continue
-                try:
-                    season = int(info.get("season") or 0)
-                except (TypeError, ValueError):
-                    continue
-                if season not in seasons:
-                    seasons.append(season)
-        return seasons
-
-    def preferred_season(self, raw: LibraryShow) -> int | None:
-        target = None
-        progress = raw.get("progress")
-        if isinstance(progress, dict) and progress.get("active_season") is not None:
-            target = progress.get("active_season")
+        seasons = self.show_seasons(show)
         current = self.state.session.view.get("current")
-        if current and current.get("showId") == raw.get("id") and current.get("season") is not None:
-            target = current.get("season")
-        if target is None:
-            return None
-        try:
-            return int(target)
-        except (TypeError, ValueError):
-            return None
-
-    def request_show_ratings(self, show_id: str, preferred_season: int | None = None) -> None:
-        if not self.preferences.features.get("online", True):
-            return
-        raw = self.state.catalog.shows.get(show_id)
-        if not raw:
-            return
-        seasons = self.show_seasons(raw)
-        if preferred_season is not None:
+        progress = show.get("progress")
+        target = progress.get("active_season") if isinstance(progress, dict) else None
+        if current and current.get("showId") == show.get("id") and current.get("season") is not None:
+            target = current["season"]
+        if target is not None:
             try:
-                season = int(preferred_season)
+                preferred = int(target)
+                seasons.remove(preferred)
+                seasons.insert(0, preferred)
             except (TypeError, ValueError):
-                season = None
-            if season is not None and season in seasons:
-                seasons.remove(season)
-                seasons.insert(0, season)
-        if not seasons:
-            return
-        try:
-            self.tmdb.request_episode_ratings(raw, seasons)
-        except (OSError, ValueError, TypeError, RuntimeError):
-            self.window.logger.exception("episode ratings request failed")
+                pass
+        self._ratings(show, seasons)
 
     def request_current_episode_ratings(self, raw: PlayerState) -> None:
         if not self.preferences.features.get("online", True):
@@ -163,9 +136,10 @@ class MetadataRequests:
             return
         try:
             season = int(episode.get("season") or 0)
-            self.tmdb.request_episode_ratings(show, [season], priority=True)
-        except (OSError, ValueError, TypeError, RuntimeError):
+        except (TypeError, ValueError):
             self.window.logger.exception("episode rating request failed")
+            return
+        self._ratings(show, [season], priority=True)
 
 
 class ReleaseCalendar(QObject):

@@ -148,10 +148,7 @@ class ScanController:
         else:
             assert result is not None
             built, views, mtime, generation, indices = result
-            self.install_library(built)
-            self.state.catalog.index = indices
-            self.lookups.request_current_episode_ratings(self.state.session.raw)
-            self.prefetch_metadata(built)
+            self.install_library(built, indices)
             # Progress or artwork may have changed during the scan.
             if mtime != self.state.scan.progress_mtime:
                 self.scan_pending.add("progress")
@@ -169,11 +166,19 @@ class ScanController:
             ):
                 self.status_page.refresh()
 
+        self._finish_requests(reasons, error)
+        self.state.scan.active = False
+        if self.scan_pending:
+            self.start_pending_scan()
+        else:
+            self.window.events.scan_active_changed.emit()
+
+    def _finish_requests(self, reasons: set[str], error: str) -> None:
         if "initial" in reasons:
             self.state.scan.loading = False
             self.window.events.loading_changed.emit()
             self.headings.refresh(force=True)
-        if "refresh" in reasons or "rescan" in reasons:
+        if reasons & {"refresh", "rescan"}:
             if "refresh" in reasons:
                 self.state.scan.refresh_busy = False
             if "rescan" in reasons:
@@ -182,11 +187,6 @@ class ScanController:
             if not error:
                 message = tr("Библиотека пересканирована") if "rescan" in reasons else tr("Данные обновлены")
                 self.window.events.toast.emit(message, "success")
-        self.state.scan.active = False
-        if self.scan_pending:
-            self.start_pending_scan()
-        else:
-            self.window.events.scan_active_changed.emit()
 
     def reload(self, force_scan: bool = False, initial: bool = False) -> None:
         scan = self.state.scan
@@ -205,9 +205,11 @@ class ScanController:
                 self.window.events.toast.emit(scan.library_error, "error")
             return
         self.install_library(built)
-        self.finish_synchronous_scan(built, initial)
+        self.refresh_views()
+        if initial:
+            self._finish_requests({"initial"}, "")
 
-    def install_library(self, built: CatalogSnapshot) -> None:
+    def install_library(self, built: CatalogSnapshot, index: CatalogIndex | None = None) -> None:
         catalog = self.state.catalog
         catalog.snapshot = built
         catalog.revision = built.get("catalog_revision")
@@ -219,13 +221,8 @@ class ScanController:
         self.state.scan.library_error = ""
         self.window.events.library_error_changed.emit()
 
-    def finish_synchronous_scan(self, built: CatalogSnapshot, initial: bool) -> None:
-        self.state.catalog.index = self.state.catalog.index.update(built)
+        catalog.index = index if index is not None else catalog.index.update(built)
         self.lookups.request_current_episode_ratings(self.state.session.raw)
-        self.prefetch_metadata(built)
-        self.finish_library_reload(initial)
-
-    def prefetch_metadata(self, built: CatalogSnapshot) -> None:
         self.state.scan.progress_mtime = self.file_mtime()
 
         generation_before_prefetch = self.tmdb.generation
@@ -248,13 +245,6 @@ class ScanController:
     def refresh_views(self) -> None:
         self.views.rebuild()
         self.now_playing.refresh()
-
-    def finish_library_reload(self, initial: bool) -> None:
-        self.refresh_views()
-        if initial:
-            self.state.scan.loading = False
-            self.window.events.loading_changed.emit()
-            self.headings.refresh(force=True)
 
     def refresh_language(self) -> None:
         self.views.invalidate()
@@ -279,37 +269,29 @@ class ScanController:
             self.status_page.refresh()
 
     def manual_refresh(self) -> None:
-        scan = self.state.scan
-        if scan.refresh_busy:
-            return
-        scan.refresh_busy = True
-        self.window.events.busy_changed.emit()
-        if scan.asynchronous:
-            self.request_scan("refresh")
-            return
-        self.reload(force_scan=False)
-        self.now_playing.sync()
-        if self.status_page.report:
-            self.status_page.refresh()
-        scan.refresh_busy = False
-        self.window.events.busy_changed.emit()
-        if scan.library_error:
-            return
-        self.window.events.toast.emit(tr("Данные обновлены"), "success")
+        self._manual_scan(full=False)
 
     def rescan(self) -> None:
+        self._manual_scan(full=True)
+
+    def _manual_scan(self, *, full: bool) -> None:
         scan = self.state.scan
-        if scan.rescan_busy:
-            return
-        scan.rescan_busy = True
+        reason = "rescan" if full else "refresh"
+        if full:
+            if scan.rescan_busy:
+                return
+            scan.rescan_busy = True
+        else:
+            if scan.refresh_busy:
+                return
+            scan.refresh_busy = True
         self.window.events.busy_changed.emit()
         if scan.asynchronous:
-            self.request_scan("rescan")
+            self.request_scan(reason)
             return
-        self.reload(force_scan=True)
-        self.status_page.refresh()
-        scan.rescan_busy = False
-        self.window.events.busy_changed.emit()
-        if scan.library_error:
-            return
-        self.window.events.toast.emit(tr("Библиотека пересканирована"), "success")
+        self.reload(force_scan=full)
+        if not full:
+            self.now_playing.sync()
+        if full or self.status_page.report:
+            self.status_page.refresh()
+        self._finish_requests({reason}, scan.library_error)

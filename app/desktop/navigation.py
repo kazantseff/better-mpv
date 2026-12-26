@@ -255,7 +255,7 @@ class NavigationController:
         self.headings.refresh()
         raw = self.state.catalog.shows.get(show_id)
         if raw:
-            self.lookups.request_show_ratings(show_id, self.lookups.preferred_season(raw))
+            self.lookups.request_show_ratings(raw)
 
     def set_search(self, text: str) -> None:
         text = str(text or "")

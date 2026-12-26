@@ -882,6 +882,29 @@ class LibraryTests(unittest.TestCase):
         self.app.components.now_playing.sync()
         self.assertFalse(self.app.status["player"]["idle"])
 
+    def test_combined_refresh_and_rescan_publish_one_outcome(self):
+        components = self.app.components
+        for error in ("", "synthetic failure"):
+            components.scan_state.refresh_busy = components.scan_state.rescan_busy = True
+            self.messages.clear()
+            components.scans._finish_requests({"refresh", "rescan"}, error)
+            self.assertFalse(self.app.refreshBusy or self.app.rescanBusy)
+            self.assertEqual(self.messages, [] if error else ["success"])
+
+    def test_current_season_precedes_progress_then_falls_back_to_season_records(self):
+        lookups = self.app.components.lookups
+        show = dict(id="demo", episodes=[dict(season=1), dict(season=2), dict(season=1)],
+                    seasons=[dict(season=4)], progress=dict(active_season=2))
+        with patch.object(self.app.tmdb, "request_episode_ratings") as request:
+            lookups.request_show_ratings(show)
+            request.assert_called_with(show, [2, 1], priority=False)
+            self.app.components.session.view["current"] = dict(showId="demo", season=1)
+            lookups.request_show_ratings(show)
+            request.assert_called_with(show, [1, 2], priority=False)
+            show["episodes"] = [None, dict(season="invalid")]
+            lookups.request_show_ratings(show)
+            request.assert_called_with(show, [4], priority=False)
+
     def test_no_false_success_after_failed_rescan(self):
         with self.assertLogs("test", level="ERROR"), patch.object(self.app.library, "build", side_effect=OSError("test")):
             self.app.rescan()
