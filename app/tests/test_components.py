@@ -103,6 +103,28 @@ class DesktopCompositionTests(unittest.TestCase):
         dispatch.playback_changed(False, True)
         self.assertFalse(dispatch.pending)
 
+    def test_forwarded_slots_keep_their_qt_names_types_and_window(self):
+        from bridge import ControlBridge
+
+        meta = ControlBridge.staticMetaObject
+        for index in range(meta.methodOffset(), meta.methodCount()):
+            method = meta.method(index)
+            self.assertTrue(hasattr(ControlBridge, bytes(method.name()).decode()))
+        for signature, result in [
+            ("selectAudio(int)", "void"),
+            ("libraryCard(int)", "QVariantMap"),
+            ("saveEntry(QString,QString,QString,bool,int,QString)", "QString"),
+            ("saveEntry(QString,QString,QString,int,int,QString,QString,QString)", "QString"),
+        ]:
+            index = meta.indexOfSlot(signature)
+            self.assertGreaterEqual(index, meta.methodOffset())
+            self.assertEqual(meta.method(index).typeName(), result)
+        first, second = Mock(), Mock()
+        ControlBridge.selectAudio(first, 2)
+        ControlBridge.selectAudio(second, 4)
+        first.components.controls.select_audio.assert_called_once_with(2)
+        second.components.controls.select_audio.assert_called_once_with(4)
+
     def test_qt_interface_does_not_inherit_domain_logic(self):
         from PySide6.QtCore import QObject
         from bridge import ControlBridge
