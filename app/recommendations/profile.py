@@ -47,7 +47,7 @@ def viewing(journal, views):
                 kind=view["kind"],
                 year=view["year"],
                 genres=view["genres"][:5],
-                watched=view["watchedCount"],
+                watch_count=view["watchedCount"],
                 episodes=view["episodeCount"],
             )
     # Explicit signals get their own budget so recent playback cannot crowd out ratings.
@@ -71,7 +71,7 @@ def _saved_titles(entries, views):
             dict(
                 title=name,
                 kind=entry.kind,
-                watched=entry.is_watched,
+                is_watched=entry.is_watched,
                 year=view.get("year", 0),
                 genres=view.get("genres", [])[:5],
             )

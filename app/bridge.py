@@ -870,11 +870,11 @@ class ControlBridge(PlaybackController):
 
     def _show_seasons(self, raw: dict[str, Any]) -> list[int]:
         seasons: list[int] = []
-        for ep in raw.get("episodes") or []:
-            if not isinstance(ep, dict):
+        for episode in raw.get("episodes") or []:
+            if not isinstance(episode, dict):
                 continue
             try:
-                season = int(ep.get("season") or 0)
+                season = int(episode.get("season") or 0)
             except (TypeError, ValueError):
                 continue
             if season not in seasons:
@@ -938,16 +938,16 @@ class ControlBridge(PlaybackController):
         key = normalize_key(path) if path else ""
         if not key or key == self._rating_player_key:
             return
-        hit = self._episode_index.get(key)
-        if not hit:
+        episode_match = self._episode_index.get(key)
+        if not episode_match:
             return
         self._rating_player_key = key
-        show = hit.get("show")
-        ep = hit.get("episode") or {}
+        show = episode_match.get("show")
+        episode = episode_match.get("episode") or {}
         if not isinstance(show, dict) or not show:
             return
         try:
-            season = int(ep.get("season") or 0)
+            season = int(episode.get("season") or 0)
             self.tmdb.request_episode_ratings(show, [season], priority=True)
         except (OSError, ValueError, TypeError, RuntimeError):
             self.logger.exception("episode rating request failed")

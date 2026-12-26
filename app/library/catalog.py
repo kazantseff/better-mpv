@@ -122,8 +122,8 @@ class MediaLibrary:
                 if not paths:
                     continue
                 episodes = _episodes_from_paths(paths, dict.fromkeys(paths, (None, None)))
-                for ep in episodes:
-                    ep.update(added=paths[ep["path"]], missing=True)
+                for episode in episodes:
+                    episode.update(added=paths[episode["path"]], missing=True)
                 if current:
                     episodes.extend(current["episodes"])
                     episodes.sort(key=_episode_order)
@@ -150,7 +150,7 @@ class MediaLibrary:
                 updated=0,
                 fileless=True,
                 tmdb_ref=saved.tmdb_ref,
-                watched=saved.is_watched,
+                is_watched=saved.is_watched,
                 play_count=saved.watch_count,
                 personal_rating=ratings.get(key, 0),
                 seasons=[],
@@ -202,9 +202,9 @@ class MediaLibrary:
         counts_by_show = {}
         if getattr(self, "journal", None):
             for path, count in self.journal.play_counts().items():
-                hit = self._index[0].get(path)
-                if hit:
-                    counts_by_show.setdefault(hit["show_id"], {})[path] = count
+                episode_match = self._index[0].get(path)
+                if episode_match:
+                    counts_by_show.setdefault(episode_match["show_id"], {})[path] = count
         matches = self.journal.options.get("matches", {}) if getattr(self, "journal", None) else {}
         for source in self._catalog:
             key = source["id"]
@@ -256,9 +256,9 @@ class MediaLibrary:
         for show in self.build(force_scan=force_scan)["shows"]:
             if show.get("missing"):
                 continue
-            for ep in show["episodes"]:
-                if not ep.get("missing") and normalize_key(ep["path"]) == key:
-                    return {"show": show, "episode": ep}
+            for episode in show["episodes"]:
+                if not episode.get("missing") and normalize_key(episode["path"]) == key:
+                    return {"show": show, "episode": episode}
         return None
 
     def resume_position_for(self, path: str) -> float:

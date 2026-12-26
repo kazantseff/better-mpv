@@ -133,23 +133,23 @@ class PlaybackController(PersonalBridge):
     def playbackEpisodes(self):
         current = self._player_view.get("current") or {}
         show = self._by_id.get(current.get("showId"), {})
-        return [self._episode_display(ep) for season in show.get("seasons", []) for ep in season["episodes"]]
+        return [self._episode_display(episode) for season in show.get("seasons", []) for episode in season["episodes"]]
 
     def _player_snapshot(self):
         view = vm.build_player_view(self._player_raw, self._episode_index, self.tmdb)
         cur = view.get("current")
         if not self.features["spoilers"] or not cur or not cur.get("inLibrary") or cur["kind"] == "movie":
             return view
-        hit = self._episode_index[normalize_key(cur["path"])]
+        episode_match = self._episode_index[normalize_key(cur["path"])]
 
-        def hidden(ep):
+        def hidden(episode):
             return (
-                ep
-                and not (ep.get("progress") or {}).get("finished")
-                and normalize_key(ep["path"]) not in self._revealed
+                episode
+                and not (episode.get("progress") or {}).get("finished")
+                and normalize_key(episode["path"]) not in self._revealed
             )
 
-        if hidden(hit["episode"]):
+        if hidden(episode_match["episode"]):
             cur.update(
                 episodeTitle="",
                 stillUrl="",
@@ -161,7 +161,7 @@ class PlaybackController(PersonalBridge):
                 rating=0,
                 ratingSource="",
             )
-        if hidden(hit.get("next")):
+        if hidden(episode_match.get("next")):
             cur["next"].update(title="", filename="")
             view["nextLabel"] = cur["next"]["label"]
         return view
@@ -343,26 +343,26 @@ class PlaybackController(PersonalBridge):
             self._refresh_status()
 
     def _resume_target(self, path: str) -> tuple[float, dict[str, Any] | None]:
-        hit = self._episode_index.get(normalize_key(path))
-        if not hit:
+        episode_match = self._episode_index.get(normalize_key(path))
+        if not episode_match:
             return 0.0, None
-        return resume_position(hit["episode"], end_threshold(self.settings)), hit
+        return resume_position(episode_match["episode"], end_threshold(self.settings)), episode_match
 
     def _validate_play(self, path: str, show_id: str | None) -> tuple[str, float, str] | None:
         path = str(path or "")
         if not path:
             self.toast.emit(tr("Не указан видеофайл"), "error")
             return None
-        hit = self._episode_index.get(normalize_key(path))
-        if not hit:
+        episode_match = self._episode_index.get(normalize_key(path))
+        if not episode_match:
             self.toast.emit(tr("Видео не найдено в библиотеке"), "error")
             return None
-        if show_id and hit["show"]["id"] != show_id:
+        if show_id and episode_match["show"]["id"] != show_id:
             self.toast.emit(tr("Файл не относится к выбранному видео"), "error")
             return None
-        actual = hit["episode"]["path"]
+        actual = episode_match["episode"]["path"]
         position, _ = self._resume_target(actual)
-        return actual, position, hit["show"]["id"]
+        return actual, position, episode_match["show"]["id"]
 
     def _start_play(self, actual_path: str, position: float, show_id: str) -> None:
         if self._player_busy:
@@ -421,7 +421,7 @@ class PlaybackController(PersonalBridge):
         if p:
             path = p.get("resume_path") or ""
         else:
-            path = next((ep["path"] for ep in show["episodes"] if not ep.get("missing")), "")
+            path = next((episode["path"] for episode in show["episodes"] if not episode.get("missing")), "")
         validated = self._validate_play(path, show_id)
         if validated:
             actual, position, sid = validated

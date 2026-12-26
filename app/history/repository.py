@@ -340,12 +340,12 @@ class HistoryRepository:
                 show["added"] = latest
             db.executemany("INSERT OR IGNORE INTO discovered VALUES (?,?)", new.items())
 
-    def mark(self, episodes, watched):
+    def mark(self, episodes, is_watched):
         now = time.time()
         with self.db() as db:
             db.executemany(
                 "INSERT OR REPLACE INTO progress VALUES (?,?,0,0,?)",
-                [(normalize_key(e["path"]), now + i / 1000000, watched) for i, e in enumerate(episodes)],
+                [(normalize_key(e["path"]), now + i / 1000000, is_watched) for i, e in enumerate(episodes)],
             )
 
     def merge(self, entries, index):

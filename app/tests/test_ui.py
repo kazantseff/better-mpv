@@ -546,7 +546,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("text", "Подобрать"))
         self.wait_for(lambda: not api.state["busy"])
         self.assertEqual(requests[-1]["viewing"]["personal_ratings"][0]["score"], 8)
-        self.assertTrue(requests[-1]["viewing"]["saved_titles"][0]["watched"])
+        self.assertTrue(requests[-1]["viewing"]["saved_titles"][0]["is_watched"])
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(70)

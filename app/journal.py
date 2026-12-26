@@ -52,13 +52,13 @@ class Journal(HistoryRepository):
         self.current = None
         self.last = None
 
-    def sample(self, raw, hit, title, now=None):
+    def sample(self, raw, episode_match, title, now=None):
         """Credit wall time only for consecutive moving, unpaused samples."""
         now = time.monotonic() if now is None else now
         day = date.today().isoformat()
-        active = hit and raw.get("connected") and not raw.get("idle")
+        active = episode_match and raw.get("connected") and not raw.get("idle")
         path = normalize_key(raw["path"]) if active else ""
-        pos = raw.get("position", 0)
+        position = raw.get("position", 0)
         changed = False
         playback = None
         if self.current and (self.current["path"] != path or self.current["day"] != day):
@@ -72,11 +72,11 @@ class Journal(HistoryRepository):
             playback = playback or uuid.uuid4().hex
             self.current = dict(
                 path=path,
-                series=hit["show"]["id"],
+                series=episode_match["show"]["id"],
                 title=title,
                 playback=playback,
                 source_id=f"local:{playback}|{day}",
-                label=hit["episode"]["label"],
+                label=episode_match["episode"]["label"],
                 started=time.time(),
                 seconds=0.0,
                 day=day,
@@ -85,17 +85,17 @@ class Journal(HistoryRepository):
                 saved=0.0,
             )
         session = self.current
-        if self.last and self.last[1] == pos and self.last[2] == raw.get("paused"):
+        if self.last and self.last[1] == position and self.last[2] == raw.get("paused"):
             return changed
         if self.last and not self.last[2] and not raw.get("paused"):
             delta = now - self.last[0]
-            if 0 < delta <= 2 and 0 < pos - self.last[1] <= 4 * delta + 0.3:
+            if 0 < delta <= 2 and 0 < position - self.last[1] <= 4 * delta + 0.3:
                 session["seconds"] += delta
-                session.update(position=pos, duration=raw.get("duration", 0), updated=time.time())
-                session["finished"] = completed_watch(pos, session["duration"], end_threshold(self.settings))
+                session.update(position=position, duration=raw.get("duration", 0), updated=time.time())
+                session["finished"] = completed_watch(position, session["duration"], end_threshold(self.settings))
         if session["seconds"] == 0:
             session["started"] = time.time()
-        self.last = now, pos, raw.get("paused")
+        self.last = now, position, raw.get("paused")
         if session["seconds"] - session["saved"] >= 10 or raw.get("paused"):
             changed = self.flush() or changed
         return changed

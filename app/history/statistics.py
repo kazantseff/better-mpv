@@ -83,11 +83,11 @@ class SessionReports:
                         more = True
                         continue
                     last_day = day
-                    view, ep = views.get(series, {}), {}
+                    view, episode = views.get(series, {}), {}
                     if file_key in locations:
                         show_id, season_index, episode_index = locations[file_key]
                         view = views[show_id]
-                        ep = view["seasons"][season_index]["episodes"][episode_index]
+                        episode = view["seasons"][season_index]["episodes"][episode_index]
                     # Old sessions store the localized movie label at playback time.
                     movie = view.get("kind") == "movie" or label in (
                         "Фильм",
@@ -96,10 +96,10 @@ class SessionReports:
                     if movie:
                         label = tr("Фильм")
                     else:
-                        label = ep.get("label") or label or ""
-                    if ep and episode_display and view.get("kind") != "movie":
-                        ep = episode_display(ep)
-                    episode_title = str(ep.get("episodeTitle") or "").strip()
+                        label = episode.get("label") or label or ""
+                    if episode and episode_display and view.get("kind") != "movie":
+                        episode = episode_display(episode)
+                    episode_title = str(episode.get("episodeTitle") or "").strip()
                     if episode_title and episode_title != label:
                         label = f"{label} · {episode_title}" if label else episode_title
                     groups[key] = dict(

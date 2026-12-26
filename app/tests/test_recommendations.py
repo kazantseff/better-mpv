@@ -196,7 +196,7 @@ class PlanTests(unittest.TestCase):
                     watchedCount=1, episodeCount=8, kind="series", year=2011, hasProgress=True)
         result = viewing(journal, {"test": view, "new": dict(view, id="new", watchedCount=0, hasProgress=False)})
         self.assertEqual(result["genre_counts"], {"Drama": 1})
-        self.assertEqual(result["recent"][0]["watched"], 1)
+        self.assertEqual(result["recent"][0]["watch_count"], 1)
         self.assertEqual(len(result["recent"]), 1)
 
     def test_pick_genres_are_bounded_and_tmdb_names_take_precedence(self):

@@ -160,9 +160,9 @@ class PersonalBridge(QObject):
             self.toast.emit(tr("Настройка вступит в силу после перезапуска mpv"), "info")
 
     def _resolve_watch_time(self, key, event):
-        hit = self._episode_index.get(key)
-        if hit:
-            show_id, label = hit["show"]["id"], hit["episode"]["label"]
+        episode_match = self._episode_index.get(key)
+        if episode_match:
+            show_id, label = episode_match["show"]["id"], episode_match["episode"]["label"]
         elif key in self._retained_episodes:
             show_id, label = self._retained_episodes[key]
         else:
@@ -282,10 +282,10 @@ class PersonalBridge(QObject):
             self._plan = None
             return
         path = raw["path"]
-        hit = self._episode_index.get(normalize_key(path))
-        target = hit and hit["next"] if self.autoplay and not raw.get("sleep_active") else None
+        episode_match = self._episode_index.get(normalize_key(path))
+        target = episode_match and episode_match["next"] if self.autoplay and not raw.get("sleep_active") else None
         if target:
-            here = hit["episode"]
+            here = episode_match["episode"]
             if (here["season"] == target["season"] and here["episode"] and target["episode"]
                     and target["episode"] != here["episode"] + 1):
                 target = None
@@ -295,10 +295,10 @@ class PersonalBridge(QObject):
         if target and (not self.features.get("spoilers") or (target.get("progress") or {}).get("finished")):
             title = ""
             tmdb = getattr(self, "tmdb", None)
-            if tmdb is not None and hit is not None:
+            if tmdb is not None and episode_match is not None:
                 try:
                     title = str(tmdb.episode_title(
-                        hit["show"], target.get("season"), target.get("episode")) or "")
+                        episode_match["show"], target.get("season"), target.get("episode")) or "")
                 except (KeyError, AttributeError, TypeError, ValueError):
                     self.logger.exception("Invalid episode title in cache")
                     title = ""
@@ -324,8 +324,8 @@ class PersonalBridge(QObject):
             self._style_path = path
             if path and self.features["custom"]:
                 self._command("sub_style", {"style": self.subtitleStyle})
-        hit = self._episode_index.get(path)
-        key = hit["show"]["id"] if hit else ""
+        episode_match = self._episode_index.get(path)
+        key = episode_match["show"]["id"] if episode_match else ""
         title = self._by_id.get(key, {}).get("displayTitle", "")
         try:
             if raw.get("watch_time"):
@@ -335,7 +335,7 @@ class PersonalBridge(QObject):
                     if self.journal.flush():
                         self.activityChanged.emit()
                     self.journal.current = self.journal.last = None
-            elif (self.features["record"] or self.features["progress"]) and self.journal.sample(raw, hit, title):
+            elif (self.features["record"] or self.features["progress"]) and self.journal.sample(raw, episode_match, title):
                 self.activityChanged.emit()
                 self._schedule_library_reload(120)
         except sqlite3.Error:
@@ -344,7 +344,7 @@ class PersonalBridge(QObject):
         if self._built is not None and now - self._ledger_poll >= 1.0:
             self._ledger_poll = now
             self._ingest_watch_time()
-        if not hit or self._player_busy or not self.features["tracks"]:
+        if not episode_match or self._player_busy or not self.features["tracks"]:
             self._track_path = ""
             return
         if not raw.get("tracks"):
@@ -377,10 +377,10 @@ class PersonalBridge(QObject):
     def _remember_selected(self, kind, value):
         # A click on a track already active in mpv produces no state change.
         raw = self._player_raw
-        hit = self._episode_index.get(normalize_key(raw.get("path")))
+        episode_match = self._episode_index.get(normalize_key(raw.get("path")))
         pref = preference(raw, kind)
-        if self.features["tracks"] and hit and pref and str(pref["id"]) == str(value):
-            name = "tracks/" + hit["show"]["id"]
+        if self.features["tracks"] and episode_match and pref and str(pref["id"]) == str(value):
+            name = "tracks/" + episode_match["show"]["id"]
             self._save(name, {**self.journal.options.get(name, {}), kind: pref})
 
     @Slot(str)
@@ -494,16 +494,16 @@ class PersonalBridge(QObject):
         self._update_header()
 
     def _filter_library(self, views):
-        f = self._filters
-        if not f:
+        filters = self._filters
+        if not filters:
             return views
-        group = set(self.collections.get(f.get("collection"), []))
-        def matches(v):
-            status = tr("Просмотрено") if v["watched"] else (
-                tr("В процессе") if v["hasProgress"] else tr("Не начато"))
-            return (("collection" not in f or v["id"] in group)
-                    and ("status" not in f or f["status"] == status)
-                    and ("genre" not in f or f["genre"] in v["genres"])
-                    and ("year" not in f or f["year"] == v["yearText"])
-                    and ("rating" not in f or v["rating"] >= float(f["rating"].rstrip("+"))))
-        return [v for v in views if matches(v)]
+        group = set(self.collections.get(filters.get("collection"), []))
+        def matches(view):
+            status = tr("Просмотрено") if view["watched"] else (
+                tr("В процессе") if view["hasProgress"] else tr("Не начато"))
+            return (("collection" not in filters or view["id"] in group)
+                    and ("status" not in filters or filters["status"] == status)
+                    and ("genre" not in filters or filters["genre"] in view["genres"])
+                    and ("year" not in filters or filters["year"] == view["yearText"])
+                    and ("rating" not in filters or view["rating"] >= float(filters["rating"].rstrip("+"))))
+        return [view for view in views if matches(view)]
