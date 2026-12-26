@@ -18,7 +18,7 @@ from journal import Journal
 from library.presentation import CatalogPresenter
 from library.scans import ScanController
 from personal import Preferences
-from playback.connection import PlayerConnection
+from playback.controller import PlayerConnection
 from playback.dispatch import CommandDispatcher
 from playback.observer import PlaybackObserver
 from playback.presentation import PlayerPresenter

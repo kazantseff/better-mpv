@@ -1,5 +1,12 @@
+"""Metadata records and the read-only interface used by views."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import TypedDict
+from pathlib import Path
+from typing import Protocol, TypedDict
+
+from library.models import LibraryShow
 
 
 class CachedMetadata(TypedDict, total=False):
@@ -70,3 +77,14 @@ class SeasonResult(TypedDict):
     imdb_id: str
     stills_checked: bool
     titles_checked: bool
+
+
+class MetadataReader(Protocol):
+    def cached(self, show: LibraryShow) -> CachedMetadata | None: ...
+    def poster_file(self, show: LibraryShow) -> Path | None: ...
+    def backdrop_file(self, show: LibraryShow) -> Path | None: ...
+    def episode_title(self, show: LibraryShow, season: int | None, episode: int | None) -> str: ...
+    def episode_rating(
+        self, show: LibraryShow, season: int | None, episode: int | None
+    ) -> EpisodeRating | None: ...
+    def still_file(self, show: LibraryShow, season: int | None, episode: int | None) -> Path | None: ...

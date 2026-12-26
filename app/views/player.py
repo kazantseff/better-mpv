@@ -11,7 +11,7 @@ from media import (
     is_url,
     parse_episode_info,
 )
-from metadata.models import CachedMetadata
+from metadata.models import CachedMetadata, MetadataReader
 from playback.state import PlayerState
 from views.episodes import (
     _episode_rating_fields,
@@ -26,7 +26,6 @@ from views.formatting import (
     lang_label,
     local_file_url,
 )
-from views.metadata import MetadataReader
 from views.models import CurrentFileView, NextEpisodeView, PlayerView, TrackView
 
 

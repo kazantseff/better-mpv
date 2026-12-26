@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from history.dates import parse_day
+from history import parse_day
 from library.progress import completed_watch, end_threshold
 from media import normalize_key
 

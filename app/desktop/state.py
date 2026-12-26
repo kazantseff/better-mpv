@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QTimer
 
@@ -11,11 +11,13 @@ from i18n import tr
 from library.index import CatalogIndex, PlaybackLink
 from library.models import CatalogSnapshot, LibraryRoot, LibraryShow
 from library.progress import resume_position
-from library.rows import LibraryRows
-from library.storage import DeletionPlan
 from media import end_threshold, normalize_key
 from playback.state import PlayerState
 from views.models import PlayerView, ShowView
+
+if TYPE_CHECKING:
+    from library.cards import LibraryRows
+    from library.storage import DeletionPlan
 
 
 @dataclass(slots=True)

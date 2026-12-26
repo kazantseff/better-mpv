@@ -7,8 +7,7 @@ from dataclasses import dataclass
 
 import links
 from desktop.events import WindowEvents
-from desktop.headings import Headings
-from desktop.pages import LIST_PAGES, NAV_PAGES, Navigator
+from desktop.pages import LIST_PAGES, NAV_PAGES, Headings, Navigator
 from desktop.state import CatalogState, NavigationState, PlaybackSession
 from desktop.status import StatusController
 from history.controller import HistoryController

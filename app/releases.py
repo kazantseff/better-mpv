@@ -6,7 +6,7 @@ from datetime import date
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from desktop.qt_types import QVARIANT_LIST
+from desktop.events import QVARIANT_LIST
 from i18n import tr
 from tmdb import ProviderError
 

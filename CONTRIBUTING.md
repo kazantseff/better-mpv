@@ -63,9 +63,9 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Startup, Qt interface and diagnostics | `main.py`, `bridge.py`, `diagnostics.py` |
 | Desktop composition, state and preferences | `desktop/application.py`, `desktop/state.py`, `desktop/events.py`, `personal.py` |
 | File discovery, resume matching, progress and retention | `library/scanner.py`, `library/resume.py`, `library/progress.py`, `library/catalog.py`, `relink.py` |
-| Published playback links, grid rows and deletion | `library/index.py`, `library/rows.py`, `library/storage.py`, `storage_delete.py` |
+| Published playback links, grid rows and deletion | `library/index.py`, `library/cards.py`, `library/storage.py`, `storage_delete.py` |
 | Metadata, episode ratings and provider requests | `tmdb.py`, `metadata/`, `network_io.py` |
-| QML projections and reports | `views/`, `viewmodel.py`, `headers.py` |
+| QML projections and reports | `views/`, `viewmodel.py`, `desktop/pages.py` |
 | Player lifecycle, Qt controls, commands and IPC | `player.py`, `playback/`, `night_next.lua` |
 | Settings, sampling, SQLite, ledger and reports | `config.py`, `journal.py`, `history/` |
 | Recommendations, preview data and Backlog | `recommendations/`, `chatgpt.py` |

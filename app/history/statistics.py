@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-from history.dates import parse_day
+from history import parse_day
 from i18n import ENGLISH, tr
 from media import normalize_key
 

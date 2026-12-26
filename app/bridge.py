@@ -9,8 +9,7 @@ from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from config import APP_VERSION
 from desktop.application import Desktop
-from desktop.events import WindowEvents
-from desktop.qt_types import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP
+from desktop.events import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowEvents
 
 
 class ControlBridge(QObject):

@@ -12,37 +12,32 @@ import viewmodel as vm
 from config import load_settings
 from desktop.cleanup import CacheController
 from desktop.events import RefreshTrigger, WindowEvents
-from desktop.headings import Headings
 from desktop.lifecycle import ApplicationLoop
 from desktop.navigation import NavigationController
 from desktop.options import SettingsController
-from desktop.pages import Navigator
+from desktop.pages import Headings, Navigator
 from desktop.state import CatalogState, Lifetime, NavigationState, PlaybackSession, ScanState
 from desktop.status import StatusController
 from diagnostics import setup_logger
 from history.controller import HistoryController
 from journal import Journal
-from library.actions import StorageActions
-from library.cards import CardPresenter
+from library.cards import CardPresenter, LibraryRows
 from library.entries import EntryEditor
-from library.folders import FolderController
 from library.grid import LibraryGrid
 from library.presentation import CatalogPresenter
-from library.rows import LibraryRows
 from library.scans import ScanController
+from library.storage import FolderController, StorageActions
 from media import MediaLibrary
 from metadata.requests import MetadataRequests
 from personal import Preferences
 from playback.autoplay import AutoplayController
-from playback.connection import PlayerConnection
-from playback.controller import PlaybackController
+from playback.controller import PlaybackController, PlayerConnection
 from playback.controls import PlaybackControls
 from playback.dispatch import CommandDispatcher
 from playback.observer import PlaybackObserver
 from playback.presentation import PlayerPresenter
-from playback.styles import PlaybackStyles
 from playback.titles import MediaTitles
-from playback.tracks import TrackPreferences
+from playback.tracks import PlaybackStyles, TrackPreferences
 from player import PlayerManager, default_state
 from recommendations import Recommendations
 from releases import ReleaseCalendar

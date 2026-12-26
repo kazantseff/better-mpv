@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from i18n import tr
 from library.models import LibraryShow
-from metadata.models import CachedMetadata
+from metadata.models import CachedMetadata, MetadataReader
 from views.episodes import (
     _episode_rating_fields,
     _episode_still_url,
@@ -15,7 +15,6 @@ from views.formatting import (
     local_file_url,
     plural,
 )
-from views.metadata import MetadataReader
 from views.models import EpisodeView, ProgressView, SeasonView, ShowActions, ShowMetadataView, ShowView
 from views.progress import build_progress_model
 

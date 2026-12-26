@@ -15,13 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from i18n import tr
-from playback.address import PlayerAddress
 from playback.commands import FILE_ACTIONS as FILE_ACTIONS
 from playback.commands import LEVEL_FILTER as LEVEL_FILTER
 from playback.commands import LEVEL_LABEL, PlayerCommands
 from playback.commands import SUB_DEFAULTS as SUB_DEFAULTS
 from playback.ipc import IS_WINDOWS, IpcError, MpvIpc, PipeBusyError, PlayerError
-from playback.launch import launch_arguments
+from playback.launch import PlayerAddress, launch_arguments
 from playback.state import PlayerState, default_state, number, read_snapshot
 
 # F9 in a manually started mpv opens this shared pipe through

@@ -16,8 +16,7 @@ from media import normalize_key
 from personal import Preferences
 from playback.autoplay import AutoplayController
 from playback.dispatch import CommandDispatcher
-from playback.styles import PlaybackStyles
-from playback.track_matching import match_track, preference
+from playback.tracks import PlaybackStyles, match_track, preference
 
 
 @dataclass(eq=False, kw_only=True)

@@ -1,6 +1,9 @@
-"""Typed Qt notifications shared with controllers without exposing the window."""
+"""Window signals and QML container types. Controllers receive only bound notifications."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 from PySide6.QtCore import QObject, Signal, SignalInstance
 
@@ -46,3 +49,9 @@ class WindowEvents:
     filter_selection_changed: SignalInstance
     activity_changed: SignalInstance
     countdown_changed: SignalInstance
+
+
+# Qt accepts type names for container types. Its Python stubs only describe classes.
+QVARIANT_MAP = cast(type, "QVariantMap")
+QVARIANT_LIST = cast(type, "QVariantList")
+QSTRING_LIST = cast(type, "QStringList")

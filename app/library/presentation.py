@@ -6,8 +6,7 @@ from dataclasses import dataclass
 
 import viewmodel as vm
 from desktop.events import WindowEvents
-from desktop.headings import Headings
-from desktop.pages import LIST_PAGES, Navigator
+from desktop.pages import LIST_PAGES, Headings, Navigator
 from desktop.state import CatalogState, NavigationState, ScanState
 from library.grid import LibraryGrid
 from library.models import CatalogSnapshot, LibraryShow

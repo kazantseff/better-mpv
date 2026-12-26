@@ -8,7 +8,7 @@ from typing import Any
 
 import viewmodel as vm
 from desktop.events import WindowEvents
-from desktop.headings import Headings
+from desktop.pages import Headings
 from desktop.state import CatalogState, NavigationState, PlaybackSession, ScanState
 from desktop.status import StatusController
 from library.cards import CardPresenter

@@ -5,11 +5,11 @@ from functools import lru_cache
 
 from i18n import tr
 from library.models import Episode, LibraryShow
+from metadata.models import MetadataReader
 from views.formatting import (
     fmt_time,
     local_file_url,
 )
-from views.metadata import MetadataReader
 from views.models import EpisodeView, RatingFields
 
 

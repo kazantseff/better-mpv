@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from desktop.events import WindowEvents
-from desktop.headings import Headings
+from desktop.pages import Headings
 from desktop.state import CatalogState, NavigationState
 from i18n import tr
 from journal import Journal

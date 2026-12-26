@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 from desktop.events import WindowEvents
-from desktop.headings import Headings
+from desktop.pages import Headings
 from desktop.state import CatalogState, Lifetime, NavigationState, PlaybackSession, ScanState
 from desktop.status import StatusController
 from i18n import tr

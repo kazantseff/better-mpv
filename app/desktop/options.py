@@ -10,7 +10,7 @@ from typing import Any
 
 import i18n
 from desktop.events import WindowEvents
-from desktop.headings import Headings
+from desktop.pages import Headings
 from desktop.state import CatalogState, NavigationState, PlaybackSession, ScanState
 from desktop.status import StatusController
 from history.controller import HistoryController
@@ -23,7 +23,7 @@ from personal import Preferences
 from playback.autoplay import AutoplayController
 from playback.dispatch import CommandDispatcher
 from playback.presentation import PlayerPresenter
-from playback.styles import PlaybackStyles
+from playback.tracks import PlaybackStyles
 from tmdb import MetadataService
 
 

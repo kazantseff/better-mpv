@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
-from history.dates import parse_day
+from history import parse_day
 from history.sampling import LiveSession
 from i18n import tr
 from library.models import IndexedPath, PlaybackProgress

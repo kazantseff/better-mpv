@@ -23,10 +23,9 @@ from metadata.providers import (
     read_omdb_key,
     read_token_file,
 )
-from metadata.refresh import ShowRefresh
+from metadata.refresh import ShowRefresh, ShowSource
 from metadata.search import TitleLookup
 from metadata.season_source import SeasonSource
-from metadata.show_source import ShowSource
 from metadata.titles import (
     normalize_title,
     title_score,

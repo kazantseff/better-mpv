@@ -6,13 +6,12 @@ from typing import Any, NotRequired, TypedDict
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from chatgpt import PRESETS, STORAGE_ERRORS, Plan, ProtectedFile
-from desktop.qt_types import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP
+from desktop.events import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP
 from i18n import tr
 
 from .backlog import BacklogController
 from .cards import Pick
-from .details import PickDetails
-from .jobs import RecommendationJob, RecommendationWorker
+from .jobs import PickDetails, RecommendationJob, RecommendationWorker
 from .profile import request_history
 
 
