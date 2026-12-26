@@ -514,6 +514,8 @@ def build_show_view(show: dict[str, Any], tmdb: Any) -> dict[str, Any]:
         "missing": missing,
         "fileless": fileless,
         "tmdbRef": show.get("tmdb_ref", ""),
+        "catalogRef": show.get("tmdb_ref") or (
+            ("movie:" if movie else "tv:") + str(meta["tmdb_id"]) if meta.get("tmdb_id") else ""),
         "watched": bool(show.get("watched")) if fileless else bool(
             episode_count and show.get("watched_count") == episode_count),
         "personalRating": show.get("personal_rating", 0),

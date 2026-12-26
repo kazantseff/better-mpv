@@ -74,7 +74,7 @@ Choose **Backlog** on a recommendation to save it for later. Open **Backlog** (*
 
 Run `setup.bat --ci` once after updating to install the new Windows dependencies without changing mpv integration. Open the sparkle button in the top bar (**Что посмотреть?**). Choose **Continue with ChatGPT**, approve plan access in your browser and return to BetterMPV. Describe what you want and select **Get picks**. This uses [Sign in with ChatGPT for local apps](https://developers.openai.com/siwc/token-sharing-open-source), currently in preview. Your account must grant plan access. Choose a model at the top of the recommendations window. The list refreshes when you open it or click the refresh button. The only choices are **6.2 Sol Instant** and **6.3 Astra · Medium**. BetterMPV checks availability against your account and remembers your choice per ChatGPT registration. Regular Sol is never substituted for Instant. If your chosen model disappears, select another to continue. Requests can consume your ChatGPT allowance or credits. [Manage usage](https://chatgpt.com/settings/usage) to check limits. There is no API-key fallback or access to other chats.
 
-Each request sends your description, interface language and taste profile to OpenAI. **Include viewing history** also sends up to 80 recent titles, available genres, viewing time or progress and aggregate genre counts, plus the 100 newest fileless entries and up to 150 most recently rated library titles. Personal scores carry the most weight among taste signals. Unwatched saves indicate interest. Turn off this checkbox to exclude library data, including scores and fileless entries. BetterMPV remembers that choice. Review your titles before sharing, since local names can appear when metadata is missing. Library paths and episode files are excluded. With TMDB downloads enabled and a token configured, BetterMPV searches TMDB for suggested titles to add posters, ratings and links. Suggestions and explanations are AI-generated and can be inaccurate.
+Each request sends your description, interface language and taste profile to OpenAI. **Include viewing history** also sends up to 80 recent titles, available genres, viewing time or progress and aggregate genre counts, plus the 100 newest fileless entries and up to 150 most recently rated library titles. Personal scores carry the most weight among taste signals. Unwatched saves indicate interest. Turn off this checkbox to exclude library data, including scores and fileless entries. BetterMPV remembers that choice. Review your titles before sharing, since local names can appear when metadata is missing. Library paths and episode files are excluded. With TMDB downloads enabled and a token configured, BetterMPV searches TMDB for suggested titles to add posters, genres, ratings and links. Cards show up to three genres alongside the release year. When provider genres are unavailable, new picks can use genre names returned by ChatGPT. Posters load through the local image cache. Opening a previous request or Backlog card retries missing artwork. An exact title with a one-year release difference can supply artwork without overriding the library match. Suggestions and explanations are AI-generated and can be inaccurate.
 
 Open **Taste profile** to save preferences. **Requests** and **Ratings** list the latest five successful requests and up to 60 recommendation votes, newest first. Delete an individual request or change or remove a vote here. These edits take effect immediately. Use **Save** for changes to your notes.
 
@@ -111,3 +111,42 @@ On Windows, the default configuration folder is `%APPDATA%\mpv`. The app stores 
 - [Manrope](../app/qml/media/manrope-OFL.txt) and [Oswald](../app/qml/media/oswald-OFL.txt) ship with their SIL Open Font Licenses. [Material Icons Round](../app/qml/media/LICENSE) ships with its Apache license.
 - Both cinema illustrations were generated for this interface. The preview uses an empty test library.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+### Automatic file relinking
+
+Scan once before moving videos. On the next scan, BetterMPV checks file size and a local
+fingerprint of up to three 64 KiB samples. A unique match in the same library category
+keeps the original card, metadata, history and preferences. Copies, ambiguous matches
+and empty files are skipped. A re-encode may need a new match. No video is modified.
+
+### Find similar
+
+Open any title and choose **Find similar**. Save what you liked as a private note or
+combine any of the seven optional criteria and review the editable prompt. The note
+is stored with your taste profile. Only the selected title's note is inserted into
+the prompt. Sending a request also saves that prompt to the usual request history.
+
+### Backlog
+
+Use **Add to Backlog** for a movie, TV show or anime. Pick a TMDB suggestion for
+a specific release and its rating, or enter a title offline with an optional year
+in parentheses. Saving an existing pick again keeps its original explanation.
+
+Use the flag on a Backlog card to set low, normal or high priority. **My priority**
+and **TMDB rating** sort highest first. Unrated titles come last when sorting by rating.
+
+When a pick moves to the library, the original ChatGPT explanation appears on
+its title page, even after the request drops out of your recent prompts.
+
+Scanning your media folders automatically removes a Backlog pick once a unique
+playable release matches. The matcher uses TMDB IDs first, then a matching title
+and category, requiring the same year if the pick specifies one. Missing files,
+manual library records and ambiguous matches stay out of automatic matching.
+
+### Year in review
+
+In **Statistics**, open **Year in review** and switch between years with recorded
+playback. Scroll for monthly totals, your longest streak, busiest day, most watched
+titles and leading genres. Each finished file counts once per year. Time is summed
+across sessions and grouped by the local viewing day. Genres use available library
+metadata, so a title may contribute to several genres.

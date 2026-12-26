@@ -34,6 +34,34 @@ class PersonalTests(unittest.TestCase):
         app._reload_library(True, True)
         return app
 
+    def test_annual_report_groups_series_and_limits_streak_to_selected_year(self):
+        app = self.app
+        key = self.key
+        self.assertEqual(app.recordedYears, [])
+        self.assertFalse(app.annualReport(2024))
+        with app.journal.db() as db:
+            db.executemany("""INSERT INTO sessions(day,series,title,path,seconds,finished)
+                              VALUES (?,?,?,?,?,?)""", [
+                ("2023-12-31", key, "Series", "old", 7200, 1),
+                ("2024-01-01", key, "Series", "ep1", 600, 1),
+                ("2024-01-02", key, "Series", "EP1", 600, 1),
+                ("2024-02-28", key, "Series", "ep2", 900, 0),
+                ("2024-02-29", key, "Series", "ep2", 1200, 1),
+                ("2024-03-01", "gone", "Archive", "other", 300, 0),
+                ("2025-01-01", key, "Series", "new", 0, 0),
+            ])
+        report = app.annualReport(2024)
+        self.assertEqual(app.recordedYears, [2024, 2023])
+        self.assertEqual((report["streak"], report["days"], report["count"]), (3, 5, 2))
+        self.assertEqual(report["completed"], 2)
+        self.assertEqual(report["peak"], "29.02.2024")
+        self.assertEqual(report["bestMonth"], 2)
+        self.assertEqual(report["months"][1]["fraction"], 1)
+        self.assertEqual(report["genres"], ["Test genre"])
+        self.assertEqual(report["top"][0]["key"], key)
+        self.assertEqual(report["top"][1]["title"], "Archive")
+        self.assertFalse(report["top"][1]["available"])
+
     def test_existing_fileless_entries_upgrade_in_place(self):
         import sqlite3
         from contextlib import closing

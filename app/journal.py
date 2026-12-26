@@ -98,6 +98,11 @@ class Journal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS fingerprints (
+                    path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, digest TEXT,
+                    title_id TEXT, kind TEXT, folder TEXT);
+                CREATE TABLE IF NOT EXISTS moved_paths (path TEXT PRIMARY KEY, target TEXT);
+                CREATE TABLE IF NOT EXISTS original_titles (id TEXT PRIMARY KEY, folder TEXT);
                 CREATE TABLE IF NOT EXISTS discovered (path TEXT PRIMARY KEY, added REAL);
                 CREATE TABLE IF NOT EXISTS retained_movies (
                     id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT NOT NULL, added REAL);
@@ -132,6 +137,8 @@ class Journal:
             if "tail" not in ledger_columns:
                 db.execute("ALTER TABLE ledger_state ADD COLUMN tail BLOB")
             self.options = {k: json.loads(v) for k, v in db.execute("SELECT * FROM options")}
+        self.moved_paths = {}
+        self.original_titles = {}
         self.current = None
         self.last = None
 
@@ -146,7 +153,7 @@ class Journal:
         self.options[name] = value
 
     @staticmethod
-    def _save_card(db, show, prior):
+    def _save_card(db, show, prior, moved=None):
         added = show.get("added", prior[3] if prior else 0)
         row = (show["id"], show["show_dir"], show["root"], added)
         if show["kind"] == "movie":
@@ -155,7 +162,8 @@ class Journal:
             return
         # A series can disappear or return one season at a time.
         saved = json.loads(prior[5]) if prior and prior[4] == show["kind"] else {}
-        absent = {normalize_key(path): (path, stamp) for path, stamp in saved.items()}
+        absent = {normalize_key(path): (path, stamp) for path, stamp in saved.items()
+                  if normalize_key(path) not in (moved or {})}
         paths = {}
         for ep in show["episodes"]:
             path = ep["path"]
@@ -175,11 +183,11 @@ class Journal:
             series = {row[0]: row for row in db.execute("SELECT * FROM retained_series")}
             for show in shows:
                 saved = movies if show["kind"] == "movie" else series
-                absent = self._save_card(db, show, saved.pop(show["id"], None))
+                absent = self._save_card(db, show, saved.pop(show["id"], None), self.moved_paths)
                 if absent:
-                    missing.append((show["show_dir"], show["root"], show.get("added", 0), show["kind"], absent))
-        missing.extend((*row[1:], "movie", None) for row in movies.values())
-        missing.extend((*row[1:5], json.loads(row[5])) for row in series.values())
+                    missing.append((show["id"], show["show_dir"], show["root"], show.get("added", 0), show["kind"], absent))
+        missing.extend((*row, "movie", None) for row in movies.values())
+        missing.extend((*row[:5], json.loads(row[5])) for row in series.values())
         return missing
 
     def retain_title(self, show):
@@ -223,6 +231,9 @@ class Journal:
                     row = db.execute("DELETE FROM retained_series WHERE id=? RETURNING path, episodes", (key,)).fetchone()
                 if not row:
                     raise ValueError(tr("Обновите библиотеку и повторите попытку"))
+                db.execute("DELETE FROM original_titles WHERE id=?", (key,))
+                db.execute("DELETE FROM moved_paths WHERE target IN (SELECT path FROM fingerprints WHERE title_id=?)", (key,))
+                db.execute("DELETE FROM fingerprints WHERE title_id=?", (key,))
                 if erase:
                     paths = json.loads(row[1]) if row[1] else [row[0]]
                     if row[1]:
@@ -320,7 +331,8 @@ class Journal:
     def merge(self, entries, index):
         # An external deletion has no Storage confirmation to save mpv's
         # resume entry before it eventually drops out of the recent files.
-        missing = {path: p for path, p in entries.items() if index[path].get("missing")}
+        missing = {path: p for path, p in entries.items() if index[path].get("missing")
+                   or normalize_key(p.get("original_path")) in self.moved_paths}
         with self.db() as db:
             for path, stamp, pos, dur, done in db.execute("SELECT * FROM progress"):
                 if path not in index or entries.get(path, {}).get("updated", 0) > stamp:
@@ -469,6 +481,7 @@ class Journal:
             if not clean_days or sum(clean_days.values()) < 1.0:
                 continue
             path_key = normalize_key(raw_path)
+            path_key = self.moved_paths.get(path_key, path_key)
             try:
                 info = resolve(path_key, event) if callable(resolve) else None
             except Exception:  # noqa: BLE001
@@ -604,6 +617,56 @@ class Journal:
             group["clock"] = group["sessions"][0]["clock"][:5]
             group["duration"] = _history_duration(group.pop("seconds"))
         return dict(rows=list(groups.values()), more=more)
+
+    def recorded_years(self):
+        with self.db() as db:
+            return [int(year) for year, in db.execute("""
+                SELECT DISTINCT substr(day,1,4) FROM sessions
+                WHERE seconds > 0 AND day GLOB '[0-9][0-9][0-9][0-9]-??-??' ORDER BY 1 DESC
+            """)]
+
+    def annual_report(self, views, year):
+        days, titles, months, genres = Counter(), Counter(), Counter(), Counter()
+        names, finished = {}, set()
+        with self.db() as db:
+            rows = db.execute("""
+                SELECT day,series,title,path,seconds,finished FROM sessions
+                WHERE day >= ? AND day < ? AND seconds > 0 ORDER BY day,started,id
+            """, (f"{year:04}-01-01", f"{year:04}-13-01"))
+            for day, key, title, path, seconds, done in rows:
+                date_seen = _parse_day(day)
+                if not date_seen:
+                    continue
+                view = views.get(key, {})
+                key = key or title or path
+                names[key] = view.get("displayTitle") or title or tr("Без названия")
+                titles[key] += seconds
+                days[date_seen] += seconds
+                months[date_seen.month] += seconds
+                for genre in set(view.get("genres", [])):
+                    genres[genre] += seconds
+                if done and path:
+                    finished.add(normalize_key(path))
+        if not days:
+            return {}
+        streak = longest = 0
+        previous = None
+        for day in days:
+            streak = streak + 1 if previous and (day - previous).days == 1 else 1
+            longest = max(streak, longest)
+            previous = day
+        peak, duration = days.most_common(1)[0]
+        best, maximum = months.most_common(1)[0]
+        top = [dict(key=key, title=names[key], duration=elapsed(value),
+                    poster=views.get(key, {}).get("posterUrl", ""), available=key in views)
+               for key, value in titles.most_common(5)]
+        return dict(total=elapsed(sum(days.values())), days=len(days), streak=longest,
+                    completed=len(finished), count=len(titles), top=top,
+                    peak=peak.strftime("%d.%m.%Y"), peakTime=elapsed(duration),
+                    bestMonth=best, bestTime=elapsed(maximum),
+                    genres=[name for name, _ in sorted(genres.items(), key=lambda p: (-p[1], p[0]))[:3]],
+                    months=[dict(time=elapsed(months[i]), fraction=months[i] / maximum)
+                            for i in range(1, 13)])
 
     def stats(self, views, today=None):
         today = today or date.today()

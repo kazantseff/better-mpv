@@ -10,6 +10,17 @@ Rectangle {
     property int requestIndex: -1
     readonly property var api: app.recommendations
     readonly property bool saved: api.backlogKeys.includes(modelData.key)
+    property int revision: 0
+    readonly property var details: {
+        // Re-evaluate the cached result when a worker finishes or the metadata settings change.
+        const refresh = [revision, app.languageId, app.features.online]
+        return visible ? api.pickDetails(modelData.key, inBacklog ? -2 : requestIndex) : {}
+    }
+    readonly property var pick: Object.assign({}, modelData, details)
+    Connections {
+        target: card.api
+        function onPickUpdated(key) { if (key === card.modelData.key) ++card.revision }
+    }
     signal addRequested()
     component Copy: Text {
         Layout.fillWidth: true
@@ -29,9 +40,15 @@ Rectangle {
         width: 112
         height: 168
         hue: card.index
-        path: app.features.online ? card.modelData.poster : ''
+        objectName: 'pick-poster-' + card.index
+        path: card.details.posterUrl || ''
         title: card.modelData.title
         imageRadius: T.radius
+        HoverHandler { id: posterHover }
+        ToolTip.visible: posterHover.hovered && typographic && (!app.features.online || !!card.details.needsToken)
+        ToolTip.text: !app.features.online ? T.t('Включите загрузку TMDB в настройках.') :
+                      T.t('Для загрузки постеров нужен токен TMDB.')
+        ToolTip.delay: 400
     }
     ColumnLayout {
         id: info
@@ -39,20 +56,68 @@ Rectangle {
         y: 16
         width: parent.width - x - 16
         spacing: 6
-        Copy {
-            text: card.modelData.title
-            color: T.ink
-            font.bold: true
-            font.pixelSize: 20
+        RowLayout {
+            Copy {
+                text: card.modelData.title
+                color: T.ink
+                font.bold: true
+                font.pixelSize: 20
+            }
+            UiButton {
+                id: priority
+                objectName: 'priority-' + card.index
+                visible: card.inBacklog
+                Layout.alignment: Qt.AlignTop
+                readonly property var labels: [T.t('Низкий приоритет'), T.t('Обычный приоритет'), T.t('Высокий приоритет')]
+                readonly property int level: card.modelData.priority ?? 1
+                implicitHeight: 34
+                glyph: 'flag'
+                ink: level === 2 ? T.accent : T.muted
+                text: labels[level]
+                flatStyle: true
+                onClicked: menu.open()
+                Popup {
+                    id: menu
+                    padding: 5
+                    width: 235
+                    x: priority.width - width
+                    y: priority.mapToItem(null, 0, 0).y + height + 48 > priority.Window.height ? -height : priority.height
+                    focus: true
+                    background: Rectangle { radius: T.radius; color: T.panel; border.color: T.line }
+                    contentItem: ColumnLayout {
+                        Repeater {
+                            model: menu.visible ? priority.labels : []
+                            UiButton {
+                                required property int index
+                                required property string modelData
+                                Layout.fillWidth: true
+                                objectName: 'priority-level-' + index
+                                text: modelData
+                                flatStyle: true
+                                checked: index === priority.level
+                                onClicked: {
+                                    const key = card.modelData.key
+                                    const level = index
+                                    const api = card.api
+                                    menu.close()
+                                    api.setPriority(key, level)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         Copy {
-            text: (card.modelData.kind === 'movie' ? T.t('Фильм') :
-                   card.modelData.kind === 'anime' ? T.t('Аниме') : T.t('Сериал')) +
-                  '  ·  ' + card.modelData.year + '     ' + card.modelData.rating
+            objectName: 'pick-info-' + card.index
+            readonly property string kind: card.pick.kind === 'movie' ? T.t('Фильм') :
+                                           card.pick.kind === 'anime' ? T.t('Аниме') : T.t('Сериал')
+            text: [kind, card.pick.year, (card.pick.genres || []).join(', '), card.pick.rating]
+                  .filter(value => !!value).join('  ·  ')
             font.weight: Font.Bold
         }
-        Copy { text: card.modelData.synopsis; color: T.ink2 }
-        Copy { text: card.modelData.why; color: T.ink; font.weight: Font.DemiBold }
+        Copy { visible: !!text; text: card.modelData.synopsis; color: T.ink2 }
+        Copy { visible: !!text; text: card.modelData.why; color: T.ink; font.weight: Font.DemiBold }
         RowLayout {
             UiButton {
                 visible: !card.inBacklog
@@ -85,14 +150,14 @@ Rectangle {
                 onClicked: card.addRequested()
             }
             UiButton {
-                visible: !!card.modelData.url
+                visible: !!card.pick.url
                 text: card.inBacklog ? 'TMDB' : ''
                 ToolTip.visible: hovered && !card.inBacklog
                 ToolTip.text: 'TMDB'
                 Accessible.name: 'TMDB'
                 glyph: 'open_in_new'
                 flatStyle: true
-                onClicked: Qt.openUrlExternally(card.modelData.url)
+                onClicked: Qt.openUrlExternally(card.pick.url)
             }
         }
     }

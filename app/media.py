@@ -612,6 +612,7 @@ def _resolve_all_progress(
     *,
     index: tuple[dict, dict] | None = None,
     snapshots: dict[str, Any] | None = None,
+    moved=None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     progress = load_progress_entries(settings, snapshots=snapshots)
     threshold = end_threshold(settings)
@@ -621,7 +622,7 @@ def _resolve_all_progress(
     for entry in progress["entries"]:
         source_path = entry["path"]
         key = normalize_key(source_path)
-        actual = source_path if key in by_norm else None
+        actual = source_path if key in by_norm else (moved or {}).get(key)
         if actual is None:
             actual = _resolve_missing_path(source_path, roots, by_norm, by_basename)
         if actual is None or normalize_key(actual) not in by_norm:
@@ -863,8 +864,11 @@ class MediaLibrary:
             self._raw = scan_library(roots, previous=None if force else self._raw,
                                      kinds=self.settings.get("library_kinds"), sizes=flags.get("storage", True),
                                      dates=flags.get("recent", True), excluded=self.settings.get("library_roots") or ())
-            if flags.get("recent", True) and getattr(self, "journal", None) and self._indexed_shows is not self._raw["shows"]:
-                self.journal.discover(self._raw["shows"])
+            if getattr(self, "journal", None) and self._indexed_shows is not self._raw["shows"]:
+                from relink import identify
+                identify(self.journal, self._raw["shows"])
+                if flags.get("recent", True):
+                    self.journal.discover(self._raw["shows"])
             self._raw_time = time.time()
             return self._raw
 
@@ -879,8 +883,8 @@ class MediaLibrary:
             return raw["shows"]
         shows = {s["id"]: s for s in raw["shows"]}
         configured = {normalize_key(norm_path(r)) for r in self.settings["library_roots"]}
-        for path, root, added, kind, saved in self.journal.sync_titles(raw["shows"]):
-            current = shows.get(show_id_for(path))
+        for key, path, root, added, kind, saved in self.journal.sync_titles(raw["shows"]):
+            current = shows.get(key)
             if roots.get(normalize_key(root)) != kind or (current and current["kind"] != kind):
                 continue
             # A nested library takes ownership of its files. Mirror the scan's
@@ -905,7 +909,8 @@ class MediaLibrary:
                     episodes.extend(current["episodes"])
                     episodes.sort(key=_episode_order)
                 title = _series(path, root, kind, episodes)
-            title.update(missing=current is None, added=added)
+            title.update(id=key, folder=self.journal.original_titles.get(key, title["folder"]),
+                         missing=current is None, added=added)
             shows[title["id"]] = title
         return list(shows.values())
 
@@ -922,6 +927,7 @@ class MediaLibrary:
         roots = list(self.settings.get("library_roots") or [])
         resolved_map, progress_summary = _resolve_all_progress(
             self.settings, self._catalog, roots, index=self._index, snapshots=self._snapshots,
+            moved=getattr(getattr(self, "journal", None), "moved_paths", None),
         )
         if getattr(self, "journal", None):
             self.journal.merge(resolved_map, self._index[0])

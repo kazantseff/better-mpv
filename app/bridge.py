@@ -998,6 +998,7 @@ class ControlBridge(PersonalBridge):
             self._facets = facets
             self.filtersChanged.emit()
         self._by_id = {view["id"]: view for view in views}
+        self._recommendations.sync_library()
         if storage_dirty:
             self.storageChanged.emit()
         if refresh_history:
@@ -1380,7 +1381,7 @@ class ControlBridge(PersonalBridge):
         elif self._page == "calendar":
             title, subtitle = tr("Календарь релизов"), tr("Даты выхода серий по данным TMDB")
         elif self._page == "backlog":
-            title, subtitle = tr("На потом"), tr("Сохранённые рекомендации ChatGPT")
+            title, subtitle = tr("На потом"), tr("Сохранённые фильмы, сериалы и аниме")
         elif self._page == "history":
             title, subtitle = tr("История просмотра"), tr("По дням · первый запуск и общее время просмотра")
         elif self._page == "stats":
@@ -1561,7 +1562,8 @@ class ControlBridge(PersonalBridge):
         return ""
 
     @Slot(str, str, str, bool, int, str, result=str)
-    def saveEntry(self, key, kind, title, watched, score, tmdb_ref=""):
+    @Slot(str, str, str, bool, int, str, str, str, result=str)
+    def saveEntry(self, key, kind, title, watched, score, tmdb_ref="", pick_key="", why=""):
         """Return a localized error to the editor, or an empty string on success."""
         title = title.strip()
         if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200
@@ -1572,11 +1574,13 @@ class ControlBridge(PersonalBridge):
                          or (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))):
             return tr("Проверьте название и оценку")
         try:
-            self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
+            key = self.journal.save_entry(key, kind, title, watched, score, tmdb_ref)
         except ValueError as exc:
             return str(exc)
         except sqlite3.Error:
             return tr("Не удалось сохранить запись")
+        if pick_key:
+            self._recommendations.move_to_library([(pick_key, key, why[:800])])
         self._reload_library()
         self.toast.emit(tr("Запись сохранена"), "success")
         return ""
@@ -2303,7 +2307,7 @@ class ControlBridge(PersonalBridge):
         if self._closing:
             return
         self._closing = True
-        self._recommendations.stopLogin()
+        self._recommendations.shutdown()
         with self._media_title_lock:
             self._media_title_seq += 1
             self._media_title_pending = None

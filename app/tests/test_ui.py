@@ -96,6 +96,8 @@ class WindowTests(unittest.TestCase):
         deadline = time.monotonic() + 4
         while not condition():
             self.assertLess(time.monotonic(), deadline)
+            # Release the GIL between Qt event batches so Python scan workers can finish on CI.
+            time.sleep(0.005)
             QTest.qWait(10)
 
     def test_title_completion_debounce_selection_and_retyping(self):
@@ -138,6 +140,40 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "entry-save"))
         self.assertEqual(app.selectedOverview["tmdbRef"], "")
 
+    def test_backlog_priority_and_tmdb_sort(self):
+        from recommendations import Recommendations
+        api = self.app.recommendations
+        for i, rating in enumerate([8.2, 10.0, 0]):
+            api.addManual("series", "Example " + str(i), dict(ref=f"tv:{10+i}", rating=rating))
+        self.app.navigate("backlog")
+        QTest.qWait(60)
+        self.click(self.find("objectName", "sort-rating"))
+        self.assertEqual([c["title"] for c in api.backlog], ["Example 1", "Example 0", "Example 2"])
+        self.click(self.find("objectName", "priority-1"))
+        self.click(self.find("objectName", "priority-level-2"))
+        self.click(self.find("objectName", "sort-priority"))
+        restored = Recommendations(self.app)
+        self.assertEqual(restored.backlogSort, "priority")
+        self.assertEqual(restored.backlog[0]["title"], "Example 0")
+        self.assertEqual(restored.backlog[0]["priority"], 2)
+
+    def test_manual_backlog_offline_and_tmdb(self):
+        app = self.app
+        api = app.recommendations
+        app.navigate("backlog")
+        QTest.qWait(50)
+        self.click(self.find("objectName", "backlog-add"))
+        self.find("objectName", "entry-title").setProperty("text", "Clouds (2018)")
+        self.click(self.find("objectName", "entry-save"))
+        self.assertEqual(api.backlog[0]["year"], 2018)
+        self.assertTrue(api.addManual("movie", "Clouds (2018)", {}))
+        self.assertFalse(api.addManual("series", "Plain title", {}))
+        self.assertFalse(api.addManual("anime", "Sea (2020)", dict(ref="movie:18", rating=8.2)))
+        self.assertEqual(api.backlog[0]["rating"], "★ 8.2")
+        self.assertEqual(api.backlog[0]["tmdbRef"], "movie:18")
+        self.assertEqual(len(api.saved.read()), 3)
+        self.assertFalse(any(v["fileless"] for v in app._by_id.values()))
+
     def test_backlog_persistence_and_move_to_library(self):
         from recommendations import Recommendations, parse_cards
         api = self.app.recommendations
@@ -171,6 +207,10 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "save-pick-0"))
         self.assertFalse(Recommendations(self.app).backlog)
         self.find("title", "Список пока пуст")
+        self.assertEqual(Recommendations(self.app).libraryReasons[entry["id"]], "Причина")
+        self.app.openShow(entry["id"])
+        QTest.qWait(70)
+        self.assertEqual(self.find("objectName", "recommendation-reason").property("text"), "Причина")
 
     def test_fileless_library_editor_and_rating(self):
         app = self.app
@@ -204,6 +244,41 @@ class WindowTests(unittest.TestCase):
             self.wait_for(lambda: not app.scanActive)
             self.assertEqual(app.page, "anime")
             self.assertEqual(app.librarySize, 0)
+
+    def test_recommendation_artwork_for_older_cards_and_offline_cache(self):
+        from unittest.mock import patch
+        from PySide6.QtGui import QImage
+        from recommendations import parse_cards
+        from tmdb import IMAGE_BASE
+        app = self.app
+        api = app.recommendations
+        title = "Необыкновенно длинное название вымышленного сериала " * 3
+        card = parse_cards(json.dumps([dict(title=title, year=2016, format="tv", kind="series",
+                                            synopsis="Synopsis", why="Original reason")]))[0]
+        api._finish(dict(prompt="Test", cards=[card]))
+        api.setSaved(card["key"], True)
+        app.tmdb._token = lambda: "test"
+        hit = dict(id=14, name=title.strip(), first_air_date="2016-01-01", poster_path="/art.jpg")
+        def download(url, destination):
+            image = QImage(112, 168, QImage.Format_RGB32)
+            image.fill(0xff126e80)
+            return image.save(str(destination))
+        app.tmdb._fetch_details = lambda *args: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
+        with patch("recommendations.http_json", return_value={"results": [hit]}), \
+                patch("tmdb._download_file", side_effect=download) as fetch:
+            app.navigate("backlog")
+            QTest.qWait(70)
+            poster = self.find("objectName", "pick-poster-0")
+            self.wait_for(lambda: poster.property("path").startswith("file:") and not poster.property("typographic"))
+            fetch.assert_called_once()
+            self.assertEqual(fetch.call_args.args[0], IMAGE_BASE + "/w342/art.jpg")
+            self.assertEqual(api.backlog[0]["why"], "Original reason")
+            self.assertIn("Драма, Детектив", self.find("objectName", "pick-info-0").property("text"))
+            self.assertFalse(app.tmdb.pick_poster("file:///ignored", "", app.tmdb.cache_epoch, True))
+            app.tmdb.allow_downloads(False)
+            self.assertEqual(app.tmdb.pick_poster(IMAGE_BASE + "/w342/art.jpg", "", app.tmdb.cache_epoch, False),
+                             poster.property("path"))
+            fetch.assert_called_once()
 
     def test_past_recommendations_backlog_and_votes(self):
         from recommendations import Recommendations, parse_cards
@@ -249,6 +324,35 @@ class WindowTests(unittest.TestCase):
         reopened.load()
         self.assertEqual(reopened.state["requestPicks"], [])
         self.assertEqual(Recommendations(self.app).backlog[0]["why"], "Причина 0")
+
+    def test_similar_prompt_with_personal_note_and_optional_criteria(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.openShow(key)
+        QTest.qWait(70)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.click(self.find("objectName", "find-similar"))
+            note = self.find("objectName", "title-note")
+            self.assertEqual(note.property("text"), "" if width == 1020 else "Slow build")
+            note.setProperty("text", "Slow build")
+            for i in (0, 4, 6):
+                self.click(self.find("objectName", "criterion-" + str(i)))
+            self.click(self.find("objectName", "review-similar"))
+            field = self.find("objectName", "recommendation-prompt")
+            prompt = field.property("text")
+            self.assertGreater(field.property("lineCount"), 1)
+            self.assertNotIn("S01E01", prompt)
+            self.assertNotIn("S02E01", prompt)
+            for expected in ("Sample 00", "Slow build", "Тот же режиссёр", "Менее предсказуемо"):
+                self.assertIn(expected, prompt)
+            self.assertNotIn("Похожий сюжет", prompt)
+            self.assertEqual(app.recommendations.profile.read()["title_notes"], {key: "Slow build"})
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            QTest.qWait(40)
+        app.recommendations.resetTaste()
+        self.assertEqual(app.recommendations.state["titleNotes"], {})
 
     def test_taste_profile_details_and_preview(self):
         api = self.app.recommendations
@@ -300,7 +404,7 @@ class WindowTests(unittest.TestCase):
                 raise ValueError("Incorrect model")
             requests.append(json.loads(payload["input"][0]["content"]))
             return json.dumps([dict(title=title + str(i), year=2000, kind="series", format="tv",
-                                    synopsis="Сюжет", why="Причина") for i in range(5)])
+                                    genres=["Драма", "Фантастика"], synopsis="Сюжет", why="Причина") for i in range(5)])
 
         api.plan.run = fake
         self.click(self.find("objectName", "recommendations-open"))
@@ -333,6 +437,8 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(70)  # Let the asynchronous results delegate complete its first layout.
         self.click(self.find("objectName", "save-pick-0"))
         self.assertEqual(api.backlog[0]["title"], title + "0")
+        self.assertIn("Драма, Фантастика", self.find("objectName", "pick-info-0").property("text"))
+        self.assertEqual(api.backlog[0]["genres"], ["Драма", "Фантастика"])
         self.click(self.find("objectName", "entry-pick-0"))
         self.assertEqual(self.find("objectName", "entry-title").property("text"), title + "0")
         self.click(self.find("objectName", "entry-watched"))
@@ -554,6 +660,27 @@ class WindowTests(unittest.TestCase):
                     self.assertCountEqual(fields, ["status", "genre", "year", "rating", "collection"])
                     if roots:
                         self.find("title", app.libraryCard(0)["displayTitle"])
+
+    def test_annual_review_empty_populated_and_year_navigation(self):
+        app = self.app
+        app.navigate("stats")
+        QTest.qWait(60)
+        self.click(self.find("objectName", "year-review"))
+        self.find("text", "Запустите видео из библиотеки, чтобы увидеть статистику.")
+        with app.journal.db() as db:
+            db.executemany("INSERT INTO sessions(day,series,title,path,seconds) VALUES (?,?,?,?,?)",
+                           [(f"{year}-03-15", "test", "Очень длинное название " * 9, "a", duration)
+                            for year, duration in [(2021, 25), (2022, 45)]])
+        app.activityChanged.emit()
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(80)
+            self.assertEqual(self.find("objectName", "report-year").property("text"), "2022")
+            self.assertEqual(self.find("objectName", "annual-total").property("text"), "45 с")
+            for m in range(12):
+                self.assertFalse(self.find("objectName", "month-" + str(m)).property("truncated"))
+        self.click(self.find("objectName", "previous-year"))
+        self.assertEqual(self.find("objectName", "annual-total").property("text"), "25 с")
 
     def test_viewing_calendar_labels_align_with_alternate_rows(self):
         import i18n

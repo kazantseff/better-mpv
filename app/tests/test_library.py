@@ -257,6 +257,135 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.librarySize, 1)
         self.assertEqual(app._resume_target(str(video))[0], 25)
 
+    def test_relink_series_keeps_title_history_and_resume_across_renames(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"synthetic first episode")
+        other = self.add(name="S01E02.mkv")
+        other.write_bytes(b"synthetic second episode")
+        self.progress(video)
+        app._reload_library(True)
+        key = media.show_id_for(video.parent)
+        app.journal.rate(key, 9)
+        app.journal.mark([dict(path=str(other))], True)
+        app.journal.save("tracks/" + key, {"audio": {"id": 2}})
+        app.journal.save("matches", {key: "tv:101"})
+        with app.journal.db() as db:
+            db.execute("INSERT INTO sessions(path,series) VALUES (?,?)", (media.normalize_key(video), key))
+        video.parent.rename(self.series / "Renamed")
+        new = self.series / "Renamed" / "new.S01E01.mkv"
+        (new.parent / video.name).rename(new)
+        app._reload_library(True)
+        self.assertEqual(list(app._built_by_id), [key])
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+        self.assertEqual(app._built_by_id[key]["personal_rating"], 9)
+        self.assertEqual(app._built_by_id[key]["tmdb_ref"], "tv:101")
+        self.assertEqual(app._built_by_id[key]["episode_count"], 2)
+        with app.journal.db() as db:
+            self.assertEqual(db.execute("SELECT path FROM sessions").fetchone()[0], media.normalize_key(new))
+        moved = new.parent / "new.S01E02.mkv"
+        (new.parent / other.name).rename(moved)
+        app._reload_library(True)
+        self.assertEqual(app._built_by_id[key]["episode_count"], 2)
+        self.assertTrue(app._built_by_id[key]["episodes"][1]["progress"]["finished"])
+
+    def test_relink_movie_across_roots_and_restart(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"movie")
+        self.progress(video)
+        new = self.root / "Other" / "Renamed.mkv"
+        new.parent.mkdir()
+        roots = [dict(path=str(p), kind="movie") for p in (video.parent, new.parent)]
+        self.assertEqual(app.saveLibraryFolders(roots), "")
+        key = media.show_id_for(video)
+        original = app.tmdb.cache_key(app._built_by_id[key])
+        video.rename(new)
+        app._reload_library(True)
+        app = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
+        self.addCleanup(app.shutdown)
+        app.tmdb.prefetch = lambda shows: False
+        with patch("relink.open", side_effect=AssertionError("unchanged video reread")):
+            app._reload_library(True)
+        self.assertEqual(list(app._built_by_id), [key])
+        self.assertEqual(app.tmdb.cache_key(app._built_by_id[key]), original)
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+        video.write_bytes(b"different movie")
+        app._reload_library(True)
+        self.assertEqual(len(app._built_by_id), 2)
+        self.assertEqual(app._built_by_id[key]["show_dir"], str(new))
+        # mpv may still report the old filename even after a different movie takes its place.
+        self.assertEqual(app._resume_target(str(video))[0], 0)
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+        self.history.write_text('{"entries": {}}', encoding="utf-8")
+        app._reload_library(True)
+        self.assertEqual(app._resume_target(str(new))[0], 25)
+
+    def test_relink_round_trip_restores_progress(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"synthetic footage")
+        self.progress(video)
+        app._reload_library(True)
+        new = video.with_name("Relocated.S01E01.mkv")
+        video.rename(new)
+        app._reload_library(True)
+        self.history.write_text('{"entries": {}}', encoding="utf-8")
+        new.rename(video)
+        app._reload_library(True)
+        self.assertEqual(app._resume_target(str(video))[0], 25)
+        self.assertEqual(app._built["episode_count"], 1)
+
+    def test_relink_does_not_guess_between_duplicate_files(self):
+        app = self.app
+        video = self.add()
+        video.write_bytes(b"same")
+        app._reload_library(True)
+        video.unlink()
+        for name in ("Copy", "Another"):
+            self.add(name).write_bytes(b"same")
+        app._reload_library(True)
+        self.assertTrue(app._built_by_id[media.show_id_for(video.parent)]["missing"])
+        self.assertEqual(len(app._built_by_id), 3)
+
+    def test_backlog_moves_with_reason_after_scan_for_each_category(self):
+        from recommendations import Recommendations, parse_cards
+        app = self.app
+        api = app.recommendations
+        roots = []
+        for i, kind in enumerate(("movie", "series", "anime")):
+            title = f"Example {i}"
+            media_format = "movie" if kind == "movie" else "tv"
+            api.cards = parse_cards(json.dumps([dict(title=title, year=2020, kind=kind,
+                format=media_format, synopsis="Synopsis", why=f"Reason {i}")]))
+            api.setSaved(api.cards[0]["key"], True)
+            root = self.root / kind
+            roots.append(dict(path=str(root), kind=kind))
+            path = root / (title + ".2020.1080p.mkv" if i == 0 else title + " (2020)/S01E01.mkv")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.assertEqual(len(api.backlog), 3)
+        notices = []
+        app.toast.connect(lambda text, kind: notices.append(text))
+        self.assertFalse(app.saveLibraryFolders(roots))
+        self.assertTrue(any("3" in text for text in notices))
+        restored = Recommendations(app)
+        self.assertFalse(restored.backlog)
+        self.assertEqual(set(restored.libraryReasons.values()), {"Reason 0", "Reason 1", "Reason 2"})
+        self.assertEqual(set(restored.libraryReasons), set(app._by_id))
+
+    def test_backlog_waits_for_confident_playable_match(self):
+        from recommendations import library_matches
+        card = dict(key="a", title="Example", year=2010, kind="series", tmdbRef="tv:18", why="Good")
+        view = dict(id="one", folder="Example", displayTitle="Example", originalTitle="", year=2010,
+                    catalogRef="", kind="series")
+        for change in (dict(missing=True), dict(fileless=True), dict(catalogRef="tv:21"),
+                       dict(year=2008), dict(year=0), dict(kind="movie")):
+            self.assertFalse(library_matches([card], [view | change]))
+        self.assertFalse(library_matches([card], [view, dict(view, id="two")]))
+        translated = dict(view, id="two", displayTitle="Другое название", catalogRef="tv:18")
+        self.assertEqual(library_matches([card], [view, translated]), [("a", "two", "Good")])
+
     def test_retained_movie_survives_restart_and_restores_at_same_path(self):
         app = self.app
         video = self.add("Film", "Example.mkv").resolve()

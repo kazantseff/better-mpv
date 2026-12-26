@@ -5,7 +5,9 @@
 ### Feature map for contributors and coding agents
 
 <!-- Link the PR commits page and the current Windows checks run here. -->
-<!-- One row per commit in application order. Link the short SHA to the full commit URL. Keep porting notes plain and rows unnumbered. -->
+<!-- One row per commit in application order. Link the short SHA to the full commit URL. Keep rows unnumbered.
+In each Porting notes cell, explain the dependencies. Link relevant earlier PR numbers and link each prerequisite patch by name and application-order number to its full commit URL. Explicitly identify independent changes. Avoid batch labels.
+After every push, verify the published commit links, dependency links and latest Windows run. -->
 
 | Patch | What it adds or changes | Porting notes |
 | --- | --- | --- |
