@@ -1537,17 +1537,22 @@ class WindowTests(unittest.TestCase):
             self.assertLessEqual(still.property("sourceSize").width(), 3840)
             self.assertEqual(still.property("source").toLocalFile().replace("/", os.sep), str(wide))
 
+    def open_home_with_progress(self, count):
+        app = self.app
+        source = Path(app.settings["resume_state_file"])
+        entries = {str(i): dict(path=str(Path(self.first).parents[1] / f"Sample {i:02}" / "S01E01.mkv"),
+                                position=60, duration=900, updated=1000 - i) for i in range(count)}
+        source.write_text(json.dumps({"entries": entries}), encoding="utf-8")
+        app.components.scans.reload(True, True)
+        app.navigate("continue")
+        return source
+
     def test_home_feature_and_resume_row_fit_and_follow_progress(self):
         app = self.app
         title = "Необыкновенно длинное название вымышленного сериала " * 4
         app.tmdb.cached = lambda show: dict(title=title, overview=title * 3, year=2025, rating=8.2,
                                             genres=["Приключения", "Фантастика"])
-        source = Path(app.settings["resume_state_file"])
-        entries = {str(i): dict(path=str(Path(self.first).parents[1] / f"Sample {i:02}" / "S01E01.mkv"),
-                                position=60, duration=900, updated=1000 - i) for i in range(6)}
-        source.write_text(json.dumps({"entries": entries}), encoding="utf-8")
-        app.components.scans.reload(True, True)
-        app.navigate("continue")
+        source = self.open_home_with_progress(6)
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(70)
@@ -1571,6 +1576,88 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(60)
         self.find("title", "Пока нечего продолжить")
         self.assertFalse(any(i.objectName() == "resume-image" for i in walk(self.window.contentItem())))
+
+    def test_home_library_pages_resize_and_open_after_rescan(self):
+        app = self.app
+        app.navigate("continue")
+        QTest.qWait(60)
+        shelf = self.find("objectName", "home-library")
+        first = self.find("objectName", "home-poster-0")
+        previous = self.find("objectName", "home-library-previous")
+        forward = self.find("objectName", "home-library-next")
+        self.assertEqual(app.counts["continue"], 1)
+        self.assertFalse(previous.isEnabled())
+        self.click(forward)
+        self.assertEqual(first.property("title"), app.libraryCard(1)["displayTitle"])
+        self.click(previous)
+        self.assertEqual(first.property("title"), app.libraryCard(0)["displayTitle"])
+        columns = shelf.property("columns")
+        for _ in range(app.librarySize - columns):
+            self.click(forward)
+        self.assertFalse(forward.isEnabled())
+        self.assertEqual(shelf.property("offset"), app.librarySize - columns)
+        self.window.resize(1400, 900)
+        QTest.qWait(80)
+        self.assertGreater(shelf.property("columns"), columns)
+        self.assertEqual(shelf.property("offset"), app.librarySize - shelf.property("columns"))
+        self.assertFalse(forward.isEnabled())
+
+        # Insert a new first title, then shrink the results without leaving Home.
+        folder = Path(self.first).parents[1] / "A new series"
+        folder.mkdir()
+        (folder / "S01E01.mkv").touch()
+        app.tmdb.cached = lambda show: dict(year=2025 if show["folder"].startswith("A") else 2024)
+        app.components.scans.reload(True, True)
+        QTest.qWait(70)
+        first = self.find("objectName", "home-poster-0")
+        self.assertEqual(first.property("title"), app.libraryCard(shelf.property("offset"))["displayTitle"])
+        app.setFilter("year", "2025")
+        QTest.qWait(60)
+        self.assertEqual(app.librarySize, 1)
+        self.assertEqual(shelf.property("offset"), 0)
+        self.assertTrue(shelf.isVisible())
+        self.assertFalse(forward.isVisible())
+        first = self.find("objectName", "home-poster-0")
+        self.assertEqual(first.property("title"), folder.name)
+        self.click(first)
+        self.assertEqual(app.selectedOverview["folder"], folder.name)
+        app.goBack()
+        app.setFilter("status", "В процессе")
+        QTest.qWait(60)
+        self.assertEqual(app.librarySize, 0)
+        self.assertFalse(any(i.objectName() == "home-library" for i in walk(self.window.contentItem())))
+        app.setFilter("year", "")
+        QTest.qWait(60)
+        self.assertEqual(app.librarySize, 1)
+        self.assertEqual(app.libraryCard(0)["id"], app.latestCard["id"])
+        self.assertFalse(any(i.objectName() == "home-library" for i in walk(self.window.contentItem())))
+
+    def test_home_library_scroll_and_independent_rows(self):
+        app = self.app
+        source = self.open_home_with_progress(7)
+        QTest.qWait(60)
+        self.click(self.find("objectName", "home-started-next"))
+        shelf = self.find("objectName", "home-library")
+        scroller = shelf.parentItem()
+        while scroller.property("contentY") is None:
+            scroller = scroller.parentItem()
+        bottom = scroller.property("contentHeight") - scroller.height()
+        self.assertGreater(bottom, 0)
+        scroller.setProperty("contentY", bottom)
+        QTest.qWait(40)
+        self.click(self.find("objectName", "home-library-next"))
+        self.assertEqual(shelf.property("offset"), 1)
+        self.assertEqual(self.find("objectName", "home-started").property("offset"), 1)
+        expected = app.libraryCard(2)["id"]
+        self.click(self.find("objectName", "home-poster-1"))
+        self.assertEqual(app.selectedOverview["id"], expected)
+        app.goBack()
+        source.write_text('{"entries":{}}', encoding="utf-8")
+        app.components.scans.reload(True, True)
+        QTest.qWait(60)
+        self.assertEqual(app.counts["continue"], 0)
+        self.find("objectName", "home-poster-0")
+        self.assertFalse(any(i.objectName() == "home-started" for i in walk(self.window.contentItem())))
 
     def test_equal_length_search_and_reset(self):
         self.app.setSearch("Sample 01")

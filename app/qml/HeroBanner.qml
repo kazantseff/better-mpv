@@ -6,6 +6,7 @@ Rectangle {
     id: root
     property var show: ({})
     property bool detail: false
+    property bool hasShelf: false
     property bool preview: false
 
     readonly property var pr: show && show.progress ? show.progress : null
@@ -31,7 +32,7 @@ Rectangle {
         return String(show.kindLabel || T.t('Сериал'))
     }
 
-    readonly property int baseHeight: home ? Math.round(Window.height * (app.counts.continue > 1 ? 0.60 : 0.86))
+    readonly property int baseHeight: home ? Math.round(Window.height * (hasShelf ? 0.60 : 0.86))
                                            : preview ? Math.min(540, width * 0.47) : 320
     color: T.bg
     implicitHeight: Math.max(baseHeight, header + contentCol.implicitHeight + (compact ? 28 : 64))

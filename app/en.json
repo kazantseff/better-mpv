@@ -390,6 +390,7 @@
   "Сохранять позицию в центре": "Save playback position in BetterMPV",
   "Отдельно от истории. Собственные файлы прогресса mpv не меняются.": "Independent of history. Leaves mpv’s progress files unchanged.",
   "Главная": "Home",
+  "Из библиотеки": "From your library",
   "Поиск на сайтах": "Search on the web",
   "Продолжить просмотр": "Continue watching",
   "Если скрыть раздел, приложение откроется в библиотеке.": "Hide this section to open the library on startup.",

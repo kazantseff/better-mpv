@@ -9,6 +9,7 @@ Item {
     property string text: ''
     property string hint: ''
     property var actions: []
+    property bool hasShelf: false
     signal actionTriggered(string action)
 
     readonly property bool illustrated: !app.search.trim() && iconName !== 'error_outline'
@@ -20,7 +21,8 @@ Item {
     readonly property real inset: home ? Window.window.sideGap : 24
     readonly property int header: home ? Window.window.headerHeight : 0
     readonly property real copyWidth: Math.max(344, Math.min(585, width * 0.46))
-    implicitHeight: Math.max(360, Window.height - (home ? 28 : app.page === 'player' ? 300 : 240),
+    implicitHeight: Math.max(360, hasShelf ? Window.height * 0.56 :
+                             Window.height - (home ? 28 : app.page === 'player' ? 300 : 240),
                              words.height + footerHeight + header + 48)
 
     Backdrop {
