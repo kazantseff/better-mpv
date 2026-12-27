@@ -435,7 +435,8 @@ class LibraryTests(unittest.TestCase):
         paths = [self.add("Translated", f"Season 01/S01E0{i}.mkv") for i in (1, 2)]
         paths[0].write_bytes(b"synthetic footage")
         self.assertFalse(app.saveLibraryFolders([dict(path=str(self.series), kind="anime")]))
-        key = media.show_id_for(paths[0].resolve().parents[1])
+        # Follow the configured root spelling even when Windows supplies an 8.3 TEMP alias.
+        key = media.show_id_for(paths[0].parents[1])
         self.assertEqual(list(app.components.catalog.cards), [key])
         card = app.selectedOverview
         self.assertEqual((card["id"], card["tmdbRef"], card["personalRating"]), (key, "tv:71", 10))
@@ -451,7 +452,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(api.state["titleNotes"][key], "Note")
         self.assertEqual(api.libraryReasons[key], "Reason")
         app.rateTitle(key, 7)
-        app.markProgress(key, str(paths[1].resolve()), -1, False)
+        app.markProgress(key, str(paths[1]), -1, False)
         paths[0].rename(paths[0].with_name("Moved.S01E01.mkv"))
         app = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
         self.addCleanup(app.shutdown)
@@ -464,7 +465,7 @@ class LibraryTests(unittest.TestCase):
         later = self.add("Translated", "Season 02/S02E01.mkv")
         app.rescan()
         self.assertEqual(app.libraryCard(0)["watchedCount"], 2)
-        self.assertEqual(app.latestCard["primaryPath"], str(later.resolve()))
+        self.assertEqual(app.latestCard["primaryPath"], str(later))
         self.assertEqual(app.latestCard["playCount"], 0)
 
     def test_manual_movie_and_season_match_offline_without_overwriting_resume(self):
@@ -482,7 +483,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.latestCard["watchedCount"], 1)
         self.assertEqual(app.latestCard["progress"]["position"], 25)
         self.assertEqual(app.latestCard["personalRating"], 6)
-        card = app.components.catalog.cards[media.show_id_for(movie.resolve())]
+        card = app.components.catalog.cards[media.show_id_for(movie)]
         self.assertEqual(card["tmdbRef"], "movie:23")
         self.assertFalse(card["watched"] or card["hasProgress"])
 
@@ -491,7 +492,7 @@ class LibraryTests(unittest.TestCase):
         for title in ("Same", "Same (2020)", "Remake (2015)", "Choice", "Other Category", "Prefix Only"):
             self.add(title)
         app.rescan()
-        self.assertFalse(app.fixMatch(media.show_id_for((self.series / "Choice").resolve()), "tv:7"))
+        self.assertFalse(app.fixMatch(media.show_id_for(self.series / "Choice"), "tv:7"))
         for kind, title, ref in (("series", "Same", ""), ("series", "Remake (2018)", ""),
                                  ("series", "Choice", "tv:8"), ("anime", "Other Category", ""),
                                  ("series", "Prefix", "")):
