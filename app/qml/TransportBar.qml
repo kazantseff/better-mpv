@@ -186,6 +186,14 @@ RowLayout {
         hint: T.t('Выбрать серию')
         onClicked: bar.host.tool = 'episodes'
     }
+    TransportButton {
+        objectName: 'video-picture'
+        visible: !bar.mini && !!bar.panel.pictureSupported
+        glyph: 'tune'
+        hint: T.t('Изображение')
+        ink: bar.panel.shader !== 'off' || bar.panel.deband ? T.accent : T.ink
+        onClicked: bar.host.tool = 'picture'
+    }
     UiButton {
         objectName: 'video-speed'
         visible: !bar.mini

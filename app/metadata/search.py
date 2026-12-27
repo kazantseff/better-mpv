@@ -197,7 +197,9 @@ class TitleLookup:
         episodes = {}
         continuous = (show.get("number_of_seasons") == 1 and show.get("original_language") == "ja"
                       and any(g.get("id") == 16 for g in show.get("genres") or []))
-        ids, days = {}, {}
+        # A placeholder can have an episode number before it has a provider ID.
+        ids: dict[int, int | None] = {}
+        days: dict[int, date] = {}
 
         def add(episode):
             season = parse_int(episode.get("season_number"), 0)

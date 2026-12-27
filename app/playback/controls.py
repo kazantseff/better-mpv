@@ -14,6 +14,7 @@ from i18n import tr
 from media import normalize_key
 from personal import Preferences
 from playback import PlayerState
+from playback.picture import SHADERS
 from player import FILE_ACTIONS, SUB_DEFAULTS, PlayerError, PlayerManager
 
 @dataclass(eq=False)
@@ -55,6 +56,15 @@ class CommandDispatcher:
     def command_path(self, action: str) -> str | None:
         return (self.session.raw.get("path") or "") if action in FILE_ACTIONS else None
 
+    def _execute(self, action: str, params: dict[str, Any], expected_path: str | None) -> None:
+        result = self.player_manager.command(action, params, expected_path=expected_path)
+        # A load can finish between the command and its readback. Never attribute
+        # the next file's defaults to the episode where the user clicked.
+        if (action in ("shader", "deband") and not params.get("restore") and result and expected_path
+                and normalize_key(result.get("path")) == normalize_key(expected_path)
+                and (action != "shader" or result.get("shader") == params.get("name"))):
+            self.window.events.picture_applied.emit(action, result)
+
     def command_worker(self, action: str, params: dict[str, Any], expected_path: str | None) -> None:
         if self.window.lifetime.closing:
             return
@@ -63,7 +73,7 @@ class CommandDispatcher:
             return
         error = ""
         try:
-            self.player_manager.command(action, params, expected_path=expected_path)
+            self._execute(action, params, expected_path)
         except Exception as exc:
             self.window.logger.exception("player command failed: %s", action)
             error = str(exc) or tr("Команда не выполнена")
@@ -95,7 +105,7 @@ class CommandDispatcher:
                 self.enqueue_command(action, params or {})
             return
         try:
-            self.player_manager.command(action, params or {}, expected_path=self.command_path(action))
+            self._execute(action, params or {}, self.command_path(action))
         except Exception as exc:
             if not isinstance(exc, PlayerError):
                 self.window.logger.exception("player command failed: %s", action)
@@ -137,6 +147,9 @@ class PlaybackControls(QObject):
     def video_key(self, key: str) -> None:
         if self.embedded_video and key in VIDEO_KEYS:
             self.commands.send("keypress", {"key": key})
+
+    def set_shader(self, name: str) -> None:
+        self.commands.send("shader", {"name": name})
 
     def set_speed(self, speed):
         if 0.5 <= speed <= 3:
@@ -300,10 +313,48 @@ class PlaybackStyles:
 
     def observe(self, raw: PlayerState, path: str) -> None:
         self.sync_levels(raw)
+        self.restore_picture(raw, path)
         if not self.session.busy and path != self.session.style_path:
             self.session.style_path = path
             if path and self.preferences.features["custom"]:
                 self.commands.send("sub_style", {"style": self.subtitle_style})
+
+    def picture_key(self, path: str) -> str:
+        match = self.preferences.catalog.playable.get(path)
+        if match and match["show"]["kind"] == "anime":
+            return "picture/" + match["show"]["id"]
+        return ""
+
+    def remember_picture(self, action: str, state: dict) -> None:
+        key = self.picture_key(normalize_key(state.get("path")))
+        if not key or not state.get("pictureSupported"):
+            return
+        saved = self.preferences.options.get(key)
+        previous = saved if isinstance(saved, dict) else {}
+        if previous.get(action) != state[action]:
+            self.preferences.save(key, {**previous, action: state[action]})
+
+    def restore_picture(self, raw: PlayerState, path: str) -> None:
+        if self.session.busy:
+            return
+        key = self.picture_key(path)
+        if not key:
+            self.session.picture_file = None
+            return
+        signature = (key, path, raw.get("pid"))
+        if self.session.picture_file == signature or not raw.get("pictureSupported"):
+            return
+        self.session.picture_file = signature
+        saved = self.preferences.options.get(key)
+        if not isinstance(saved, dict):
+            return
+        # Set the inexpensive option before the first shader compilation can stall mpv.
+        deband = saved.get("deband")
+        if isinstance(deband, bool) and deband != raw["deband"]:
+            self.commands.send("deband", {"enabled": deband, "restore": True})
+        shader = saved.get("shader")
+        if isinstance(shader, str) and (shader == "off" or shader in SHADERS) and shader != raw["shader"]:
+            self.commands.send("shader", {"name": shader, "restore": True})
 
     def apply_style(self):
         if self.session.raw.get("path") and not self.session.busy:

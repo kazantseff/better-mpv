@@ -26,6 +26,19 @@ Use the speed button on the playback bar for 0.5× to 3× playback. Enter a cust
 
 **Choose episode** opens a list across seasons, including in fullscreen. Missing files are disabled. **Picture in picture** turns the player window into a resizable always-on-top mini player. Press Esc, double-click the video or use the return button to restore the full window.
 
+### Picture
+
+Open the sliders icon beside playback speed in the player or fullscreen. With mpv's **gpu-next** or **gpu** video output, choose one shader for the current video. The menu stays open for comparisons. **Original** removes BetterMPV's shader and keeps any shaders you configured yourself. No installation or edits to mpv.conf are required.
+
+For each title in **Anime**, BetterMPV remembers your shader and debanding choices separately across episodes, seasons and restarts. Select **Original** to stop using a shader for that anime, or switch off **Debanding** to keep it off. A setting you haven't changed follows mpv's defaults. For movies, TV and files outside the library, changes apply only to the current file.
+
+- **Soft** and **Sharp** use Anime4K Restore CNN Soft L and Restore CNN L. Both work at native resolution. Try Soft first for jagged edges and Sharp for blurry lines.
+- **Upscale** uses ArtCNN C4F32 when the displayed picture is larger than 1.3× the source in both dimensions. For example, 720p fills a 1080p screen at 1.5×. At native 1080p it waits. The menu shows whether the picture is large enough, and resizing can activate it without reselecting it. First use may pause playback for a few seconds while the graphics driver compiles the shader.
+
+**Debanding** smooths stripes in skies and shadows. Toggle it independently with any preset, including Original. It uses mpv's configured strength.
+
+The [bundled shaders](../app/shaders/README.md) include their MIT licenses. To check rendering with temporary test clips on Windows, run `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe` with ffmpeg on PATH.
+
 ### Shows and releases
 
 - Click a star to set your personal score from 1 to 10. **Watch status** lets you mark the selected season or the entire show watched or unwatched. Both choices reset saved positions and keep viewing history.

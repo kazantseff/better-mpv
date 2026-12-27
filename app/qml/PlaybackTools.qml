@@ -7,10 +7,12 @@ Rectangle {
     required property string mode
     signal dismiss()
     readonly property bool speedMode: mode === 'speed'
+    readonly property bool pictureMode: mode === 'picture'
     readonly property var current: app.playerPanel.current || ({})
     readonly property real rate: app.playerPanel.speed || 1
     width: Math.min(parent.width - 48, speedMode ? 440 : 530)
-    height: speedMode ? 262 : Math.min(parent.height - 110, 82 + 48 * Math.max(1, episodes.count))
+    height: pictureMode ? layout.implicitHeight + 32 :
+            speedMode ? 262 : Math.min(parent.height - 110, 82 + 48 * Math.max(1, episodes.count))
     color: T.panel
     border.color: T.line
     radius: T.radiusLg
@@ -22,7 +24,7 @@ Rectangle {
         }
     }
     function populate() {
-        if (!mode) return
+        if (!mode || mode === 'picture') return
         if (mode === 'speed') {
             custom.text = String(Number(rate.toFixed(3)))
             return
@@ -41,23 +43,78 @@ Rectangle {
         function onOptionsChanged() { if (sheet.mode === 'episodes') sheet.populate() }
         function onContinueShowsChanged() { if (sheet.mode === 'episodes') sheet.populate() }
         function onPlayerPanelChanged() {
-            if (sheet.mode && !app.playerPanel.hasCurrent) sheet.dismiss()
+            if (sheet.mode && (!app.playerPanel.hasCurrent || (sheet.pictureMode && !app.playerPanel.pictureSupported)))
+                sheet.dismiss()
         }
     }
     ColumnLayout {
+        id: layout
         anchors.fill: parent
         anchors.margins: 16
         spacing: 10
         RowLayout {
             Text {
                 Layout.fillWidth: true
-                text: sheet.speedMode ? T.t('Скорость воспроизведения') : T.t('Выбрать серию')
+                text: sheet.pictureMode ? T.t('Изображение') :
+                      sheet.speedMode ? T.t('Скорость воспроизведения') : T.t('Выбрать серию')
                 font.family: T.family
                 font.pixelSize: 18
                 font.bold: true
                 color: T.ink
             }
             IconButton { glyph: 'close'; hint: T.t('Закрыть'); flatStyle: true; onClicked: sheet.dismiss() }
+        }
+        ColumnLayout {
+            visible: sheet.pictureMode
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: [
+                    {key: 'off', label: T.t('Оригинал')},
+                    {key: 'soft', label: T.t('Мягко · Anime4K Restore Soft L')},
+                    {key: 'sharp', label: T.t('Чётко · Anime4K Restore L')},
+                    {key: 'artcnn', label: T.t('Увеличение · ArtCNN C4F32')}
+                ]
+                UiButton {
+                    required property var modelData
+                    objectName: 'shader-' + modelData.key
+                    Layout.fillWidth: true
+                    alignStart: true
+                    flatStyle: true
+                    checked: app.playerPanel.shader === modelData.key
+                    glyph: checked ? 'check_circle' : 'radio_button_unchecked'
+                    text: modelData.label
+                    onClicked: app.setShader(modelData.key)
+                }
+            }
+            Text {
+                objectName: 'artcnn-status'
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                text: app.playerPanel.artcnnScale
+                      ? T.t('Масштаб подходит для ArtCNN.')
+                      : T.t('ArtCNN ждёт увеличения более чем в 1,3 раза по обеим осям. Попробуйте полный экран.')
+                font.family: T.family
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+                color: T.muted
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                implicitHeight: 1
+                color: T.line
+            }
+            UiButton {
+                objectName: 'picture-deband'
+                Layout.fillWidth: true
+                alignStart: true
+                flatStyle: true
+                checked: !!app.playerPanel.deband
+                glyph: checked ? 'check_box' : 'check_box_outline_blank'
+                text: T.t('Дебандинг · плавные переходы цвета')
+                onClicked: app.toggleDeband()
+            }
         }
         GridLayout {
             visible: sheet.speedMode
@@ -116,7 +173,7 @@ Rectangle {
         }
         ListView {
             id: episodes
-            visible: !sheet.speedMode
+            visible: sheet.mode === 'episodes'
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

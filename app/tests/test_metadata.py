@@ -85,6 +85,8 @@ class MetadataTests(unittest.TestCase):
         episodes[22]["air_date"] = None
         self.assertEqual(schedule(details, ProviderError("HTTP 503"))[0]["label"], "S01E33")
         self.assertEqual(schedule(details, {"results": [group]}, {"groups": groups}), expected)
+        with patch.dict(episodes[22], id=None):
+            self.assertEqual(schedule(details, {"results": [group]}, {"groups": groups})[0]["label"], "S01E33")
         groups[2]["episodes"].pop(0)
         self.assertEqual(schedule(details, {"results": [group]}, {"groups": groups})[0]["label"], "S01E33")
         episodes[22]["air_date"] = dates[22].isoformat()
