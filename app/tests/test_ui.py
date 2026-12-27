@@ -244,9 +244,12 @@ class WindowTests(unittest.TestCase):
 
     def test_fileless_poster_year_and_watch_status(self):
         app = self.app
+        app.navigate("library")
+        QTest.qWait(60)
+        self.find("title", "Sample 00")
+        self.assertFalse(any(i.objectName() == "no-file-badge" for i in walk(self.window.contentItem())))
         app.settings["library_roots"] = []
         app.components.scans.reload(True)
-        app.navigate("library")
         title = "Необыкновенно длинное название вымышленного произведения " * 2
         app.tmdb.cached = lambda show: {"year": 2018, "title": title} if show["kind"] == "anime" else None
         for width, height in ((1020, 700), (1400, 900)):
@@ -257,12 +260,79 @@ class WindowTests(unittest.TestCase):
             for kind, suffix in (("anime", " (2017)"), ("series", " (2002)"), ("movie", " (1999)"), ("movie", "")):
                 self.assertFalse(app.saveEntry("", kind, title + kind + suffix, int(kind == "anime"), 0))
             QTest.qWait(70)
-            for line in ("2018 · Без файла · Просмотрено", "2002 · Без файла · Не просмотрено",
-                         "1999 · Без файла · Не просмотрено", "Без файла · Не просмотрено"):
+            for line in ("2018 · Просмотрено", "2002 · Не просмотрено", "1999 · Не просмотрено", "Не просмотрено"):
                 label = self.find("text", line)
                 self.assertFalse(label.property("truncated"), (width, line))
+            badges = [item for item in walk(self.window.contentItem()) if item.objectName() == "no-file-badge"]
+            self.assertEqual(len(badges), 4)
+            for badge in badges:
+                self.assertEqual(badge.property("glyph"), "folder_off")
+                self.assertEqual(badge.width(), badge.height())
+                self.assertLess(badge.y() + badge.height(), badge.parentItem().property("posterHeight"))
+            badge = badges[0]
+            QTest.mouseMove(self.window, badge.mapToScene(badge.boundingRect().center()).toPoint())
+            self.wait_for(lambda: any(i.property("text") == "Без файла" for i in walk(self.window.contentItem())))
+            self.click(badge)
+            self.assertTrue(app.selectedOverview["fileless"])
+            app.goBack()
             for key in list(app.components.catalog.cards):
                 app.removeEntry(key)
+
+    def test_manual_series_release_labels_preserve_watch_status_and_scores(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.navigate("library")
+        title = "Необыкновенно длинное название вымышленного приключения " * 2
+        self.assertFalse(app.saveEntry("", "series", title + "А", 3, 8, "tv:41"))
+        self.assertFalse(app.saveEntry("", "anime", title + "Б", 0, 0, "tv:42"))
+        cache = app.tmdb.cache
+        upcoming = dict(season_number=2, episode_number=1, air_date="2098-04-15")
+        with cache.disk_lock, cache.lock:
+            for show in app.components.catalog.shows.values():
+                key = cache.cache_key(show)
+                cache.data["shows"][key] = dict(year=2035, episodes=12, status="Returning Series", rating=7.6,
+                                                next_episode_to_air=upcoming if show["kind"] == "series" else None)
+                cache.publish_locked(key)
+        app.components.scans.poll_updates()
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.setFilter("status", "")
+            QTest.qWait(70)
+            for status, release in (("Просмотрено", "Серия · 15.04.2098"), ("Не просмотрено", "Ждём продолжения")):
+                summary = self.find("text", "2035 · " + status)
+                label = self.find("text", release)
+                self.assertFalse(summary.property("truncated"))
+                self.assertFalse(label.property("truncated"))
+                self.assertGreaterEqual(label.y(), summary.y() + summary.height())
+                self.assertLessEqual(label.y() + label.height(), label.parentItem().parentItem().height())
+            score = self.find("text", "8/10")
+            badge = self.find("objectName", "no-file-badge")
+            self.assertLess(badge.mapToScene(QPointF(badge.width(), 0)).x(), score.mapToScene(QPointF()).x())
+            app.setFilter("status", "Просмотрено")
+            QTest.qWait(60)
+            self.assertEqual(app.librarySize, 1)
+            self.find("text", "Серия · 15.04.2098")
+            card = app.libraryCard(0)
+            self.assertTrue(card["watched"])
+            self.assertEqual((card["playCount"], card["personalRating"], card["rating"]), (3, 8, 7.6))
+            self.assertIsNone(card["progress"])
+            self.assertFalse(app.continueShows)
+            app.openShow(card["id"])
+            QTest.qWait(60)
+            self.find("text", "Серия · 15.04.2098")
+            self.find("text", "Полных просмотров · 3")
+            app.goBack()
+        app.setFilter("status", "")
+        app.setLanguage("en")
+        QTest.qWait(70)
+        for text in ("2035 · Watched", "Episode · 15.04.2098", "Awaiting new episodes"):
+            self.assertFalse(self.find("text", text).property("truncated"))
+        badge = self.find("objectName", "no-file-badge")
+        QTest.mouseMove(self.window, badge.mapToScene(badge.boundingRect().center()).toPoint())
+        self.wait_for(lambda: any(i.property("text") == "No file" for i in walk(self.window.contentItem())))
 
     def test_fileless_library_editor_and_rating(self):
         app = self.app
@@ -994,7 +1064,8 @@ class WindowTests(unittest.TestCase):
             app.setFilter("status", "В процессе")
             QTest.qWait(60)
             self.assertEqual(app.librarySize, 1)
-            self.assertEqual(app.libraryCard(0)["progress"]["cardStatus"], "В процессе · 2/8")
+            self.assertEqual(app.libraryCard(0)["progress"]["cardStatus"], "Ждём продолжения")
+            self.assertFalse(self.find("text", "Ждём продолжения").property("truncated"))
             self.find("title", title)
             app.openShow(key)
             QTest.qWait(60)
@@ -1002,6 +1073,38 @@ class WindowTests(unittest.TestCase):
             self.assertFalse(self.find("text", "2/8").property("truncated"))
             self.assertEqual(app.selectedOverview["watchedCount"], 2)
             app.goBack()
+
+    def test_release_captions_update_on_cards_and_title_pages(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.navigate("series")
+        app.markProgress(key, "", -1, True)
+        app.setFilter("status", "В процессе")
+        cache = app.tmdb.cache
+        meta_key = cache.cache_key(app.components.catalog.shows[key])
+        title = "Длинное название вымышленного приключенческого сериала " * 3
+        upcoming = dict(season_number=2, episode_number=3, air_date="2098-04-15")
+        aired = dict(season_number=2, episode_number=2, air_date="2020-05-01")
+        for facts, caption in [
+            (dict(next_episode_to_air=upcoming), "Серия · 15.04.2098"),
+            (dict(ongoing=True, last_episode_to_air=aired), "Есть новые серии"),
+            (dict(status="Ended", last_episode_to_air=aired), "Доступно 2 из 8 серий"),
+        ]:
+            with cache.disk_lock, cache.lock:
+                cache.data["shows"][meta_key] = dict(title=title, episodes=8, **facts)
+                cache.publish_locked(meta_key)
+            app.components.scans.poll_updates()
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(60)
+                self.assertEqual(app.librarySize, 1)
+                self.find("title", title)
+                self.assertFalse(self.find("text", caption).property("truncated"))
+                app.openShow(key)
+                QTest.qWait(60)
+                self.assertFalse(self.find("text", caption).property("truncated"))
+                self.assertFalse(self.find("text", "2/8").property("truncated"))
+                app.goBack()
 
     def test_library_lists_playable_titles_first_across_categories(self):
         app = self.app

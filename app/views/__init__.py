@@ -94,6 +94,7 @@ class ShowMetadataView(ArtworkView):
     catalogRef: str
     seriesTotal: int
     moreEpisodes: bool
+    releaseLabel: str
     displayTitle: str
     overview: str
     year: int

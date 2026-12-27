@@ -11,13 +11,15 @@ from pathlib import Path
 from typing import Any, cast
 
 from config import parse_float, parse_int
-from metadata import CachedMetadata, EpisodeRating, _clean_title, normalize_title, ongoing_series
+from metadata import CachedMetadata, EpisodeRating, _clean_title, episode_release, normalize_title, ongoing_series
 from metadata.providers import CACHE_TTL
 
 def needs_series_upgrade(entry: Mapping[str, Any]) -> bool:
-    # Older TV records have totals and status but no next-episode information.
-    return ("ongoing" not in entry and bool(entry.get("episodes") or entry.get("seasons"))
-            and entry.get("status") not in ("Ended", "Canceled"))
+    if entry.get("status") in ("Ended", "Canceled"):
+        return False
+    if "ongoing" not in entry:
+        return bool(entry.get("episodes") or entry.get("seasons") or ongoing_series(entry.get("status")))
+    return entry["ongoing"] is True and "next_episode_to_air" not in entry
 
 class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""
@@ -172,7 +174,12 @@ class MetadataCache:
             data = dict(entry)
         episodes = data.get("episodes")
         data["episodes"] = episodes if type(episodes) is int and episodes > 0 else None
-        data["ongoing"] = data.get("ongoing") is True or ongoing_series(data.get("status"))
+        active = data.get("status") not in ("Ended", "Canceled")
+        data["next_episode_to_air"] = episode_release(data.get("next_episode_to_air")) if active else None
+        # A completed run uses the series total, even if its finale is newer than the local files.
+        data["last_episode_to_air"] = episode_release(data.get("last_episode_to_air")) if active else None
+        data["ongoing"] = active and (data.get("ongoing") is True or ongoing_series(data.get("status"))
+                                      or data["next_episode_to_air"] is not None)
         year = str(data.get("year") or "")
         if not year.isascii() or not year.isdecimal() or len(year) > 4:
             data["year"] = None

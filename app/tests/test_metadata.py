@@ -154,8 +154,9 @@ class MetadataTests(unittest.TestCase):
         self.meta.cache.data["shows"][key] = old
         self.assertTrue(self.meta.cached(self.show)["ongoing"])
         self.assertTrue(self.meta.needs_refresh(self.show))
-        next_air = dict(season_number=1, episode_number=3, name="Unreleased title")
-        scheduled = dict(id=45, number_of_episodes=2, next_episode_to_air=next_air)
+        next_air = dict(season_number=1, episode_number=3, air_date="2098-04-15", name="Unreleased title")
+        last_air = dict(season_number=1, episode_number=2, air_date="2020-04-01")
+        scheduled = dict(id=45, number_of_episodes=2, next_episode_to_air=next_air, last_episode_to_air=last_air)
         ended = dict(id=45, number_of_episodes=3, status="Ended", next_episode_to_air=None)
         with patch("tmdb.http_json", side_effect=[scheduled, ended]) as request:
             entry = self.meta.ensure_show(self.show)
@@ -166,13 +167,30 @@ class MetadataTests(unittest.TestCase):
             offline = MetadataService(self.meta.settings)
             offline.allow_downloads(False)
             self.assertTrue(offline.cached(self.show)["ongoing"])
+            self.assertEqual(offline.cached(self.show)["next_episode_to_air"]["air_date"], "2098-04-15")
+            self.assertEqual(offline.cached(self.show)["last_episode_to_air"], last_air)
             with patch("metadata.refresh.time.time", return_value=entry["updated"] + 86401):
                 self.assertTrue(self.meta.needs_refresh(self.show))
                 final = self.meta.ensure_show(self.show)
             self.assertFalse(final["ongoing"])
+            self.assertIsNone(final["next_episode_to_air"])
             self.assertEqual(final["episodes"], 3)
             self.assertFalse(self.meta.needs_refresh(self.show, final["updated"] + 86401))
             self.assertEqual(request.call_count, 2)
+
+    def test_existing_ongoing_cache_upgrades_once_and_keeps_dates_on_failed_refresh(self):
+        self.meta._token.return_value = "synthetic"
+        key = self.meta.cache_key(self.show)
+        self.meta.cache.data["shows"][key] = dict(tmdb_id=37, ongoing=True, updated=time.time())
+        self.assertTrue(self.meta.needs_refresh(self.show))
+        upcoming = dict(season_number=2, episode_number=1, air_date="2097-08-03")
+        with patch("tmdb.http_json", return_value=dict(id=37, next_episode_to_air=upcoming)) as request:
+            self.meta.ensure_show(self.show)
+            self.assertIn("/tv/37?", request.call_args.args[0])
+        self.assertFalse(self.meta.needs_refresh(self.show))
+        with patch("tmdb.http_json", return_value=None):
+            self.meta.ensure_show(self.show, force=True)
+        self.assertEqual(self.meta.cached(self.show)["next_episode_to_air"], upcoming)
 
     def test_corrected_identity_takes_precedence_over_episode_mapping(self):
         show = dict(self.show, tmdb_ref="tv:42", kind="series")

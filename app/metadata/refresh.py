@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from config import parse_float, parse_int
-from metadata import ShowMetadata, ongoing_series
+from metadata import ShowMetadata, episode_release, ongoing_series
 from metadata.cache import MetadataCache, needs_series_upgrade
 from metadata.providers import IMAGE_BASE, RETRY_AFTER_FAILURE
 from metadata.search import TitleLookup
@@ -253,13 +253,14 @@ class ShowSource:
         rating = round(parse_float(details.get("vote_average"), 0.0), 1)
         seasons = parse_int(details.get("number_of_seasons"), 0)
         episodes = parse_int(details.get("number_of_episodes"), 0)
-        next_air = details.get("next_episode_to_air")
-        scheduled = (isinstance(next_air, dict) and parse_int(next_air.get("season_number")) > 0
-                     and parse_int(next_air.get("episode_number")) > 0)
         status = str(details.get("status") or "")
-        ongoing = not movie and (scheduled or ongoing_series(status) or details.get("in_production") is True)
+        active = not movie and status not in ("Ended", "Canceled")
+        next_air = episode_release(details.get("next_episode_to_air")) if active else None
+        last_air = episode_release(details.get("last_episode_to_air")) if not movie else None
+        ongoing = active and (next_air is not None or ongoing_series(status) or details.get("in_production") is True)
         return ShowMetadata(tmdb_id=tmdb_id, title=title, original_title=str(original or ""),
                             overview=str(details.get("overview") or ""), year=year or None, genres=genres[:4],
                             rating=rating or None, seasons=seasons or None, episodes=episodes or None, status=status,
-                            ongoing=ongoing, image_retry=images.retry, poster_file=images.poster,
-                            backdrop_file=images.backdrop, updated=int(time.time()), source=source)
+                            ongoing=ongoing, next_episode_to_air=next_air, last_episode_to_air=last_air,
+                            image_retry=images.retry, poster_file=images.poster, backdrop_file=images.backdrop,
+                            updated=int(time.time()), source=source)

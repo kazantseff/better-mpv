@@ -3,10 +3,29 @@
 import difflib
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
 from library import LibraryShow
+
+class EpisodeRelease(TypedDict):
+    season_number: int
+    episode_number: int
+    air_date: str
+
+def episode_release(value: Any) -> EpisodeRelease | None:
+    """Keep regular episode coordinates and an optional date, never titles or plot details."""
+    if not isinstance(value, dict):
+        return None
+    season, episode = value.get("season_number"), value.get("episode_number")
+    if type(season) is not int or type(episode) is not int or min(season, episode) <= 0:
+        return None
+    try:
+        day = date.fromisoformat(value.get("air_date") or "").isoformat()
+    except (TypeError, ValueError):
+        day = ""
+    return EpisodeRelease(season_number=season, episode_number=episode, air_date=day)
 
 class CachedMetadata(TypedDict, total=False):
     """Fields checked when reading local data, including incomplete legacy records."""
@@ -18,6 +37,8 @@ class CachedMetadata(TypedDict, total=False):
     year: int | str | None
     episodes: int | None
     ongoing: bool
+    next_episode_to_air: EpisodeRelease | None
+    last_episode_to_air: EpisodeRelease | None
     genres: list[str]
     rating: float | None
     poster_file: str | None
@@ -35,6 +56,8 @@ class ShowMetadata(TypedDict):
     episodes: int | None
     status: str
     ongoing: bool
+    next_episode_to_air: EpisodeRelease | None
+    last_episode_to_air: EpisodeRelease | None
     image_retry: bool
     poster_file: str | None
     backdrop_file: str | None

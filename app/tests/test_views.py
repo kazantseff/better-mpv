@@ -4,6 +4,31 @@ from viewmodel import build_player_view, build_progress_model, build_show_view
 
 
 class ViewTests(unittest.TestCase):
+    def test_manual_anime_keeps_watch_count_when_schedule_changes(self):
+        from unittest.mock import Mock
+        import i18n
+        self.addCleanup(i18n.set_language, i18n.language())
+        i18n.set_language("en")
+        reader = Mock()
+        reader.poster_file.return_value = reader.backdrop_file.return_value = None
+        show = dict(id="manual", kind="anime", folder="Example", tmdb_ref="tv:42", fileless=True,
+                    is_watched=True, watch_count=2, personal_rating=7, episodes=[], episode_count=0, progress=None)
+        upcoming = dict(season_number=2, episode_number=1, air_date="2098-01-05")
+        aired = dict(season_number=1, episode_number=12, air_date="2020-05-01")
+        for meta, label in [
+            (dict(ongoing=True, next_episode_to_air=upcoming), "Episode · 05.01.2098"),
+            (dict(ongoing=True, last_episode_to_air=aired), "Awaiting new episodes"),
+            (dict(ongoing=False, episodes=12), ""),
+            (None, ""),
+        ]:
+            reader.cached.return_value = meta
+            card = build_show_view(show, reader)
+            self.assertEqual(card["releaseLabel"], label)
+            self.assertEqual((card["watched"], card["playCount"], card["personalRating"]), (True, 2, 7))
+            self.assertFalse(card["hasProgress"])
+            self.assertFalse(card["primaryPath"])
+            self.assertFalse(build_show_view(dict(show, tmdb_ref="movie:42"), reader)["releaseLabel"])
+
     def test_series_completion_uses_catalog_evidence_without_changing_episode_marks(self):
         import tempfile
         import i18n
@@ -29,7 +54,25 @@ class ViewTests(unittest.TestCase):
 
         show = build(2)
         key = reader.cache_key(show)
-        for meta in (dict(episodes=8), dict(episodes=2, status="Returning Series"), dict(ongoing=True)):
+        future = dict(season_number=1, episode_number=4, air_date="2097-08-03")
+        aired = dict(season_number=1, episode_number=3, air_date="2020-05-01")
+        cases = [
+            (dict(episodes=8, status="Ended", last_episode_to_air=aired), "2 of 8 episodes available"),
+            (dict(episodes=2, status="Returning Series"), "Awaiting new episodes"),
+            (dict(ongoing=True), "Awaiting new episodes"),
+            (dict(next_episode_to_air=future), "Episode · 03.08.2097"),
+            (dict(last_episode_to_air=aired), "New episodes available"),
+            (dict(next_episode_to_air=future, last_episode_to_air=aired), "New episodes available"),
+            (dict(ongoing=True, last_episode_to_air=dict(aired, season_number=2, episode_number=1)),
+             "New episodes available"),
+            (dict(ongoing=True, last_episode_to_air=dict(aired, episode_number=2)), "Awaiting new episodes"),
+            (dict(ongoing=True, next_episode_to_air=aired, last_episode_to_air=future), "Awaiting new episodes"),
+            (dict(ongoing=True, next_episode_to_air=dict(future, air_date="2097-02-30"),
+                  last_episode_to_air=dict(aired, season_number=0)), "Awaiting new episodes"),
+            (dict(ongoing=True, next_episode_to_air=dict(future, episode_number=True),
+                  last_episode_to_air=dict(aired, air_date=[])), "Awaiting new episodes"),
+        ]
+        for meta, expected in cases:
             with self.subTest(meta=meta):
                 reader.cache.data["shows"][key] = meta
                 view = build_show_view(show, reader)
@@ -42,13 +85,27 @@ class ViewTests(unittest.TestCase):
                 self.assertEqual(progress["remainingLabel"], "2/8" if meta.get("episodes") == 8 else "")
                 self.assertEqual(progress["percentBar"], 25 if meta.get("episodes") == 8 else 0)
                 for field in ("caption", "cardStatus", "statusLine"):
-                    self.assertIn("In progress", progress[field])
+                    self.assertEqual(progress[field], expected)
                 self.assertEqual((progress["primaryPath"], progress["nextPath"]), ("2", ""))
                 self.assertFalse(show["can_continue"])
-                self.assertFalse(build_show_view(dict(show, kind="anime"), reader)["watched"])
+                anime = build_show_view(dict(show, kind="anime"), reader)
+                self.assertFalse(anime["watched"])
+                self.assertEqual(anime["progress"]["cardStatus"], expected)
+        reader.cache.data["shows"][key] = dict(ongoing=True, last_episode_to_air=aired)
+        unknown = dict(show, episodes=[episodes[0], dict(episodes[1], season=0)])
+        self.assertEqual(build_show_view(unknown, reader)["progress"]["cardStatus"], "Awaiting new episodes")
         added = build(3)
         self.assertTrue(added["can_continue"])
-        self.assertEqual(build_show_view(added, reader)["progress"]["primaryPath"], "3")
+        progress = build_show_view(added, reader)["progress"]
+        self.assertEqual(progress["primaryPath"], "3")
+        self.assertIn("E3", progress["cardStatus"])
+        episodes[2]["missing"] = True
+        retained = build(3)
+        self.assertEqual(build_show_view(retained, reader)["progress"]["cardStatus"], "Awaiting new episodes")
+        reader.cache.data["shows"][key] = dict(status="Ended", episodes=3)
+        self.assertEqual(build_show_view(retained, reader)["progress"]["cardStatus"], "2 of 3 episodes available")
+        marks["3"] = dict(position=60, duration=60, updated=3, finished=True)
+        self.assertTrue(build_show_view(build(3), reader)["watched"])
         for record in (dict(show, kind="movie"), dict(show, kind="anime", tmdb_ref="movie:5"),
                        dict(show, fileless=True, is_watched=True)):
             reader.cache.data["shows"][reader.cache_key(record)] = dict(ongoing=True, episodes=8)

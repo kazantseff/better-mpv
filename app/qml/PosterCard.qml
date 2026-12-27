@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 
 Item {
     id: card
@@ -10,6 +11,7 @@ Item {
     readonly property real posterHeight: art.height
     readonly property bool isAnime: show ? show.kind === 'anime' : false
     readonly property bool isFinished: !!show?.watched
+    readonly property string manualRelease: show?.fileless ? (show.releaseLabel || '') : ''
     readonly property string topRightText: isAnime ? T.t('Аниме') : (isFinished ? T.t('Просмотрено') : '')
     readonly property color topRightInk: isAnime ? T.ink : T.green
 
@@ -21,8 +23,8 @@ Item {
         if (pr) return String(pr.cardStatus || '')
         var parts = []
         if (show.hasYear) parts.push(String(show.yearText || ''))
-        if (show.episodeCountText) parts.push(String(show.episodeCountText))
         if (show.fileless) parts.push(show.watched ? T.t('Просмотрено') : T.t('Не просмотрено'))
+        else if (show.episodeCountText) parts.push(String(show.episodeCountText))
         return parts.join(' · ')
     }
 
@@ -87,7 +89,7 @@ Item {
     Text {
         textFormat: Text.PlainText
         width: parent.width
-        y: art.height + 10
+        y: art.height + (card.manualRelease ? 6 : 10)
         text: card.title
         color: pointer.containsMouse ? T.accent : T.ink
         font.family: T.family
@@ -97,18 +99,30 @@ Item {
         maximumLineCount: 1
     }
 
-    Text {
+    component Caption: Text {
         textFormat: Text.PlainText
         width: parent.width
-        y: art.height + 36
-        text: card.secondLine()
         color: T.muted
         font.family: T.family
         font.pixelSize: 13
-        fontSizeMode: card.show?.fileless ? Text.HorizontalFit : Text.FixedSize
+        fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 11
         elide: Text.ElideRight
         maximumLineCount: 1
+    }
+
+    Caption {
+        id: summary
+        y: art.height + (card.manualRelease ? 29 : 36)
+        text: card.secondLine()
+        fontSizeMode: card.show?.fileless || card.show?.releaseLabel ? Text.HorizontalFit : Text.FixedSize
+    }
+
+    Caption {
+        visible: text.length > 0
+        anchors.top: summary.bottom
+        anchors.topMargin: 1
+        text: card.manualRelease
     }
 
     Rectangle {
@@ -125,5 +139,22 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: app.openShow(card.show.id)
+    }
+    Tag {
+        objectName: 'no-file-badge'
+        visible: !!card.show?.fileless
+        anchors.left: art.left
+        anchors.bottom: art.bottom
+        anchors.margins: 10
+        width: height
+        glyph: 'folder_off'
+        glyphSize: 18
+        ink: T.ink2
+        Accessible.role: Accessible.Graphic
+        Accessible.name: T.t('Без файла')
+        HoverHandler { id: fileHover }
+        ToolTip.visible: visible && fileHover.hovered
+        ToolTip.delay: 400
+        ToolTip.text: Accessible.name
     }
 }
