@@ -1556,6 +1556,42 @@ class WindowTests(unittest.TestCase):
             self.assertLessEqual(still.property("sourceSize").width(), 3840)
             self.assertEqual(still.property("source").toLocalFile().replace("/", os.sep), str(wide))
 
+    def test_idle_player_uses_resume_art_then_poster_then_scalable_mark(self):
+        from PySide6.QtGui import QImage
+
+        app = self.app
+        self.raw.update(default_state())
+        app.components.now_playing.sync()
+        files = {}
+        for role, size in (("wide", (800, 450)), ("poster", (300, 450))):
+            image = QImage(*size, QImage.Format_RGB32)
+            image.fill(0xff304060)
+            files[role] = Path(self.first).parent / (role + ".jpg")
+            self.assertTrue(image.save(str(files[role])))
+        app.tmdb.backdrop_file = lambda show: files.get("wide")
+        app.tmdb.poster_file = lambda show: files.get("poster")
+        app.components.scans.reload(True, True)
+        app.navigate("player")
+        QTest.qWait(60)
+        still = self.find("objectName", "backdrop-image")
+        poster = self.find("objectName", "backdrop-poster")
+        self.assertEqual(still.property("source"), QUrl(app.latestCard["backdropUrl"]))
+        self.assertTrue(still.property("source").isLocalFile())
+        self.assertTrue(poster.property("source").isEmpty())
+        del files["wide"]
+        app.components.scans.reload(True, True)
+        QTest.qWait(60)
+        self.assertEqual(poster.property("source"), QUrl(app.latestCard["posterUrl"]))
+        self.assertTrue(poster.property("source").isLocalFile())
+        del files["poster"]
+        app.components.scans.reload(True, True)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            mark = self.find("objectName", "backdrop-mark")
+            self.assertTrue(mark.property("source").toString().endswith(".svg"))
+            self.wait_for(lambda: mark.implicitWidth() >= mark.width())
+
     def open_home_with_progress(self, count):
         app = self.app
         source = Path(app.settings["resume_state_file"])

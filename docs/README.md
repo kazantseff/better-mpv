@@ -204,7 +204,7 @@ On Windows, the default configuration folder is `%APPDATA%\mpv`. The app stores 
 - Episode metadata, mpv integration and the Windows shortcut build on [vusketta’s fork](https://github.com/vusketta/better-mpv/tree/5a564cb4ce1e2ce4307cbc781faed2af7e79ccbc).
 
 - [Manrope](../app/qml/media/manrope-OFL.txt) and [Oswald](../app/qml/media/oswald-OFL.txt) ship with their SIL Open Font Licenses. [Material Icons Round](../app/qml/media/LICENSE) ships with its Apache license.
-- The skyline and cinema illustrations were generated for this interface. The preview uses an empty test library.
+- The idle player shows the resume title’s backdrop or poster. When neither is available, a scalable version of the BetterMPV mark fills the space. The preview uses an empty test library. The cinema illustrations in the annual report were generated for this interface.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ### Automatic file relinking

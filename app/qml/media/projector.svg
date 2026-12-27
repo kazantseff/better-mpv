@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="800" viewBox="0 0 1000 800">
+  <defs>
+    <radialGradient id="wash">
+      <stop stop-color="#158f9f" stop-opacity=".48"/>
+      <stop offset=".58" stop-color="#0e728f" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#184269" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".28" y2="1">
+      <stop stop-color="#b5fff1"/>
+      <stop offset=".11" stop-color="#51e5d6"/>
+      <stop offset=".32" stop-color="#1bafbc"/>
+      <stop offset=".66" stop-color="#144677"/>
+      <stop offset="1" stop-color="#071831"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#eefffc"/>
+      <stop offset=".24" stop-color="#60f4e3"/>
+      <stop offset=".75" stop-color="#2089c5"/>
+      <stop offset="1" stop-color="#12446c"/>
+    </linearGradient>
+    <linearGradient id="depth" x1="0" y1="0" x2=".15" y2="1">
+      <stop stop-color="#106589"/>
+      <stop offset=".28" stop-color="#062342"/>
+      <stop offset=".70" stop-color="#0b1c3c"/>
+      <stop offset="1" stop-color="#0e6280"/>
+    </linearGradient>
+    <linearGradient id="cut" x1="0" y1="0" x2="1" y2=".8">
+      <stop stop-color="#89fff4"/>
+      <stop offset=".45" stop-color="#37d8da"/>
+      <stop offset="1" stop-color="#127fa2"/>
+    </linearGradient>
+    <g id="blade">
+      <path d="M398 221l17 15-105 336-17-15z" fill="url(#depth)"/>
+      <path d="M209 557h84l17 15h-84z" fill="#11496b"/>
+      <path d="M209 557l105-336h84L293 557z" fill="url(#glass)"/>
+      <path d="M209 557l105-336h84l-2 4h-79z" fill="url(#edge)"/>
+      <path d="M398 221L293 557l97-312z" fill="#b9fff8"/>
+    </g>
+  </defs>
+  <ellipse cx="500" cy="400" rx="500" ry="400" fill="url(#wash)"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#blade" opacity=".58"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#blade" x="137" opacity=".82"/>
+  <path d="M483 557l264-168 17 15-264 168z" fill="url(#depth)"/>
+  <path d="M483 557l105-336 159 168z" fill="url(#glass)"/>
+  <path d="M588 221l159 168-182-59z" fill="url(#cut)"/>
+  <path d="M483 557l105-336 159 168-157-161z" fill="url(#edge)"/>
+  <path d="M483 557l264-168-25 13z" fill="url(#edge)"/>
+</svg>

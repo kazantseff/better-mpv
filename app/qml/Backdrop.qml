@@ -24,6 +24,7 @@ Item {
     }
     Image {
         id: portrait
+        objectName: 'backdrop-poster'
         anchors.right: parent.right
         anchors.rightMargin: parent.width * 0.06
         anchors.verticalCenter: parent.verticalCenter
@@ -35,10 +36,14 @@ Item {
         asynchronous: true
     }
     Image {
-        anchors.fill: parent
-        source: scene.visible && scene.posterOnly && (!scene.poster.toString() || portrait.status === Image.Error)
-                ? Qt.resolvedUrl('media/skyline.png') : ''
-        fillMode: Image.PreserveAspectCrop
+        objectName: 'backdrop-mark'
+        visible: scene.posterOnly && (!scene.poster.toString() || portrait.status === Image.Error)
+        anchors.centerIn: parent
+        anchors.horizontalCenterOffset: parent.width * 0.225
+        width: Math.min(parent.width * 0.70, parent.height * 1.48)
+        height: width * 0.8
+        source: visible ? Qt.resolvedUrl('media/projector.svg') : ''
+        sourceSize.width: Math.ceil(width * Screen.devicePixelRatio / 128) * 128
         asynchronous: true
     }
     Rectangle {
@@ -54,7 +59,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.alpha(T.bg, scene.header ? 0.94 : 0.2) }
+            GradientStop { position: 0; color: Qt.alpha(T.bg, scene.header ? 0.94 : 1) }
             GradientStop { position: 0.15; color: Qt.alpha(T.bg, scene.header ? 0.58 : 0) }
             GradientStop { position: 0.34; color: Qt.alpha(T.bg, 0) }
             GradientStop { position: 0.61; color: Qt.alpha(T.bg, 0) }

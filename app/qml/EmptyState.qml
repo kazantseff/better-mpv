@@ -10,6 +10,8 @@ Item {
     property string hint: ''
     property var actions: []
     property bool hasShelf: false
+    property url artwork
+    property url poster
     signal actionTriggered(string action)
 
     readonly property bool illustrated: !app.search.trim() && iconName !== 'error_outline'
@@ -30,6 +32,8 @@ Item {
         width: parent.width
         height: root.coverHeight
         header: root.home
+        artwork: root.artwork
+        poster: root.poster
     }
 
     Column {

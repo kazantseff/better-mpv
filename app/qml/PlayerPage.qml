@@ -129,6 +129,8 @@ ColumnLayout {
         text: page.pState === 'idle'
               ? T.t('Выберите видео в библиотеке или продолжите последнюю — управление появится сразу после загрузки файла.')
               : T.t('Откройте видео из библиотеки. Здесь появятся видео, перемотка и выбор дорожек.')
+        artwork: page.best?.backdropUrl || ''
+        poster: page.best?.posterUrl || ''
         actions: page.standbyActions()
         hint: page.pState === 'stopped' ? T.t('Если установлены скрипты BetterMPV, нажмите F9 в окне mpv, чтобы подключить плеер.') : ''
         onActionTriggered: function (action) {
