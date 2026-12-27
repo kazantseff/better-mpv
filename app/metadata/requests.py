@@ -136,6 +136,9 @@ class MetadataRequests:
         self._ratings(show, [season], priority=True)
 
 class ReleaseCalendar(QObject):
+    # Refresh cached absolute numbers and labels that treated every TV group as a season.
+    LABEL_VERSION = 3
+
     changed = Signal()
     _finished = Signal(object, object)
 
@@ -202,8 +205,9 @@ class ReleaseCalendar(QObject):
         cache = self.preferences.options.get("air_dates", {})
         ids = {series for _, series in self._shows() if series != "0"}
         due = [
-            series_id for series_id in ids if force or (series_id not in self._failures and time.time() -
-                                                        cache.get(series_id, {}).get("updated", 0) > 6 * 3600)
+            series_id for series_id in ids if force or (series_id not in self._failures and (
+                cache.get(series_id, {}).get("label_version") != self.LABEL_VERSION
+                or time.time() - cache[series_id].get("updated", 0) > 6 * 3600))
         ]
         if due:
             self._busy = True
@@ -218,7 +222,7 @@ class ReleaseCalendar(QObject):
                 break
             try:
                 episodes = self.tmdb.upcoming(int(series), date.today())
-                results[series] = dict(episodes=episodes, updated=time.time())
+                results[series] = dict(episodes=episodes, updated=time.time(), label_version=self.LABEL_VERSION)
             except ProviderError as exc:
                 errors[series] = str(exc)
             except (OSError, ValueError, TypeError, KeyError, AttributeError):

@@ -13,6 +13,50 @@ from metadata import _clean_title, _suggestion_queries, has_cyrillic, normalize_
 from metadata.cache import MetadataCache
 from metadata.providers import TMDB_BASE, ProviderError
 
+def _broadcast_order(days, groups=None):
+    """Treat short midseason breaks as part of the same run, even across episode groups."""
+    if not days or (not groups and len(days) != max(days)):
+        return {}
+    order = {}
+    season, first = 1, 1
+    previous = None
+    for number in sorted(days):
+        if previous is not None:
+            gap = (days[number] - days[previous]).days
+            if gap < 0:
+                return {}
+            # TV groups can split one season into several blocks of weekly broadcasts.
+            if gap >= 183:
+                if number == previous + 1:
+                    first = number
+                else:
+                    # Use a verified group only to locate a boundary hidden by missing dates.
+                    starts = [n for n in range(previous + 1, number + 1) if n in groups]
+                    if len(starts) != 1:
+                        return {}
+                    first = starts[0]
+                season += 1
+        elif number != 1:
+            return {}
+        order[number] = season, number - first + 1
+        previous = number
+    return order
+
+def _group_starts(groups, ids):
+    """Only trust group boundaries if all regular episode IDs match in sequence."""
+    starts = set()
+    absolute = 0
+    for group in sorted(groups, key=lambda group: group["order"]):
+        episodes = group["episodes"]
+        if all(item.get("season_number") == 0 for item in episodes):
+            continue
+        starts.add(absolute + 1)
+        for item in episodes:
+            absolute += 1
+            if not ids.get(absolute) or item["id"] != ids[absolute]:
+                return set()
+    return starts if len(starts) > 1 and absolute == len(ids) else set()
+
 class TitleLookup:
     def __init__(self, cache: MetadataCache, token: Callable[[], str], request: Callable[..., Any]):
         self.cache = cache
@@ -118,6 +162,30 @@ class TitleLookup:
         cached = self.cache.cached(show)
         return parse_int(cached.get("tmdb_id"), 0) if cached else 0
 
+    def _anime_order(self, series_id, token, ids, days):
+        # Undated placeholders after the last scheduled episode do not affect its numbering.
+        if not days or len(days) == max(days):
+            return _broadcast_order(days)
+        if not self.cache.downloads_enabled or not ids:
+            return {}
+
+        def get(path):
+            return self.request(f"{TMDB_BASE}/tv/{path}", {"Authorization": "Bearer " + token},
+                                timeout=self.cache.timeout)
+
+        try:
+            groups = get(f"{series_id}/episode_groups").get("results") or []
+            # Prefer TV or original broadcast order. Never use arcs, DVD or absolute order.
+            for kind in (7, 1):
+                for group in groups:
+                    if (group.get("type") == kind and group.get("group_count", 0) > 1
+                            and re.fullmatch(r"[a-zA-Z0-9_-]+", group["id"]) and self.cache.downloads_enabled):
+                        data = get("episode_group/" + group["id"])
+                        return _broadcast_order(days, _group_starts(data["groups"], ids))
+        except (ProviderError, KeyError, TypeError, ValueError, AttributeError):
+            pass  # An optional order lookup must never discard the schedule.
+        return {}
+
     def upcoming(self, series_id, today):
         """Use broadcast dates as supplied, without guessing time zones or weekly intervals."""
         token = self._token()
@@ -127,15 +195,24 @@ class TitleLookup:
         if not show:
             raise ProviderError("details_failed")
         episodes = {}
+        continuous = (show.get("number_of_seasons") == 1 and show.get("original_language") == "ja"
+                      and any(g.get("id") == 16 for g in show.get("genres") or []))
+        ids, days = {}, {}
 
         def add(episode):
+            season = parse_int(episode.get("season_number"), 0)
+            number = parse_int(episode.get("episode_number"), 0)
+            if season <= 0 or number <= 0:
+                return
+            if continuous and season == 1:
+                ids[number] = episode.get("id") or ids.get(number)
             try:
                 day = date.fromisoformat(episode.get("air_date") or "")
             except (TypeError, ValueError):
                 return
-            season = parse_int(episode.get("season_number"), 0)
-            number = parse_int(episode.get("episode_number"), 0)
-            if day >= today and season > 0 and number > 0:
+            if continuous and season == 1:
+                days[number] = day
+            if day >= today:
                 episodes[season, number] = dict(day=day.isoformat(), label=f"S{season:02}E{number:02}")
 
         upcoming = show.get("next_episode_to_air") or {}
@@ -153,6 +230,12 @@ class TitleLookup:
             data = self.request(url, {"Authorization": "Bearer " + token}, timeout=self.cache.timeout)
             for episode in data.get("episodes") or []:
                 add(episode)
+        if continuous and episodes and all(season == 1 for season, _ in episodes):
+            order = self._anime_order(series_id, token, ids, days)
+            for (_, absolute), entry in episodes.items():
+                if absolute in order:
+                    season, number = order[absolute]
+                    entry["label"] = f"S{season:02}E{number:02}"
         return [episodes[key] for key in sorted(episodes)]
 
     def fetch_details(self, tmdb_id: int, token: str, category="tv", *, report_errors=False) -> dict[str, Any] | None:
