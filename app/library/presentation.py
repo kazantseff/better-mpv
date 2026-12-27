@@ -115,6 +115,7 @@ class LibraryGrid:
         views = self.catalog.all_cards
         if page in ("series", "anime", "movie"):
             views = [card for card in views if card["kind"] == page]
+        self.update_facets(views)
         if tokens := self.location.search.lower().split():
 
             def matches(card):
@@ -133,6 +134,23 @@ class LibraryGrid:
         self.catalog.visible_cards = views
         self.catalog.rows.update_rows(views)
         self.events.library_shows_changed.emit()
+
+    def update_facets(self, views: list[ShowView]) -> None:
+        # Use the whole category so choosing a year leaves other years selectable.
+        facets = dict(genre=sorted({genre
+                                    for card in views
+                                    for genre in card["genres"]}),
+                      year=sorted({card["yearText"]
+                                   for card in views if card["yearText"]}, reverse=True))
+        filters = self.location.selected_filters
+        stale = [field for field, choices in facets.items() if field in filters and filters[field] not in choices]
+        for field in stale:
+            del filters[field]
+        if stale or self.catalog.available_filters != facets:
+            self.catalog.available_filters = facets
+            self.events.filters_changed.emit()
+        if stale:
+            self.events.filter_selection_changed.emit()
 
     def filter_library(self, views):
         filters = self.location.selected_filters
@@ -263,14 +281,6 @@ class CatalogPresenter:
             catalog.cards[card["id"]]["posterUrl"] != card["posterUrl"]
             or catalog.cards[card["id"]]["displayTitle"] != card["displayTitle"] for card in views))
         catalog.all_cards = views
-        facets = dict(genre=sorted({genre_name
-                                    for card in views
-                                    for genre_name in card["genres"]}),
-                      year=sorted({card["yearText"]
-                                   for card in views if card["yearText"]}, reverse=True))
-        if catalog.available_filters != facets:
-            catalog.available_filters = facets
-            self.events.filters_changed.emit()
         catalog.cards = {view["id"]: view for view in views}
         self.backlog.sync_library()
         if storage_dirty:

@@ -1037,6 +1037,44 @@ class WindowTests(unittest.TestCase):
         app.setSearch("ta")
         self.assertEqual([app.libraryCard(i)["folder"] for i in range(app.librarySize)], ["Delta"] * 3 + ["Beta"] * 3)
 
+    def test_year_and_genre_choices_follow_the_open_category(self):
+        app = self.app
+        self.assertEqual(app.saveLibraryFolders([]), "")
+        app.navigate("anime")
+        for kind, title in (("movie", "Feature (1987)"), ("series", "Drama (1993)")):
+            self.assertFalse(app.saveEntry("", kind, title, 0, 0))
+        self.assertEqual(app.facets["year"], [])
+        self.assertFalse(app.saveEntry("", "anime", "Voyage (2032)", 0, 0))
+        self.assertFalse(app.saveEntry("", "anime", "Untitled", 0, 0))
+        self.assertEqual(app.facets["year"], ["2032"])
+        cache = app.tmdb.cache
+        with cache.disk_lock, cache.lock:
+            for title, year, genre in (("Untitled", 2033, "Adventure"), ("Drama (1993)", 1993, "Mystery")):
+                key = cache.cache_key({"folder": title})
+                cache.data["shows"][key] = dict(year=year, genres=[genre])
+                cache.publish_locked(key)
+        app.components.scans.poll_updates()
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.navigate("anime")
+            QTest.qWait(50)
+            self.assertEqual(app.facets, dict(year=["2033", "2032"], genre=["Adventure"]))
+            self.click(self.find("field", "year"))
+            self.click(self.find("modelData", "2033"))
+            self.assertEqual(app.librarySize, 1)
+            self.assertEqual(app.libraryCard(0)["folder"], "Untitled")
+            self.assertEqual(app.facets["year"], ["2033", "2032"])
+            app.setFilter("genre", "Adventure")
+            app.navigate("library")
+            self.assertEqual(app.facets["year"], ["2033", "2032", "1993", "1987"])
+            self.assertEqual(app.filters, dict(year="2033", genre="Adventure"))
+            app.navigate("series")
+            self.assertEqual(app.filters, {})
+            self.assertEqual(app.librarySize, 1)
+            self.assertEqual(app.facets, dict(year=["1993"], genre=["Mystery"]))
+            app.navigate("movie")
+            self.assertEqual(app.facets, dict(year=["1987"], genre=[]))
+
     def test_library_filters_across_categories(self):
         app = self.app
         self.raw.update(default_state())
