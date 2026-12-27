@@ -1361,6 +1361,61 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.app.search, "Sample 01")
         self.find("text", "Поиск")
 
+    def test_folder_scan_retries_failed_title_after_cooldown(self):
+        from metadata.providers import RETRY_AFTER_FAILURE
+
+        app = self.app
+        app.enable_async_scans()
+        folder = Path(app.settings["library_roots"][0]) / "New Show"
+        folder.mkdir()
+        (folder / "S01E01.mkv").touch()
+        calls = []
+
+        def fetch(show, epoch):
+            calls.append(show["folder"])
+            if len(calls) == 1:
+                return None
+            return dict(title="Recovered", year=2031, rating=7.6, updated=time.time())
+
+        def scan():
+            app.components.scans.request_scan("folders")
+            self.wait_for(lambda: not (app.components.scan_state.active or app.tmdb.is_fetching()))
+            app.components.scans.poll_updates()
+
+        app.tmdb._token = lambda: "synthetic"
+        app.tmdb._fetch_metadata = fetch
+        scan()
+        scan()
+        self.assertEqual(calls, [folder.name])
+        show = next(s for s in app.components.catalog.shows.values() if s["folder"] == folder.name)
+        app.tmdb.refresh._failed[app.tmdb.cache_key(show)] -= RETRY_AFTER_FAILURE
+        scan()
+        self.assertEqual(calls, [folder.name, folder.name])
+        card = app.components.catalog.cards[show["id"]]
+        self.assertEqual((card["displayTitle"], card["yearText"], card["ratingText"]), ("Recovered", "2031", "7.6"))
+        scan()
+        self.assertEqual(len(calls), 2)
+
+    def test_manual_refresh_retries_recent_failure_and_keeps_fresh_cards(self):
+        app = self.app
+        app.enable_async_scans()
+        calls = []
+
+        def fetch(show, epoch):
+            calls.append(show["folder"])
+            if show["folder"] == "Sample 00" and calls.count("Sample 00") == 1:
+                return None
+            return dict(title=show["folder"], updated=time.time())
+
+        app.tmdb._token = lambda: "synthetic"
+        app.tmdb._fetch_metadata = fetch
+        for expected in (18, 19, 19):
+            app.manualRefresh()
+            self.wait_for(lambda: not (app.components.scan_state.active or app.tmdb.is_fetching()))
+            self.assertEqual(len(calls), expected)
+        self.assertEqual(calls[-1], "Sample 00")
+        self.assertEqual(app.tmdb.retry_keys(), set())
+
     def test_clear_posters_does_not_trigger_download(self):
         app = self.app
         app.enable_async_scans()
@@ -1373,6 +1428,8 @@ class WindowTests(unittest.TestCase):
         app.clearCache("posters")
         self.wait_for(lambda: not (app.cacheBusy or app.components.scan_state.active or app.components.status_page.status_active))
         self.assertEqual(app.latestCard["displayTitle"], "Sample 00")
+        app.components.scans.request_scan("folders")
+        self.wait_for(lambda: not app.components.scan_state.active)
         self.assertEqual(requests, [])
         app.manualRefresh()
         self.wait_for(lambda: not (app.components.scan_state.active or app.components.status_page.status_active))

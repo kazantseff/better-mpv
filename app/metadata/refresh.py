@@ -101,7 +101,13 @@ class ShowRefresh:
         with self.cache.lock:
             return bool(self._fetching or self._worker and self._worker.is_alive())
 
-    def prefetch(self, shows: Sequence[Mapping[str, Any]], *, expected_epoch: int | None = None) -> bool:
+    def retry_keys(self) -> set[str]:
+        now = time.time()
+        with self.cache.lock:
+            return {key for key in self._failed if not self._recently_failed(key, now)}
+
+    def prefetch(self, shows: Sequence[Mapping[str, Any]], *, expected_epoch: int | None = None,
+                 retry_failed: bool = False) -> bool:
         # Read the token once per pass even if many folders are queued.
         if not self.cache.downloads_enabled or not shows or not self._token():
             return False
@@ -112,8 +118,8 @@ class ShowRefresh:
                 return False
             pending = {
                 key: show
-                for show in shows if (key := self.cache.cache_key(show)) and (
-                    epoch, key) not in self._fetching and not self._recently_failed(key, now)
+                for show in shows if (key := self.cache.cache_key(show)) and (epoch, key) not in self._fetching and (
+                    retry_failed or not self._recently_failed(key, now))
             }
             entries = self.cache.data["shows"].copy()
         needed = {key: show for key, show in pending.items() if self.cache.entry_needs_refresh(entries.get(key), now)}

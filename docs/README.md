@@ -164,6 +164,8 @@ TMDB_BEARER_TOKEN=replace_with_your_own_token
 
 In **Настройки → Данные**, enable **Загружать данные TMDB**, then refresh the library. **Статус и кэш → Проверить API** checks connectivity. Online matching sends title queries to TMDB. Leave the token unset to use a local library without automatic posters.
 
+If a title lookup or artwork download fails, automatic folder scans retry it after five minutes. Click **Refresh data** to retry immediately. Refresh keeps up-to-date matches and posters.
+
 Turning off TMDB downloads cancels queued metadata work. Requests already sent may finish, but their results are discarded. Previously cached data stays available.
 
 **Episodes.** Open a show to load episode titles, stills and ratings. TMDB supplies the pictures and localized titles. An optional `OMDB_API_KEY` in the same file or environment enables IMDb ratings through OMDb. Missing ratings fall back to TMDB when available. Offline viewing uses cached data. Movies and anime matched to a film skip TV season lookups.
