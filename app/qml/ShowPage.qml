@@ -200,7 +200,7 @@ ListView {
                 glyph: 'playlist_add_check'
                 ink: T.ink2
                 showKey: page.show.id || ''
-                done: page.show.watchedCount === page.show.episodeCount
+                done: !!page.show.watched
                 season: page.movie ? -1 : page.season
                 seasonTitle: page.movie ? '' : (page.currentSeason.label || '')
                 seasonDone: page.currentSeason.watchedCount === page.currentSeason.episodeCount

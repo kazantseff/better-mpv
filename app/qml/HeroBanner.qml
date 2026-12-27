@@ -213,6 +213,7 @@ Rectangle {
             spacing: 7
 
             RowLayout {
+                visible: !!root.pr?.remainingLabel
                 Layout.fillWidth: true
                 spacing: 14
 

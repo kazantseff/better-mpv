@@ -73,6 +73,33 @@ class MetadataTests(unittest.TestCase):
                 dict(day="2035-06-08", label="S02E04"), dict(day="2035-12-01", label="S03E01")])
             self.assertIn("/tv/19/season/3?", fetch.call_args.args[0])
 
+    def test_ongoing_series_upgrades_by_id_and_refreshes_after_a_day(self):
+        self.meta._token.return_value = "synthetic"
+        key = self.meta.cache_key(self.show)
+        old = dict(tmdb_id=45, episodes=2, status="Returning Series", updated=time.time())
+        self.meta.cache.data["shows"][key] = old
+        self.assertTrue(self.meta.cached(self.show)["ongoing"])
+        self.assertTrue(self.meta.needs_refresh(self.show))
+        next_air = dict(season_number=1, episode_number=3, name="Unreleased title")
+        scheduled = dict(id=45, number_of_episodes=2, next_episode_to_air=next_air)
+        ended = dict(id=45, number_of_episodes=3, status="Ended", next_episode_to_air=None)
+        with patch("tmdb.http_json", side_effect=[scheduled, ended]) as request:
+            entry = self.meta.ensure_show(self.show)
+            self.assertIn("/tv/45?", request.call_args.args[0])
+            self.assertTrue(entry["ongoing"])
+            self.assertFalse(self.meta.needs_refresh(self.show))
+            self.assertNotIn("Unreleased title", self.meta.meta_path.read_text(encoding="utf-8"))
+            offline = MetadataService(self.meta.settings)
+            offline.allow_downloads(False)
+            self.assertTrue(offline.cached(self.show)["ongoing"])
+            with patch("metadata.refresh.time.time", return_value=entry["updated"] + 86401):
+                self.assertTrue(self.meta.needs_refresh(self.show))
+                final = self.meta.ensure_show(self.show)
+            self.assertFalse(final["ongoing"])
+            self.assertEqual(final["episodes"], 3)
+            self.assertFalse(self.meta.needs_refresh(self.show, final["updated"] + 86401))
+            self.assertEqual(request.call_count, 2)
+
     def test_corrected_identity_takes_precedence_over_episode_mapping(self):
         show = dict(self.show, tmdb_ref="tv:42", kind="series")
         with patch.object(self.meta.cache, "mapping_for", return_value={"tmdb_id": 88}):

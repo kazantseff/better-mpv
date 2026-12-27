@@ -16,6 +16,8 @@ class CachedMetadata(TypedDict, total=False):
     overview: str
     tmdb_id: int | str | None
     year: int | str | None
+    episodes: int | None
+    ongoing: bool
     genres: list[str]
     rating: float | None
     poster_file: str | None
@@ -32,11 +34,15 @@ class ShowMetadata(TypedDict):
     seasons: int | None
     episodes: int | None
     status: str
+    ongoing: bool
     image_retry: bool
     poster_file: str | None
     backdrop_file: str | None
     updated: int
     source: str
+
+def ongoing_series(status: Any) -> bool:
+    return status in ("Returning Series", "In Production", "Planned", "Pilot")
 
 class EpisodeRating(TypedDict):
     rating: float

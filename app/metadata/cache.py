@@ -11,8 +11,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from config import parse_float, parse_int
-from metadata import CachedMetadata, EpisodeRating, _clean_title, normalize_title
+from metadata import CachedMetadata, EpisodeRating, _clean_title, normalize_title, ongoing_series
 from metadata.providers import CACHE_TTL
+
+def needs_series_upgrade(entry: Mapping[str, Any]) -> bool:
+    # Older TV records have totals and status but no next-episode information.
+    return ("ongoing" not in entry and bool(entry.get("episodes") or entry.get("seasons"))
+            and entry.get("status") not in ("Ended", "Canceled"))
 
 class MetadataCache:
     """Own the revision counters, shared locks and persistent metadata snapshot."""
@@ -121,7 +126,10 @@ class MetadataCache:
         if not isinstance(entry, dict):
             return True
         updated = parse_float(entry.get("updated"), 0.0)
-        if not 0 <= now - updated <= CACHE_TTL or entry.get("image_retry"):
+        if needs_series_upgrade(entry):
+            return True
+        ttl = 24 * 3600 if entry.get("ongoing") is True else CACHE_TTL
+        if not 0 <= now - updated <= ttl or entry.get("image_retry"):
             return True
         for field in ("poster_file", "backdrop_file"):
             name = entry.get(field)
@@ -162,6 +170,9 @@ class MetadataCache:
             if not isinstance(entry, dict) or not entry:
                 return None
             data = dict(entry)
+        episodes = data.get("episodes")
+        data["episodes"] = episodes if type(episodes) is int and episodes > 0 else None
+        data["ongoing"] = data.get("ongoing") is True or ongoing_series(data.get("status"))
         year = str(data.get("year") or "")
         if not year.isascii() or not year.isdecimal() or len(year) > 4:
             data["year"] = None

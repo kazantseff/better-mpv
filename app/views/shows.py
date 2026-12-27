@@ -159,18 +159,23 @@ def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetada
     ref = show.get("tmdb_ref") or ""
     if not ref and meta.get("tmdb_id"):
         ref = ("movie:" if movie else "tv:") + str(meta["tmdb_id"])
+    series = not movie and not show.get("fileless") and not ref.startswith("movie:")
+    total = (meta.get("episodes") or 0) if series else 0
+    local = show.get("episode_count") or len(show.get("episodes") or [])
+    more = series and (total > local or bool(meta.get("ongoing")))
     return ShowMetadataView(catalogRef=ref, displayTitle=display_title, originalTitle=original_title, overview=overview,
-                            metaAvailable=meta_available, year=int(year) if year else 0, yearText=year_text,
-                            hasYear=bool(year_text), rating=float(rating) if isinstance(rating, (int, float)) else 0.0,
-                            ratingText=rating_text, hasRating=bool(rating_text), genres=genres,
-                            genresText=" · ".join(genres[:2]), posterUrl=poster_url, backdropUrl=backdrop_url,
-                            hue=hue_for(show.get("id") or title), initials=initials(display_title),
-                            hasPoster=bool(poster_url), hasBackdrop=bool(backdrop_url))
+                            seriesTotal=total, moreEpisodes=more, metaAvailable=meta_available,
+                            year=int(year) if year else 0, yearText=year_text, hasYear=bool(year_text),
+                            rating=float(rating) if isinstance(rating, (int, float)) else 0.0, ratingText=rating_text,
+                            hasRating=bool(rating_text), genres=genres, genresText=" · ".join(genres[:2]),
+                            posterUrl=poster_url, backdropUrl=backdrop_url, hue=hue_for(show.get("id") or title),
+                            initials=initials(display_title), hasPoster=bool(poster_url),
+                            hasBackdrop=bool(backdrop_url))
 
 def build_show_view(show: LibraryShow, tmdb: MetadataReader | None) -> ShowView:
     metadata = _show_metadata(show, tmdb)
     seasons, first_playable = _build_seasons(show, tmdb)
-    progress = build_progress_model(show)
+    progress = build_progress_model(show, metadata)
     actions = _show_actions(show, progress, first_playable)
     movie = show.get("kind") == "movie"
     missing = show.get("missing", False)
@@ -178,14 +183,15 @@ def build_show_view(show: LibraryShow, tmdb: MetadataReader | None) -> ShowView:
     episode_count = int(show.get("episode_count") or len(show.get("episodes") or []))
     season_count = len(seasons)
     completed = show.get("completed_episode_count")
-    watched = bool(episode_count and completed == episode_count)
+    watched = bool(episode_count and completed == episode_count and not metadata["moreEpisodes"])
+    play_count = 0 if metadata["moreEpisodes"] else show.get("watch_count", 0)
     episodes_text = f"{episode_count} {plural(episode_count, tr('серия'), tr('серии'), tr('серий'))}"
     seasons_text = f"{season_count} {plural(season_count, tr('сезон'), tr('сезона'), tr('сезонов'))}"
     kind = show.get("kind") or "series"
     return ShowView(id=show["id"], folder=show.get("folder") or "", kind=kind, missing=missing, fileless=fileless,
                     tmdbRef=show.get("tmdb_ref", ""), watched=bool(show.get("is_watched")) if fileless else watched,
-                    personalRating=show.get("personal_rating", 0), playCount=show.get("watch_count", 0),
-                    kindLabel=category_label(kind), **metadata, episodeCount=episode_count, added=show.get("added", 0),
+                    personalRating=show.get("personal_rating", 0), playCount=play_count, kindLabel=category_label(kind),
+                    **metadata, episodeCount=episode_count, added=show.get("added", 0),
                     episodeCountText=tr("Без файла") if fileless else tr("Фильм") if movie else episodes_text,
                     seasonCount=season_count, seasonCountText=seasons_text, watchedCount=int(completed or 0),
                     startedCount=int(show.get("started_count") or 0), hasProgress=progress is not None,
@@ -261,7 +267,7 @@ def _next_action(model: ProgressView, following: Episode | None, missing: bool) 
         "statusLine": tr("{} досмотрена · осталось {}").format(label, fmt_human(remaining)),
     })
 
-def _apply_action(model: ProgressView, show: LibraryShow, missing: bool) -> None:
+def _apply_action(model: ProgressView, show: LibraryShow, missing: bool, metadata: ShowMetadataView | None) -> None:
     kind = model["resumeKind"]
     label = model["activeLabel"]
     if kind == "continue":
@@ -269,11 +275,23 @@ def _apply_action(model: ProgressView, show: LibraryShow, missing: bool) -> None
     elif kind == "next":
         _next_action(model, _episode_by_path(show, model["nextPath"]), missing)
     elif kind == "restart":
-        status = tr("{} досмотрена · финал").format(label)
         model.update({
             "primaryKind": "restart",
             "shortPrimary": tr("Сначала"),
             "primaryLabel": tr("Смотреть сначала · {}").format(label),
+        })
+        if metadata and metadata["moreEpisodes"]:
+            # Keep replay available, but don't show 100% when the final total is unknown.
+            completed, total = model["finishedCount"], metadata["seriesTotal"]
+            status = tr("В процессе") + " · " + label
+            model["caption"] = model["statusLine"] = model["cardStatus"] = status
+            if total > completed:
+                model["remainingLabel"] = f"{completed}/{total}"
+                model["cardStatus"] = tr("В процессе") + " · " + model["remainingLabel"]
+                model["percentBar"] = min(99, round(100 * completed / total))
+            return
+        status = tr("{} досмотрена · финал").format(label)
+        model.update({
             "percentBar": 100,
             "barGreen": True,
             "caption": tr("{} досмотрена · это последняя серия").format(label),
@@ -314,10 +332,10 @@ def _progress_fields(progress: ProgressSummary) -> ProgressView:
         caption=tr("Серия ещё не начата"), percentBar=0, barGreen=False, showNext=False, restartLabel="",
         restartPath="", positionText=fmt_time(position), durationText=fmt_time(duration))
 
-def build_progress_model(show: LibraryShow) -> ProgressView | None:
+def build_progress_model(show: LibraryShow, metadata: ShowMetadataView | None = None) -> ProgressView | None:
     progress = show.get("progress")
     if not progress:
         return None
     model = _progress_fields(progress)
-    _apply_action(model, show, bool(progress.get("active_missing")))
+    _apply_action(model, show, bool(progress.get("active_missing")), metadata)
     return model

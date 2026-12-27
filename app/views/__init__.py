@@ -92,6 +92,8 @@ class ArtworkView(TypedDict):
 
 class ShowMetadataView(ArtworkView):
     catalogRef: str
+    seriesTotal: int
+    moreEpisodes: bool
     displayTitle: str
     overview: str
     year: int
