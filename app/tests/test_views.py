@@ -4,6 +4,63 @@ from viewmodel import build_player_view, build_progress_model, build_show_view
 
 
 class ViewTests(unittest.TestCase):
+    def test_series_completion_uses_catalog_evidence_without_changing_episode_marks(self):
+        import tempfile
+        import i18n
+        from library.progress import apply_progress
+        from library.scanner import normalize_key
+        from tmdb import MetadataService
+
+        self.addCleanup(i18n.set_language, i18n.language())
+        i18n.set_language("en")
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        reader = MetadataService({"control_dir": temp.name})
+        episodes = [dict(id=str(n), path=str(n), filename=str(n), label=f"E{n}", season=1, episode=n)
+                    for n in range(1, 4)]
+        marks = {normalize_key(ep["path"]): dict(position=60, duration=60, updated=n, finished=True)
+                 for n, ep in enumerate(episodes[:2], 1)}
+
+        def build(count):
+            season = dict(season=1, episode_count=count, completed_episode_count=0, started_count=0)
+            raw = dict(id="sample", folder="Sample", root="", show_dir="", kind="series", seasons=[season],
+                       episode_count=count, episodes=episodes[:count])
+            return apply_progress(raw, marks, 5, False, dict.fromkeys(marks, 1))
+
+        show = build(2)
+        key = reader.cache_key(show)
+        for meta in (dict(episodes=8), dict(episodes=2, status="Returning Series"), dict(ongoing=True)):
+            with self.subTest(meta=meta):
+                reader.cache.data["shows"][key] = meta
+                view = build_show_view(show, reader)
+                self.assertFalse(view["watched"])
+                self.assertEqual((view["playCount"], view["watchedCount"]), (0, 2))
+                self.assertTrue(all(ep["finished"] and ep["playCount"] == 1 for ep in view["seasons"][0]["episodes"]))
+                progress = view["progress"]
+                self.assertTrue(progress["finished"])
+                self.assertFalse(progress["barGreen"])
+                self.assertEqual(progress["remainingLabel"], "2/8" if meta.get("episodes") == 8 else "")
+                self.assertEqual(progress["percentBar"], 25 if meta.get("episodes") == 8 else 0)
+                for field in ("caption", "cardStatus", "statusLine"):
+                    self.assertIn("In progress", progress[field])
+                self.assertEqual((progress["primaryPath"], progress["nextPath"]), ("2", ""))
+                self.assertFalse(show["can_continue"])
+                self.assertFalse(build_show_view(dict(show, kind="anime"), reader)["watched"])
+        added = build(3)
+        self.assertTrue(added["can_continue"])
+        self.assertEqual(build_show_view(added, reader)["progress"]["primaryPath"], "3")
+        for record in (dict(show, kind="movie"), dict(show, kind="anime", tmdb_ref="movie:5"),
+                       dict(show, fileless=True, is_watched=True)):
+            reader.cache.data["shows"][reader.cache_key(record)] = dict(ongoing=True, episodes=8)
+            self.assertTrue(build_show_view(record, reader)["watched"])
+        for meta in ({}, dict(episodes=2, status="Ended"), dict(episodes=2, status="Canceled"),
+                     dict(episodes="invalid", ongoing="false", status=[])):
+            reader.cache.data["shows"][key] = meta
+            view = build_show_view(show, reader)
+            self.assertTrue(view["watched"])
+            self.assertEqual(view["playCount"], 1)
+            self.assertIn("Finale", view["progress"]["cardStatus"])
+
     def test_library_and_player_keep_the_same_fields_when_one_cache_read_fails(self):
         from unittest.mock import Mock
 

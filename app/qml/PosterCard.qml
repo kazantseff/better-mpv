@@ -71,7 +71,7 @@ Item {
             text: T.t('Нет на диске')
         }
         ProgressLine {
-            visible: card.pr !== null
+            visible: !!card.pr?.remainingLabel
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom

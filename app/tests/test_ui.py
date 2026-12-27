@@ -734,6 +734,37 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(Path(self.first).exists())
         self.assertNotIn(key, {row["key"] for row in app.storage["rows"]})
 
+    def test_caught_up_series_leaves_watched_filter_when_metadata_arrives(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.navigate("series")
+        app.markProgress(key, "", -1, True)
+        app.setFilter("status", "Просмотрено")
+        self.assertEqual(app.librarySize, 1)
+        cache = app.tmdb.cache
+        title = "Необыкновенно длинное название вымышленного сериала " * 3
+        meta_key = cache.cache_key(app.components.catalog.shows[key])
+        with cache.disk_lock, cache.lock:
+            cache.data["shows"][meta_key] = dict(title=title, episodes=8, status="Returning Series")
+            cache.publish_locked(meta_key)
+        app.components.scans.poll_updates()
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.setFilter("status", "Просмотрено")
+            QTest.qWait(60)
+            self.assertEqual(app.librarySize, 0)
+            app.setFilter("status", "В процессе")
+            QTest.qWait(60)
+            self.assertEqual(app.librarySize, 1)
+            self.assertEqual(app.libraryCard(0)["progress"]["cardStatus"], "В процессе · 2/8")
+            self.find("title", title)
+            app.openShow(key)
+            QTest.qWait(60)
+            self.assertFalse(self.find("objectName", "watch-status").property("done"))
+            self.assertFalse(self.find("text", "2/8").property("truncated"))
+            self.assertEqual(app.selectedOverview["watchedCount"], 2)
+            app.goBack()
+
     def test_library_filters_across_categories(self):
         app = self.app
         self.raw.update(default_state())
