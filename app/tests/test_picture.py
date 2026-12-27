@@ -39,6 +39,19 @@ class PictureTests(unittest.TestCase):
             self.commands.dispatch(self.ipc, "shader", {"name": "off"})
         self.ipc.command.assert_not_called()
 
+    def test_deband_uses_live_state_and_leaves_shaders_and_strength_alone(self):
+        self.assertIn("deband", FILE_ACTIONS)
+        for enabled in (False, True):
+            self.ipc.get_property.return_value = enabled
+            self.commands.dispatch(self.ipc, "deband", {})
+            self.ipc.command.assert_called_once_with(["set_property", "file-local-options/deband", not enabled])
+            self.ipc.command.reset_mock()
+            self.assertEqual(self.snapshot(deband=enabled)["deband"], enabled)
+        self.ipc.get_property.return_value = None
+        with self.assertRaises(PlayerError):
+            self.commands.dispatch(self.ipc, "deband", {})
+        self.ipc.command.assert_not_called()
+
     def test_artcnn_requires_more_than_1_3_on_both_axes_without_bars(self):
         props = {"current-vo": "gpu-next", "width": 1280, "height": 720}
         for w, h, bar, expected in [(1280, 720, 0, False), (1920, 1080, 0, True),

@@ -191,7 +191,7 @@ RowLayout {
         visible: !bar.mini && !!bar.panel.pictureSupported
         glyph: 'tune'
         hint: T.t('Изображение')
-        ink: bar.panel.shader !== 'off' ? T.accent : T.ink
+        ink: bar.panel.shader !== 'off' || bar.panel.deband ? T.accent : T.ink
         onClicked: bar.host.tool = 'picture'
     }
     UiButton {

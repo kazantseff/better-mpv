@@ -17,13 +17,13 @@ from playback.ipc import MpvIpc
 def clip(root, height):
     dest = root / f"test-{height}.mkv"
     subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
-                    f"testsrc2=size={height*16//9}x{height}:rate=24", "-t", "4" if height == 1080 else "40", "-c:v", "libx264",
+                    f"testsrc2=size={height*8//9*2}x{height}:rate=24", "-t", "4" if height != 720 else "40", "-c:v", "libx264",
                     "-threads", "2", "-preset", "ultrafast", str(dest)], check=True, timeout=30)
     return str(dest)
 
 
 def run(exe, root, hwnd):
-    hd, low = clip(root, 1080), clip(root, 720)
+    hd, low, sd = clip(root, 1080), clip(root, 720), clip(root, 480)
     log = root / "render.log"
     pipe = r"\\.\pipe\picture-" + uuid.uuid4().hex
     ipc = MpvIpc(pipe)
@@ -58,18 +58,23 @@ def run(exe, root, hwnd):
         ipc.connect(6)
         wait_for(lambda: ipc.get_property("width") == 1920 and passes())
         assert snapshot()["pictureSupported"] and not snapshot()["artcnnScale"]
+        commands.dispatch(ipc, "deband", {})
+        wait_for(lambda: "deband" in passes().lower())
         for _ in range(2):
             switch("soft", {"Anime4K"})
             wait_for(lambda: "Soft" in passes())
             switch("sharp", {"Anime4K"})
             wait_for(lambda: "Soft" not in passes())
             switch("off", set())
+            assert snapshot()["deband"] and "deband" in passes().lower()
         switch("artcnn", set())
         ipc.command(["loadfile", low, "replace"])
         wait_for(lambda: ipc.get_property("width") == 1280 and snapshot()["artcnnScale"])
-        assert snapshot()["shader"] == "off"
+        assert snapshot()["shader"] == "off" and not snapshot()["deband"]
         switch("artcnn", {"ArtCNN"})
         wait_for(lambda: "Depth-To-Space" in passes())
+        commands.dispatch(ipc, "deband", {})
+        wait_for(lambda: "deband" in passes().lower() and "Depth-To-Space" in passes())
         ipc.command(["seek", "0", "absolute+exact"])
         ipc.command(["set_property", "pause", False])
         time.sleep(1)
@@ -80,8 +85,15 @@ def run(exe, root, hwnd):
         elapsed = ipc.get_property("time-pos") - started
         assert elapsed > 28, elapsed
         print("played", round(elapsed, 2), "s, dropped frames", ipc.get_property("frame-drop-count") - drops)
+        commands.dispatch(ipc, "deband", {})
+        wait_for(lambda: "deband" not in passes().lower() and "Depth-To-Space" in passes())
         switch("off", set())
         switch("artcnn", {"ArtCNN"})
+        ipc.command(['loadfile', sd, 'replace'])
+        wait_for(lambda: ipc.get_property('height') == 480 and snapshot()['artcnnScale'])
+        assert snapshot()['shader'] == 'off'
+        switch('artcnn', {'ArtCNN'})
+        wait_for(lambda: 'Depth-To-Space' in passes())
     finally:
         try:
             if not ipc.closed.is_set():

@@ -99,6 +99,22 @@ Rectangle {
                 wrapMode: Text.Wrap
                 color: T.muted
             }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                implicitHeight: 1
+                color: T.line
+            }
+            UiButton {
+                objectName: 'picture-deband'
+                Layout.fillWidth: true
+                alignStart: true
+                flatStyle: true
+                checked: !!app.playerPanel.deband
+                glyph: checked ? 'check_box' : 'check_box_outline_blank'
+                text: T.t('Дебандинг · плавные переходы цвета')
+                onClicked: app.toggleDeband()
+            }
         }
         GridLayout {
             visible: sheet.speedMode

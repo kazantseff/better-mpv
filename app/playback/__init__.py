@@ -42,6 +42,7 @@ class PlayerState(TypedDict):
     night: NotRequired[Any]
     levels: NotRequired[bool]
     shader: str
+    deband: bool
     artcnnScale: bool
     pictureSupported: bool
 
@@ -54,7 +55,7 @@ SNAPSHOT_PROPERTIES = tuple("""sub-delay user-data/night-next path filename medi
     speed volume track-list user-data/better_mpv/sleep_remaining playlist-pos playlist-count
     pid aid sid vid pause mute sub-visibility vf af user-data/better_mpv/sleep_active
     user-data/better_mpv/intro_skip_active user-data/better_mpv/intro_skip_kind
-    user-data/better_mpv/watch_time current-vo glsl-shaders width height osd-dimensions""".split())
+    user-data/better_mpv/watch_time current-vo glsl-shaders deband width height osd-dimensions""".split())
 
 def read_snapshot(ipc: "MpvIpc", *, embedded: bool, process_id: int | None, level_label: str,
                   night_label: str) -> PlayerState:
@@ -107,7 +108,7 @@ def _snapshot(props: dict[str, Any], *, running: bool, connected: bool, process_
                        media_title=text("media-title"), position=position, duration=duration,
                        paused=bool(prop("pause")), speed=number(prop("speed"), 1.0), volume=volume,
                        mute=bool(prop("mute")), aid=track_id("aid"), sid=track_id("sid"), vid=track_id("vid"),
-                       sub_visibility=bool(prop("sub-visibility")), tracks=visible_tracks,
+                       sub_visibility=bool(prop("sub-visibility")), tracks=visible_tracks, deband=bool(prop("deband")),
                        vf_active=has_label(prop("vf"), "censor_blur"), af_night=has_label(prop("af"), night_label),
                        shader=current_shader(prop("glsl-shaders")), artcnnScale=artcnn_scale(props),
                        pictureSupported=text("current-vo") in ("gpu", "gpu-next") and number(prop("width")) > 0,

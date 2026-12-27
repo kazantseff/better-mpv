@@ -33,6 +33,8 @@ Open the sliders icon beside playback speed in the player or fullscreen. With mp
 - **Soft** and **Sharp** use Anime4K Restore CNN Soft L and Restore CNN L. Both work at native resolution. Try Soft first for jagged edges and Sharp for blurry lines.
 - **Upscale** uses ArtCNN C4F32 when the displayed picture is larger than 1.3× the source in both dimensions. For example, 720p fills a 1080p screen at 1.5×. At native 1080p it waits. The menu shows whether the picture is large enough, and resizing can activate it without reselecting it. First use may pause playback for a few seconds while the graphics driver compiles the shader.
 
+**Debanding** smooths stripes in skies and shadows. Toggle it independently with any preset, including Original. It uses mpv's configured strength and resets on file change.
+
 The [bundled shaders](../app/shaders/README.md) include their MIT licenses. To check rendering with temporary test clips on Windows, run `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe` with ffmpeg on PATH.
 
 ### Shows and releases
