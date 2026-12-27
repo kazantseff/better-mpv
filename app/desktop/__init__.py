@@ -52,6 +52,7 @@ class WindowEvents:
         self.play_finished: Final[SignalInstance] = bridge.playFinished
         self.quit_finished: Final[SignalInstance] = bridge.quitFinished
         self.command_finished: Final[SignalInstance] = bridge._commandFinished
+        self.picture_applied: Final[SignalInstance] = bridge._pictureApplied
         self.player_panel_changed: Final[SignalInstance] = bridge.playerPanelChanged
         self.sliders_reset: Final[SignalInstance] = bridge.slidersReset
         self.theme_changed: Final[SignalInstance] = bridge.themeChanged
@@ -161,6 +162,7 @@ class PlaybackSession:
     busy_text: str = ""
     level_path: tuple | str = ""
     style_path: str = ""
+    picture_file: tuple[str, str, int | None] | None = None
     track_path: str = ""
     rating_player_key: str = ""
 

@@ -75,7 +75,9 @@ class PlayerCommands:
             enabled = ipc.get_property("deband")
             if not isinstance(enabled, bool):
                 raise PlayerError(tr("Дебандинг недоступен"))
-            ipc.command(["set_property", "file-local-options/deband", not enabled])
+            desired = params.get("enabled", not enabled)
+            if desired != enabled:
+                ipc.command(["set_property", "file-local-options/deband", desired])
         elif action == "pause":
             ipc.command(["set_property", "pause", bool(params.get("paused"))])
         elif action in {"speed", "boost", "end_boost"}:

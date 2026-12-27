@@ -59,6 +59,7 @@ class ControlBridge(QObject):
     playFinished = Signal(bool, str)
     quitFinished = Signal()
     _commandFinished = Signal(str, str)
+    _pictureApplied = Signal(str, object)
     playerPanelChanged = Signal()
     slidersReset = Signal()
     themeChanged = Signal()
@@ -96,6 +97,7 @@ class ControlBridge(QObject):
         self.playFinished.connect(self._on_play_finished)
         self.quitFinished.connect(self._on_quit_finished)
         self._commandFinished.connect(self._on_command_finished)
+        self._pictureApplied.connect(self._remember_picture)
         self.playerChanged.connect(self._notify_panel)
         self.busyChanged.connect(self._discard_obsolete_commands)
 
@@ -242,6 +244,10 @@ class ControlBridge(QObject):
     @Slot(str, str)
     def _on_command_finished(self, action: str, error: str) -> None:
         return self.components.commands.on_command_finished(action, error)
+
+    @Slot(str, object)
+    def _remember_picture(self, action: str, state: dict) -> None:
+        self.components.styles.remember_picture(action, state)
 
     videoKey = action("videoKey", lambda app: app.controls.video_key, str)
     setSpeed = action("setSpeed", lambda app: app.controls.set_speed, float)

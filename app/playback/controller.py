@@ -58,6 +58,7 @@ class PlaybackController:
         session.busy = True
         if path is not None:
             session.style_path = session.level_path = ""
+            session.picture_file = None
         session.busy_text = tr("Запускаю mpv…") if path is None else tr("Открываю видео…")
         self.window.events.busy_changed.emit()
         if path is not None:
