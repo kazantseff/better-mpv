@@ -211,6 +211,28 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(70)
         self.assertEqual(self.find("objectName", "recommendation-reason").property("text"), "Причина")
 
+    def test_fileless_poster_year_and_watch_status(self):
+        app = self.app
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.navigate("library")
+        title = "Необыкновенно длинное название вымышленного произведения " * 2
+        app.tmdb.cached = lambda show: {"year": 2018, "title": title} if show["kind"] == "anime" else None
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.assertEqual(app.librarySize, 0)
+            self.find("title", "Библиотека пуста")
+            for kind, suffix in (("anime", " (2017)"), ("series", " (2002)"), ("movie", " (1999)"), ("movie", "")):
+                self.assertFalse(app.saveEntry("", kind, title + kind + suffix, int(kind == "anime"), 0))
+            QTest.qWait(70)
+            for line in ("2018 · Без файла · Просмотрено", "2002 · Без файла · Не просмотрено",
+                         "1999 · Без файла · Не просмотрено", "Без файла · Не просмотрено"):
+                label = self.find("text", line)
+                self.assertFalse(label.property("truncated"), (width, line))
+            for key in list(app.components.catalog.cards):
+                app.removeEntry(key)
+
     def test_fileless_library_editor_and_rating(self):
         app = self.app
         app.settings["library_roots"] = []
