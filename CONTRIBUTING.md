@@ -71,6 +71,8 @@ Application paths below are relative to `app/`. The installer and icon builder a
 | Recommendations, preview data and Backlog | `recommendations/`, `chatgpt.py` |
 | Focused checks | `tests/test_*.py`, `tests/startup_check.py`, `tests/pipe_lifecycle.py` |
 
+Run `.venv\Scripts\python.exe -B app\tests\startup_check.py` to test overlapping launches in isolation. The first window waits for a real connection from the second process. The check allows up to 30 seconds per startup step on cold Windows runners and fails if a second control center starts.
+
 ## Desktop responsibilities
 
 Keep QML properties, notifications and forwarding slots in `bridge.py`. Use `view` for notifying properties, `action` for direct slot forwarding and explicit methods for overloads. Assemble services in `desktop/application.py`. Construct controllers in dependency order with their typed dependencies. Keep local names for shared services and expose only the components needed after startup. Use `WindowContext` for bound signals, logging and worker lifetime. Use `ViewState` when a controller coordinates the catalog, selection, playback and scans. `CatalogPresenter` owns the cards, grid, navigation helpers and metadata requests for that state. Pass individual records to narrower components. Keep the Qt window and the composition root out of controllers. Keep timers and Qt connections on the GUI thread. Background work publishes results through signals for installation on that thread.
