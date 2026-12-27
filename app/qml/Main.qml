@@ -105,9 +105,10 @@ ApplicationWindow {
         function onPageChanged() { win.tool = '' }
     }
 
-    readonly property bool compactSidebar: width < 1140
-    readonly property int sideWidth: compactSidebar ? 72 : 268
-    readonly property int sideGap: compactSidebar ? 22 : 32
+    readonly property int sideWidth: width < 1140 ? 70 : 86
+    readonly property int sideGap: width < 1140 ? 22 : 38
+    readonly property int headerHeight: height < 760 ? 68 : 84
+    readonly property bool onHome: app.page === 'continue'
     readonly property var pageComponent: {
         switch (app.page) {
         case 'continue': return home
@@ -182,32 +183,74 @@ ApplicationWindow {
     Sidebar {
         id: side
         enabled: !app.playerBusy
-        compact: win.compactSidebar
         width: win.sideWidth
         height: parent.height
     }
 
-    ColumnLayout {
+    Loader {
+        id: pages
         enabled: !app.playerBusy
+        x: side.width + (win.onHome ? 0 : win.sideGap)
+        y: win.onHome ? 0 : heading.y + heading.height
+        width: win.width - x - (win.onHome ? 0 : win.sideGap)
+        height: parent.height - y
+        sourceComponent: win.pageComponent
+    }
+
+    Rectangle {
+        visible: win.onHome
+        x: side.width
+        width: parent.width - x
+        height: win.headerHeight
+        color: T.bg
+        opacity: Math.min(1, Math.max(0, (pages.item?.contentY || 0) / height))
+        MouseArea { anchors.fill: parent }
+    }
+
+    TopBar {
+        id: bar
         x: side.width + win.sideGap
-        y: 0
         width: win.width - x - win.sideGap
-        height: parent.height
-        spacing: 0
+        height: win.headerHeight
+        enabled: !app.playerBusy
+        onFoldersRequested: win.openLibraryFolders()
+        onRecommendationsRequested: picks.openFor(app.page)
+    }
 
-        TopBar {
-            id: bar
-            onFoldersRequested: win.openLibraryFolders()
-            onRecommendationsRequested: picks.openFor(app.page)
-            Layout.fillWidth: true
-            Layout.preferredHeight: win.height < 760 ? 96 : 112
+    RowLayout {
+        id: heading
+        visible: !win.onHome && !(win.pageComponent === library && app.search.trim().length > 0)
+        enabled: !app.playerBusy
+        x: bar.x; y: bar.height
+        width: bar.width; height: !visible ? 0 : win.height < 760 ? 50 : 64
+        spacing: 14
+        IconButton {
+            visible: app.page === 'show'
+            glyph: 'arrow_back'
+            hint: T.t('Назад')
+            flatStyle: true
+            onClicked: app.goBack()
         }
-
-        Loader {
-            id: pages
+        Text {
+            visible: app.page !== 'show'
+            Layout.maximumWidth: heading.width * 0.62
+            textFormat: Text.PlainText
+            text: app.headerTitle
+            color: T.ink
+            font.family: T.family
+            font.pixelSize: win.height < 760 ? 23 : 28
+            font.weight: Font.ExtraBold
+            font.letterSpacing: -0.8
+            elide: Text.ElideRight
+        }
+        Text {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            sourceComponent: win.pageComponent
+            textFormat: Text.PlainText
+            text: app.headerSubtitle
+            color: T.muted
+            font.family: T.family
+            font.pixelSize: 14
+            elide: Text.ElideRight
         }
     }
 
@@ -219,7 +262,7 @@ ApplicationWindow {
         readonly property bool videoBlocked: !!content.item?.videoBlocked
         clip: true
         contentWidth: width
-        contentHeight: content.height + 42
+        contentHeight: content.height + (win.onHome ? 28 : 42)
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 7 }

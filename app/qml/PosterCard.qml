@@ -36,6 +36,7 @@ Item {
         title: card.title
         hue: Number(card.show.hue || 0)
         imageRadius: T.radiusLg
+        frameColor: T.bg
 
         Tag {
             id: rating
@@ -44,7 +45,7 @@ Item {
             y: 10
             glyph: 'star'
             text: card.show ? String(card.show.ratingText || '') : ''
-            ink: T.accent
+            ink: T.gold
         }
         Tag {
             visible: card.topRightText.length > 0
@@ -77,9 +78,9 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 1
-            anchors.rightMargin: 1
-            anchors.bottomMargin: 1
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            anchors.bottomMargin: 8
             implicitHeight: 4
             fraction: card.pr ? Number(card.pr.percentBar || 0) / 100.0 : 0
             fillColor: card.pr && card.pr.barGreen ? T.green : T.accent
@@ -129,7 +130,8 @@ Item {
         anchors.fill: art
         color: T.transparent
         border.color: T.accent
-        border.width: 3
+        radius: art.imageRadius
+        border.width: 2
         opacity: pointer.containsMouse ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: T.speed } }
     }

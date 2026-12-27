@@ -7,14 +7,19 @@ ColumnLayout {
 
     readonly property bool hasShows: app.counts.continue > 0
     readonly property int otherCount: Math.max(0, app.counts.continue - 1)
-    property int revision: 0
+    property int continueRevision: 0
+    property int libraryRevision: 0
     Connections {
         target: app
-        function onContinueShowsChanged() { page.revision++ }
+        function onContinueShowsChanged() { page.continueRevision++ }
+        function onLibraryShowsChanged() { page.libraryRevision++ }
     }
-    function cardAt(index, revision) { return app.continueCard(index) }
-    property int offset: 0
-    onOtherCountChanged: offset = Math.min(offset, Math.max(0, otherCount - 3))
+    function continueAt(index, revision) { return app.continueCard(index) }
+    function libraryAt(index, revision) { return app.libraryCard(index) }
+
+    // Filters apply only to the library. Hide a lone result if it just repeats the hero.
+    readonly property bool browse: !app.libraryError && library.count > 0 &&
+        (library.count > 1 || !hasShows || libraryAt(0, libraryRevision).id !== app.latestCard.id)
 
     spacing: 0
 
@@ -34,6 +39,7 @@ ColumnLayout {
     EmptyState {
         visible: !app.loading && app.libraryError.length === 0 && !page.hasShows
         Layout.fillWidth: true
+        hasShelf: page.browse
         iconName: 'history'
         title: app.counts.all > 0 ? T.t('Пока нечего продолжить') : T.t('Библиотека пуста')
         text: app.counts.all > 0
@@ -53,15 +59,25 @@ ColumnLayout {
     HeroBanner {
         visible: page.hasShows
         Layout.fillWidth: true
+        hasShelf: page.browse || page.otherCount > 0
         show: app.latestCard
     }
 
-    // Other started shows in a three-card carousel
-    ColumnLayout {
-        visible: page.otherCount > 0
+    component Shelf: ColumnLayout {
+        id: shelf
+        required property int count
+        required property int columns
+        required property string caption
+        required property Component tile
+        property int offset: 0
+        readonly property int last: Math.max(0, count - columns)
+        readonly property real cardWidth: (width - (columns - 1) * cardsRow.spacing) / columns
+        onLastChanged: offset = Math.min(offset, last)
+
         Layout.fillWidth: true
-        Layout.topMargin: 24
-        spacing: 14
+        Layout.leftMargin: Window.window.sideGap
+        Layout.rightMargin: Window.window.sideGap
+        spacing: 12
 
         RowLayout {
             Layout.fillWidth: true
@@ -69,29 +85,30 @@ ColumnLayout {
 
             Text {
                 Layout.fillWidth: true
-                text: T.t('Ещё смотрите')
+                text: shelf.caption
                 color: T.ink
-                font.family: T.display
-                font.capitalization: Font.AllUppercase
-                font.pixelSize: 26
+                font.family: T.family
+                font.pixelSize: 23
                 font.weight: Font.Bold
                 font.letterSpacing: -0.4
             }
             IconButton {
-                visible: page.otherCount > 3
+                visible: shelf.last > 0
+                objectName: shelf.objectName + '-previous'
                 glyph: 'chevron_left'
                 hint: T.t('Назад')
                 flatStyle: true
-                enabled: page.offset > 0
-                onClicked: page.offset = Math.max(0, page.offset - 1)
+                enabled: shelf.offset > 0
+                onClicked: shelf.offset = Math.max(0, shelf.offset - 1)
             }
             IconButton {
-                visible: page.otherCount > 3
+                visible: shelf.last > 0
+                objectName: shelf.objectName + '-next'
                 glyph: 'chevron_right'
                 hint: T.t('Далее')
                 flatStyle: true
-                enabled: page.offset + 3 < page.otherCount
-                onClicked: page.offset = page.offset + 1
+                enabled: shelf.offset < shelf.last
+                onClicked: shelf.offset = shelf.offset + 1
             }
         }
 
@@ -101,14 +118,39 @@ ColumnLayout {
             spacing: 18
 
             Repeater {
-                model: Math.min(3, page.otherCount)
-                ResumeCard {
-                    required property int index
-                    show: page.cardAt(page.offset + 1 + index, page.revision)
-                    // Cap the width of each card on large displays.
-                    width: Math.max(220, (page.width - 36) / 3)
-                }
+                model: shelf.visible ? Math.min(shelf.columns, shelf.count) : 0
+                delegate: shelf.tile
             }
+        }
+    }
+
+    Shelf {
+        id: started
+        objectName: 'home-started'
+        visible: page.otherCount > 0
+        caption: T.t('Ещё смотрите')
+        count: page.otherCount
+        columns: Math.max(3, Math.floor(width / 330))
+        tile: ResumeCard {
+            required property int index
+            show: page.continueAt(started.offset + 1 + index, page.continueRevision)
+            width: started.cardWidth
+        }
+    }
+
+    Shelf {
+        id: library
+        objectName: 'home-library'
+        visible: page.browse && (page.hasShows || !app.loading)
+        Layout.topMargin: started.visible ? 34 : page.hasShows ? 0 : 14
+        caption: T.t('Из библиотеки')
+        count: app.playableLibrarySize
+        columns: Math.max(4, Math.floor(width / 176))
+        tile: PosterCard {
+            required property int index
+            objectName: 'home-poster-' + index
+            show: page.libraryAt(library.offset + index, page.libraryRevision)
+            width: library.cardWidth
         }
     }
 }

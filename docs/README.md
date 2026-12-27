@@ -4,6 +4,12 @@ A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse m
 
 ![better-mpv home screen with an empty library](preview.png)
 
+## Finding your way around
+
+Home (**Главная**) puts the last playable title and its progress first. Use the play button to continue, the skip icon for the next episode, or **Details** for the title page. In **Also watching**, click a picture to resume or its title to open details. **From your library** lets you browse posters and open a title even before you start watching. This row follows the library order and active filters, showing only titles with at least one video on disk at the last scan. Manual entries and missing titles remain in **All media**. It disappears when the only match is already featured above. Use each row’s arrows to browse independently.
+
+Movies, TV shows, Anime, Backlog and All media are in the top navigation. Hover a tab for counts. Search the library at the top right. While you type, the results replace the heading and filter bar. Clearing the search restores your filters. The adjacent buttons add a title without files, open recommendations and manage folders. On the left, hover the icons for the release calendar, history, statistics, player, storage, cache and settings. Refresh and the theme switch are near the bottom. Dark is the default when no theme is saved. Saved theme choices still apply.
+
 ## Language
 
 Open **Настройки** (Settings) and select **English** or **Русский** at the top. The interface switches immediately. Each profile saves its own choice in `control_center/language.txt` under the mpv state directory. New profiles start in Russian. Updating the app does not change your choice.
@@ -16,7 +22,7 @@ The language also controls BetterMPV playback messages and TMDB metadata request
 2. [Download the source ZIP](https://github.com/kazantseff/better-mpv/archive/refs/heads/main.zip) and extract it, or clone the repository if you plan to contribute.
 3. If mpv is outside PATH, create `mpv.local` beside `start.bat` with the full path to `mpv.exe` on one line, without quotes. Git ignores this file. The launchers also respect `BETTER_MPV_MPV_EXE` and `MPV_EXE` if already set.
 4. Double-click **setup.bat**. It creates a local `.venv`, installs the pinned Python dependencies and downloads the optional Anime4K and ArtCNN shaders from GitHub. Choose **Y** for mpv integration or **N** for the standalone library. Both choices include shader setup. Run setup again after moving the checkout or updating the scripts.
-5. Open **start.bat**. Select **Папки библиотеки** and add your video folders. Choose **Фильмы** for movies, **Сериалы** for shows or **Аниме** for anime. Give each series its own subfolder.
+5. Open **start.bat**. Select the folder icon (**Папки библиотеки**) and add your video folders. Choose **Фильмы** for movies, **Сериалы** for shows or **Аниме** for anime. Give each series its own subfolder.
 
 Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
 
@@ -147,9 +153,9 @@ TMDB lookup or poster download failure once
 after two seconds. This does not send another ChatGPT request. When TMDB is unavailable
 or the release is ambiguous, the title stays visible in place of the poster.
 
-Choose **Backlog** on a recommendation to save it for later. Open **Backlog** (**На потом**) in the sidebar for the saved picks, newest first. Their original descriptions and reasons stay available across restarts without a new ChatGPT request. **Move to library** opens the entry editor so you can mark a title watched and rate it. Cancel to leave it in the backlog. Removing a pick only removes its bookmark. Saved picks are protected locally in `backlog.dpapi` in the same profile as your taste preferences. Signing out or clearing those preferences leaves your backlog intact.
+Choose **Backlog** on a recommendation to save it for later. Open **Backlog** (**На потом**) in the top navigation for the saved picks, newest first. Their original descriptions and reasons stay available across restarts without a new ChatGPT request. **Move to library** opens the entry editor so you can mark a title watched and rate it. Cancel to leave it in the backlog. Removing a pick only removes its bookmark. Saved picks are protected locally in `backlog.dpapi` in the same profile as your taste preferences. Signing out or clearing those preferences leaves your backlog intact.
 
-Run `setup.bat --ci` once after updating to install the new Windows dependencies without changing mpv integration. Open the sparkle button in the top bar (**Что посмотреть?**). Choose **Continue with ChatGPT**, approve plan access in your browser and return to BetterMPV. Describe what you want and select **Get picks**. This uses [Sign in with ChatGPT for local apps](https://developers.openai.com/siwc/token-sharing-open-source), currently in preview. Your account must grant plan access. Choose a model at the top of the recommendations window. The list refreshes when you open it or click the refresh button. The only choices are **6.2 Sol Instant** and **6.3 Astra · Medium**. BetterMPV checks availability against your account and remembers your choice per ChatGPT registration. Regular Sol is never substituted for Instant. If your chosen model disappears, select another to continue. Requests can consume your ChatGPT allowance or credits. [Manage usage](https://chatgpt.com/settings/usage) to check limits. There is no API-key fallback or access to other chats.
+Run `setup.bat --ci` once after updating to install the new Windows dependencies without changing mpv integration. Open the sparkle button in the top bar (**Что посмотреть?**). Choose **Continue with ChatGPT**, approve plan access in your browser and return to BetterMPV. Describe what you want and select **Get picks**. This uses [Sign in with ChatGPT for local apps](https://developers.openai.com/siwc/token-sharing-open-source), currently in preview. Your account must grant plan access. The compact prompt expands when picks arrive. Click the gear for **ChatGPT settings** to choose a model, manage usage or sign out. The list refreshes when you open it or click the refresh button. The only choices are **6.2 Sol Instant** and **6.3 Astra · Medium**. BetterMPV checks availability against your account and remembers your choice per ChatGPT registration. Regular Sol is never substituted for Instant. If your chosen model disappears, select another to continue. Requests can consume your ChatGPT allowance or credits. [Manage usage](https://chatgpt.com/settings/usage) to check limits. There is no API-key fallback or access to other chats.
 
 Each request sends your description, interface language and taste profile to OpenAI. **Include viewing history** also sends up to 80 recent titles, available genres, viewing time or progress and aggregate genre counts, plus the 100 newest fileless entries and up to 150 most recently rated library titles. Personal scores carry the most weight among taste signals. Unwatched saves indicate interest. Turn off this checkbox to exclude library data, including scores and fileless entries. BetterMPV remembers that choice. Review your titles before sharing, since local names can appear when metadata is missing. Library paths and episode files are excluded. With TMDB downloads enabled and a token configured, BetterMPV searches TMDB for suggested titles to add posters, genres, ratings and links. Cards show up to three genres alongside the release year. When provider genres are unavailable, new picks can use genre names returned by ChatGPT. Posters load through the local image cache. Opening a previous request or Backlog card retries missing artwork. An exact title with a one-year release difference can supply artwork without overriding the library match. Suggestions and explanations are AI-generated and can be inaccurate.
 
@@ -177,13 +183,15 @@ In **Настройки → Данные**, enable **Загружать данн
 
 If a title lookup or artwork download fails, automatic folder scans retry it after five minutes. Click **Refresh data** to retry immediately. Refresh keeps up-to-date matches and posters.
 
+BetterMPV requests original-size title posters and backdrops. With TMDB downloads enabled, the next scan upgrades older cached artwork in the background. Use **Refresh data** to start a pass immediately. There is no need to clear the cache. Different names for the same release can reuse its cached original even offline. Saved picks upgrade when opened. Original artwork can take more bandwidth and disk space. If the original is unavailable or exceeds the 12 MiB download limit, BetterMPV keeps a cached copy or requests a smaller version. Large banners keep the source pixels up to a display-dependent limit of 3840 pixels wide. Lower-resolution originals may still look soft.
+
 Turning off TMDB downloads cancels queued metadata work. Requests already sent may finish, but their results are discarded. Previously cached data stays available.
 
 **Episodes.** Open a show to load episode titles, stills and ratings. TMDB supplies the pictures and localized titles. An optional `OMDB_API_KEY` in the same file or environment enables IMDb ratings through OMDb. Missing ratings fall back to TMDB when available. Offline viewing uses cached data. Movies and anime matched to a film skip TV season lookups.
 
 After adding episodes, reopen the show to fetch stills and ratings for newly available episodes without waiting for the season cache to expire.
 
-**The Pirate Bay and RuTracker.** Click either site in the toolbar to search in your browser. The toolbar uses your search text first, then the open title or current playback on the player page. On smaller windows, **TPB** stands for The Pirate Bay. Both sites also appear in a title’s **…** menu, in an empty library and when a search has no results. Only the site you click receives the query. The app does not download torrents.
+**The Pirate Bay and RuTracker.** Open the external-link menu inside the search box and select a site to search in your browser. The toolbar uses your search text first, then the open title or current playback on the player page. Both sites also appear in a title’s **…** menu, in an empty library and when a search has no results. Only the site you click receives the query. The app does not download torrents.
 
 **Video tools.** The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.
 
@@ -196,7 +204,7 @@ On Windows, the default configuration folder is `%APPDATA%\mpv`. The app stores 
 - Episode metadata, mpv integration and the Windows shortcut build on [vusketta’s fork](https://github.com/vusketta/better-mpv/tree/5a564cb4ce1e2ce4307cbc781faed2af7e79ccbc).
 
 - [Manrope](../app/qml/media/manrope-OFL.txt) and [Oswald](../app/qml/media/oswald-OFL.txt) ship with their SIL Open Font Licenses. [Material Icons Round](../app/qml/media/LICENSE) ships with its Apache license.
-- Both cinema illustrations were generated for this interface. The preview uses an empty test library.
+- The idle player shows the resume title’s backdrop or poster. When neither is available, a scalable version of the BetterMPV mark fills the space. The preview uses an empty test library. The cinema illustrations in the annual report were generated for this interface.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ### Automatic file relinking

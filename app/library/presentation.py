@@ -1,5 +1,6 @@
 """Build, filter and publish library cards and Qt rows."""
 
+from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -19,11 +20,19 @@ from tmdb import MetadataService
 from views import ShowView
 from views.shows import EMPTY_EPISODE
 
+def _unavailable(card: ShowView) -> bool:
+    return card["fileless"] or card["missing"]
+
 @dataclass(eq=False)
 class CardPresenter:
     catalog: CatalogState
     location: NavigationState
     preferences: Preferences
+
+    @property
+    def playable_library_size(self) -> int:
+        # The grid sorts playable titles first. Home can reuse its cards up to this boundary.
+        return bisect_left(self.catalog.visible_cards, True, key=_unavailable)
 
     def library_card(self, index: int) -> dict[str, Any]:
         return card_at(self.catalog.visible_cards, index)
@@ -125,12 +134,14 @@ class LibraryGrid:
                 return all(token in text for token in tokens)
 
             views = [card for card in views if matches(card)]
+        else:
+            views = self.filter_library(views)
 
         def library_order(card: ShowView) -> tuple[bool, str]:
             title = card["displayTitle"] or card["folder"]
-            return card["fileless"] or card["missing"], title.casefold()
+            return _unavailable(card), title.casefold()
 
-        views = sorted(self.filter_library(views), key=library_order)
+        views = sorted(views, key=library_order)
         self.catalog.visible_cards = views
         self.catalog.rows.update_rows(views)
         self.events.library_shows_changed.emit()

@@ -58,6 +58,112 @@ class MetadataTests(unittest.TestCase):
             self.assertTrue(_download_file("https://example.invalid", destination))
             self.assertEqual(destination.read_bytes(), b"ab")
 
+    def test_fresh_resized_art_upgrades_by_existing_id_once_in_both_languages(self):
+        meta = self.meta
+        meta._token.return_value = "synthetic"
+        meta.image_dir.mkdir(parents=True)
+        for language, kind, category, number in (("ru", "series", "tv", 37), ("en", "movie", "movie", 42),
+                                                  ("en", "anime", "tv", 73)):
+            with self.subTest(kind=kind):
+                meta.set_language(language)
+                show = dict(folder="Sample " + kind, kind=kind)
+                key = meta.cache_key(show)
+                suffix = ("en_" if language == "en" else "") + ("movie_" if category == "movie" else "") + str(number)
+                poster = meta.image_dir / f"poster_{suffix}.jpg"
+                backdrop = meta.image_dir / f"backdrop_{suffix}.jpg"
+                for path in (poster, backdrop):
+                    path.write_bytes(b"small")
+                meta.cache.data["shows"][key] = dict(tmdb_id=number, updated=time.time(), status="Ended",
+                                                     poster_file=poster.name, backdrop_file=backdrop.name)
+                self.assertTrue(meta.needs_refresh(show))
+                self.assertEqual(meta.backdrop_file(show), backdrop)
+
+                def download(url, target):
+                    target.write_bytes(b"original")
+                    return True
+
+                details = dict(id=number, status="Ended", poster_path="/cover.jpg", backdrop_path="/wide.jpg")
+                with patch("tmdb.http_json", return_value=details) as request, \
+                        patch("tmdb._download_file", side_effect=download) as fetch:
+                    meta.ensure_show(show)
+                    meta.ensure_show(show)
+                    self.assertFalse(meta.needs_refresh(show))
+                    request.assert_called_once()
+                    self.assertIn(f"/{category}/{number}?", request.call_args.args[0])
+                    self.assertEqual([urlsplit(call.args[0]).path for call in fetch.call_args_list],
+                                     ["/t/p/original/cover.jpg", "/t/p/original/wide.jpg"])
+                    self.assertEqual(meta.poster_file(show).read_bytes(), b"original")
+                    self.assertEqual(meta.backdrop_file(show).read_bytes(), b"original")
+                    self.assertNotEqual(meta.backdrop_file(show), backdrop)
+                    self.assertEqual(meta.pick_poster("", f"{category}:{number}", meta.cache_epoch, False),
+                                     meta.poster_file(show).resolve().as_uri())
+                reopened = MetadataService(dict(meta.settings, language=language))
+                reopened.allow_downloads(False)
+                self.assertEqual(reopened.backdrop_file(show), meta.backdrop_file(show))
+                self.assertFalse(reopened.needs_refresh(show))
+
+    def test_offline_title_art_prefers_original_across_lookup_keys(self):
+        meta = self.meta
+        meta.image_dir.mkdir(parents=True)
+        meta.allow_downloads(False)
+        alias = dict(folder="Alternate name", tmdb_ref="tv:42")
+        for field, read in (("poster", meta.poster_file), ("backdrop", meta.backdrop_file)):
+            resized = meta.image_dir / f"{field}_42.jpg"
+            original = meta.image_dir / ("original_" + resized.name)
+            resized.write_bytes(b"small")
+            for show, path in ((self.show, resized), (alias, original)):
+                entry = meta.cache.data["shows"].setdefault(meta.cache_key(show), dict(tmdb_id=42))
+                entry[field + "_file"] = path.name
+            self.assertEqual(read(alias), resized)
+            original.write_bytes(b"large")
+            self.assertEqual(read(self.show), original)
+            self.assertEqual(read(alias), original)
+
+    def test_original_failure_keeps_cached_poster_and_uses_resized_backdrop(self):
+        meta = self.meta
+        meta._token.return_value = "synthetic"
+        meta.image_dir.mkdir(parents=True)
+        poster = meta.image_dir / "poster_76.jpg"
+        poster.write_bytes(b"existing")
+        show = dict(self.show, tmdb_ref="tv:76")
+
+        def download(url, path):
+            if "/original/" in url:
+                return False
+            path.write_bytes(b"resized")
+            return True
+
+        details = dict(id=76, poster_path="/cover.jpg", backdrop_path="/wide.jpg")
+        with patch("tmdb.http_json", return_value=details), patch("tmdb._download_file", side_effect=download) as fetch:
+            meta.ensure_show(show)
+            self.assertEqual(meta.poster_file(show).read_bytes(), b"existing")
+            self.assertEqual(meta.backdrop_file(show).read_bytes(), b"resized")
+            self.assertEqual(fetch.call_count, 3)
+            self.assertFalse(meta.needs_refresh(show))
+
+    def test_saved_pick_reuses_old_art_offline_then_upgrades_without_a_lookup(self):
+        from tmdb import IMAGE_BASE
+
+        meta = self.meta
+        meta.image_dir.mkdir(parents=True)
+        old = meta.image_dir / "pick_sample.jpg"
+        old.write_bytes(b"small")
+        url = IMAGE_BASE + "/w342/sample.jpg"
+
+        def download(source, target):
+            target.write_bytes(b"large")
+            return True
+
+        with patch("tmdb._download_file", side_effect=download) as fetch:
+            self.assertEqual(meta.pick_poster(url, "", meta.cache_epoch, False), old.resolve().as_uri())
+            fetch.assert_not_called()
+            updated = meta.pick_poster(url, "", meta.cache_epoch, True)
+            self.assertTrue(updated)
+            self.assertNotEqual(updated, old.resolve().as_uri())
+            self.assertEqual(updated, meta.pick_poster(url, "", meta.cache_epoch, False))
+            self.assertEqual(fetch.call_args.args[0], IMAGE_BASE + "/original/sample.jpg")
+            fetch.assert_called_once()
+
     def test_calendar_splits_continuous_anime_numbers_without_splitting_short_breaks(self):
         from datetime import date, timedelta
         from tmdb import ProviderError

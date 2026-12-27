@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from config import parse_float, parse_int
 from metadata import ShowMetadata, episode_release, ongoing_series
-from metadata.cache import MetadataCache, needs_series_upgrade
+from metadata.cache import ARTWORK_VERSION, MetadataCache, needs_artwork_upgrade, needs_series_upgrade
 from metadata.providers import IMAGE_BASE, RETRY_AFTER_FAILURE
 from metadata.search import TitleLookup
 
@@ -43,22 +43,33 @@ class Artwork:
 
     def pick_poster(self, url, ref, epoch, online):
         """Share local library posters and cache provider images for the recommendation UI."""
+        fallback = None
         if re.fullmatch(r"(?:movie|tv):[1-9]\d*", ref):
             category, number = ref.split(":")
             media_id = "movie_" + number if category == "movie" else number
             for prefix in ("en_", "") if self.cache.language == "en" else ("", "en_"):
-                local = self.cache.image_dir / f"poster_{prefix}{media_id}.jpg"
-                if local.is_file():
-                    return local.resolve().as_uri()
-        match = re.fullmatch(re.escape(IMAGE_BASE) + r"/w342/([\w-]+\.(?:jpg|jpeg|png|webp))", url)
-        if not match:
-            return ""
-        filename = "pick_" + match[1]
-        local = self.cache.image_dir / filename
-        if (not local.is_file() and online and self.cache.downloads_enabled and epoch == self.cache.cache_epoch):
-            self.cache.cache_dir.mkdir(parents=True, exist_ok=True)
-            self.download_image(url, filename, epoch)
-        return local.resolve().as_uri() if local.is_file() else ""
+                name = f"poster_{prefix}{media_id}.jpg"
+                original = self.cache.image_file("original_" + name)
+                if original:
+                    return original.resolve().as_uri()
+                fallback = fallback or self.cache.image_file(name)
+
+        # Older saved recommendations contain the resized provider URL.
+        match = re.fullmatch(re.escape(IMAGE_BASE) + r"/(?:w342|original)/([\w-]+\.(?:jpg|jpeg|png|webp))", url)
+        if match:
+            name = "pick_" + match[1]
+            original = "original_" + name
+            local = self.cache.image_file(original)
+            if local:
+                return local.resolve().as_uri()
+            fallback = fallback or self.cache.image_file(name)
+            if online and self.cache.downloads_enabled and epoch == self.cache.cache_epoch:
+                self.cache.cache_dir.mkdir(parents=True, exist_ok=True)
+                if self.download_image(f"{IMAGE_BASE}/original/{match[1]}", original, epoch):
+                    return (self.cache.image_dir / original).resolve().as_uri()
+                if not fallback and self.download_image(f"{IMAGE_BASE}/w342/{match[1]}", name, epoch):
+                    fallback = self.cache.image_file(name)
+        return fallback.resolve().as_uri() if fallback else ""
 
     def for_show(self, tmdb_id: int, movie: bool, details, epoch: int) -> ShowImages:
         self.cache.image_dir.mkdir(parents=True, exist_ok=True)
@@ -68,8 +79,15 @@ class Artwork:
 
         def image(kind: str, width: int) -> tuple[str | None, bool]:
             name = f"{kind}_{media_id}.jpg"
+            original = "original_" + name
+            if self.cache.image_file(original):
+                return original, False
             path = str(details.get(f"{kind}_path") or "")
-            if (self.cache.image_dir / name).is_file():
+            if path and self.download_image(f"{IMAGE_BASE}/original{path}", original, epoch):
+                return original, False
+            # Keep usable artwork if the original is absent or exceeds the download limit.
+            # Retry a quality upgrade on the next metadata expiry, not every scan.
+            if self.cache.image_file(name):
                 return name, False
             if not path:
                 return None, False
@@ -218,8 +236,9 @@ class ShowSource:
             with self.cache.lock:
                 key = self.cache.cache_key(show)
                 existing = self.cache.data["shows"].get(key)
-                # Keep the matched series ID when refreshing its release status.
-                if not isinstance(existing, dict) or not (existing.get("ongoing") or needs_series_upgrade(existing)):
+                # An artwork upgrade or release update must not rematch a title by name.
+                if not isinstance(existing, dict) or not (existing.get("ongoing") or needs_series_upgrade(existing)
+                                                          or needs_artwork_upgrade(existing)):
                     existing = self.cache.other_language_entry(key)
                 tmdb_id = parse_int(existing.get("tmdb_id"), 0)
 
@@ -262,5 +281,5 @@ class ShowSource:
                             overview=str(details.get("overview") or ""), year=year or None, genres=genres[:4],
                             rating=rating or None, seasons=seasons or None, episodes=episodes or None, status=status,
                             ongoing=ongoing, next_episode_to_air=next_air, last_episode_to_air=last_air,
-                            image_retry=images.retry, poster_file=images.poster, backdrop_file=images.backdrop,
-                            updated=int(time.time()), source=source)
+                            artwork_version=ARTWORK_VERSION, image_retry=images.retry, poster_file=images.poster,
+                            backdrop_file=images.backdrop, updated=int(time.time()), source=source)

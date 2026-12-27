@@ -58,6 +58,7 @@ class ShowMetadata(TypedDict):
     ongoing: bool
     next_episode_to_air: EpisodeRelease | None
     last_episode_to_air: EpisodeRelease | None
+    artwork_version: int
     image_retry: bool
     poster_file: str | None
     backdrop_file: str | None

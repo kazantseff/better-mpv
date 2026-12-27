@@ -106,7 +106,7 @@ class Preferences:
 
     @property
     def theme_id(self):
-        return "dark" if self.options.get("theme") == "dark" else "light"
+        return "light" if self.options.get("theme") == "light" else "dark"
 
     def set_theme(self, theme_id):
         if theme_id in ("light", "dark") and theme_id != self.theme_id:

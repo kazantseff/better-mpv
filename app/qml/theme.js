@@ -2,37 +2,37 @@
 
 // Shared light and dark palettes for the application and previews.
 var light = {
-    bg: '#f9f6ef', side: '#f9f6ef', panel: '#fffcf6', panelAlt: '#f0ede5',
-    raised: '#e4dfd5', raisedHover: '#d1ccc1', line: '#c9c4bb',
-    ink: '#1d1b19', ink2: '#45433e', muted: '#68645e',
-    accent: '#3745a4', accentHover: '#253281', accentInk: '#ffffff',
-    accentBorder: '#979fd2', hover: '#e5e6f4', tint: '#e4e6f5',
+    bg: '#f3f6fa', side: '#f3f6fa', panel: '#ffffff', panelAlt: '#e9eff5',
+    raised: '#dce5ee', raisedHover: '#c4d2df', line: '#d3dde7',
+    ink: '#0d192a', ink2: '#35455a', muted: '#54667c',
+    accent: '#006c79', accentHover: '#005564', accentInk: '#ffffff',
+    accentBorder: '#66adb8', hover: '#deecf1', tint: '#d7eff2',
     green: '#226749', greenBorder: '#82ad94', danger: '#a93622', dangerBorder: '#d88c7a',
-    tagBg: '#eeebe3', track: '#d7d3ca', veil: '#801a1917',
-    film: '#1d1b19', sprocket: '#f9f6ef', art: 'media/cinema.png',
-    posterInks: ['#3745a4', '#1d1b19', '#226749', '#253281'],
-    posterText: '#f9f6ef',
+    tagBg: '#e5ebf2', track: '#c9d6e0', veil: '#801a1917',
+    film: '#0d192a', sprocket: '#f3f6fa', art: 'media/cinema.png',
+    posterInks: ['#006c79', '#0d192a', '#226749', '#005564'],
+    posterText: '#f3f6fa',
     chart: ['#419481', '#cd684e', '#97a1de', '#a25b87', '#d2a443']
 }
 var dark = {
-    bg: '#14151b', side: '#101116', panel: '#1d1f28', panelAlt: '#232631',
-    raised: '#30333f', raisedHover: '#595e70', line: '#454956',
-    ink: '#f6f1e7', ink2: '#d3d1cf', muted: '#abaebb',
-    accent: '#a9b5ff', accentHover: '#c7ceff', accentInk: '#10132a',
-    accentBorder: '#737fc8', hover: '#2a304b', tint: '#292f50',
-    green: '#89d8af', greenBorder: '#518e73', danger: '#ff9988', dangerBorder: '#af635a',
-    tagBg: '#303340', track: '#424553', veil: '#ae070810',
+    bg: '#090d15', side: '#0d121d', panel: '#151c29', panelAlt: '#1b2433',
+    raised: '#263244', raisedHover: '#45546a', line: '#283243',
+    ink: '#f6f8ff', ink2: '#d4ddeb', muted: '#9baac0',
+    accent: '#59e5da', accentHover: '#97f5ed', accentInk: '#052225',
+    accentBorder: '#398e94', hover: '#1c2938', tint: '#153438',
+    green: '#a2e8ad', greenBorder: '#518e73', danger: '#ff9988', dangerBorder: '#af635a',
+    tagBg: '#253142', track: '#344055', veil: '#ae070810',
     film: '#090a10', sprocket: '#9299b6', art: 'media/cinema-dark.png',
-    posterInks: ['#303f93', '#423d52', '#205154', '#25316b'],
-    posterText: '#f6f1e7',
+    posterInks: ['#234c7c', '#713948', '#185556', '#423766'],
+    posterText: '#f6f8ff',
     chart: ['#67bfaa', '#f59378', '#7786cf', '#ce90b6', '#e3b862']
 }
 var family = 'Manrope'
 var display = 'Oswald'
 var mono = 'Consolas'
-var radius = 5
-var radiusLg = 6
-var radiusXl = radiusLg
+var radius = 9
+var radiusLg = 12
+var radiusXl = 18
 var transparent = '#00000000'
 var gap = 12
 var speed = 140

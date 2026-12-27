@@ -9,6 +9,7 @@ Rectangle {
     readonly property bool typographic: showTitle && title.length > 0 && width > 96 && photo.status !== Image.Ready
     readonly property color printInk: T.colors.posterInks[hue % T.colors.posterInks.length]
     property real imageRadius: 0
+    property color frameColor: T.transparent
 
     radius: imageRadius
     clip: true
@@ -53,7 +54,7 @@ Rectangle {
         font.pixelSize: Math.min(34, Math.max(15, width / 6.4))
         textFormat: Text.PlainText
         text: box.title
-        maximumLineCount: 3
+        maximumLineCount: box.width > box.height ? 2 : 3
         wrapMode: Text.Wrap
         elide: Text.ElideRight
         horizontalAlignment: Text.AlignHCenter
@@ -69,9 +70,20 @@ Rectangle {
         source: (box.path && box.path.length > 0) ? box.path : ''
         // Decode at the display density. Size buckets reduce
         // repeated loads during window resizing.
-        readonly property real scaleFactor: Math.min(2, Screen.devicePixelRatio)
+        readonly property real scaleFactor: Screen.devicePixelRatio
         sourceSize.width: Math.max(128, Math.ceil(box.width * scaleFactor / 64) * 64)
         sourceSize.height: Math.max(96, Math.ceil(box.height * scaleFactor / 64) * 64)
         visible: status === Image.Ready
+    }
+    // A clipped outside border rounds both images and fallback art without a shader.
+    Rectangle {
+        visible: box.imageRadius > 0 && box.frameColor.a > 0
+        z: 1
+        anchors.fill: parent
+        anchors.margins: -box.imageRadius
+        radius: 2 * box.imageRadius
+        border.width: box.imageRadius
+        border.color: box.frameColor
+        color: T.transparent
     }
 }

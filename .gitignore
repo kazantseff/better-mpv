@@ -70,6 +70,7 @@ portable_config/
 *.gif
 !/app/qml/media/cinema.png
 !/app/qml/media/cinema-dark.png
+!/app/qml/media/skyline.png
 !/docs/preview.png
 
 /docs/local/
