@@ -2218,8 +2218,8 @@ class WindowTests(unittest.TestCase):
         key = app.libraryCard(0)["id"]
         app.followReleases(key, True)
         today = date.today()
-        old = dict(day=today.isoformat(), label="S01E11")
-        app.components.preferences.save("air_dates", {"72": dict(episodes=[old], updated=time.time())})
+        old = dict(day=today.isoformat(), label="S04E01")
+        app.components.preferences.save("air_dates", {"72": dict(episodes=[old], updated=time.time(), label_version=2)})
         episodes = [dict(season_number=1, episode_number=i + 1, id=100 + i,
                          air_date=(today + timedelta(days=7 * (i - 10) - (365 if i < 10 else 0))).isoformat())
                     for i in range(12)]

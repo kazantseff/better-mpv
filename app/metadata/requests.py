@@ -136,8 +136,8 @@ class MetadataRequests:
         self._ratings(show, [season], priority=True)
 
 class ReleaseCalendar(QObject):
-    # Older cached calendar rows persisted absolute episode numbers as season one.
-    LABEL_VERSION = 2
+    # Refresh cached absolute numbers and labels that treated every TV group as a season.
+    LABEL_VERSION = 3
 
     changed = Signal()
     _finished = Signal(object, object)

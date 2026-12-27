@@ -77,13 +77,13 @@ class MetadataTests(unittest.TestCase):
 
         expected = [dict(day=d.isoformat(), label=f"S03E{i:02}") for i, d in enumerate(dates[-4:], 10)]
         self.assertEqual(schedule(details, {"results": []}), expected)
-        self.assertEqual(schedule(details, ProviderError("HTTP 503")), expected)
         group = dict(id="abc123", type=7, group_count=3)
         groups = [dict(order=i, episodes=episodes[a:b])
                   for i, (a, b) in enumerate([(0, 10), (10, 23), (23, len(episodes))], 1)]
         # A TV order can supply a split even if broadcast dates are incomplete.
         groups.append(dict(order=0, episodes=[dict(id=1010, season_number=0)]))
         episodes[22]["air_date"] = None
+        self.assertEqual(schedule(details, ProviderError("HTTP 503"))[0]["label"], "S01E33")
         self.assertEqual(schedule(details, {"results": [group]}, {"groups": groups}), expected)
         groups[2]["episodes"].pop(0)
         self.assertEqual(schedule(details, {"results": [group]}, {"groups": groups})[0]["label"], "S01E33")
@@ -92,6 +92,28 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(schedule(details, {"results": []}), expected)
         for other in (dict(details, original_language="en"), dict(details, genres=[])):
             self.assertEqual(schedule(other, {})[0]["label"], "S01E33")
+
+    def test_calendar_does_not_turn_six_broadcast_blocks_into_six_seasons(self):
+        from datetime import date, timedelta
+
+        self.meta._token.return_value = "synthetic"
+        start = date(2031, 1, 1)
+        days = [start + timedelta(days=offset + 7 * i)
+                for offset in (0, 42, 390, 432, 805, 930) for i in range(6)]
+        episodes = [dict(id=100 + i, season_number=1, episode_number=i, air_date=d.isoformat())
+                    for i, d in enumerate(days, 1)]
+        show = dict(id=19, original_language="ja", genres=[dict(id=16)], number_of_seasons=1)
+        groups = [dict(order=i, episodes=episodes[i * 6:i * 6 + 6]) for i in range(6)]
+        expected = [f"S03E{n:02}" for n in range(7, 13)]
+        for incomplete in (False, True):
+            if incomplete:
+                episodes[23]["air_date"] = None
+            responses = [show, dict(episodes=episodes), dict(results=[dict(id="abc", type=7, group_count=6)]),
+                         dict(groups=groups)]
+            with patch("tmdb.http_json", side_effect=responses) as fetch:
+                result = self.meta.upcoming(19, days[30])
+            self.assertEqual([item["label"] for item in result], expected)
+            self.assertEqual(fetch.call_count, 4 if incomplete else 2)
 
     def test_calendar_keeps_single_run_and_restarts_at_second_anime_season(self):
         from datetime import date, timedelta

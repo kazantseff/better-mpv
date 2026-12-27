@@ -13,38 +13,49 @@ from metadata import _clean_title, _suggestion_queries, has_cyrillic, normalize_
 from metadata.cache import MetadataCache
 from metadata.providers import TMDB_BASE, ProviderError
 
-def _broadcast_order(days):
-    """Infer runs only from a complete, chronological sequence of dated episodes."""
-    if not days or len(days) != max(days):
+def _broadcast_order(days, groups=None):
+    """Treat short midseason breaks as part of the same run, even across episode groups."""
+    if not days or (not groups and len(days) != max(days)):
         return {}
     order = {}
     season, first = 1, 1
+    previous = None
     for number in sorted(days):
-        if number > 1:
-            gap = (days[number] - days[number - 1]).days
+        if previous is not None:
+            gap = (days[number] - days[previous]).days
             if gap < 0:
                 return {}
-            # A one-quarter pause is common within a single anime season.
+            # TV groups can split one season into several blocks of weekly broadcasts.
             if gap >= 183:
+                if number == previous + 1:
+                    first = number
+                else:
+                    # Use a verified group only to locate a boundary hidden by missing dates.
+                    starts = [n for n in range(previous + 1, number + 1) if n in groups]
+                    if len(starts) != 1:
+                        return {}
+                    first = starts[0]
                 season += 1
-                first = number
+        elif number != 1:
+            return {}
         order[number] = season, number - first + 1
+        previous = number
     return order
 
-def _group_order(groups, ids):
-    """Accept an alternate order only if it covers the same regular episodes in sequence."""
-    groups = sorted((group for group in groups if not all(
-        item.get("season_number") == 0 for item in group["episodes"])), key=lambda group: group["order"])
-    order = {}
-    for season, group in enumerate(groups, 1):
-        for number, item in enumerate(group["episodes"], 1):
-            absolute = len(order) + 1
+def _group_starts(groups, ids):
+    """Only trust group boundaries if all regular episode IDs match in sequence."""
+    starts = set()
+    absolute = 0
+    for group in sorted(groups, key=lambda group: group["order"]):
+        episodes = group["episodes"]
+        if all(item.get("season_number") == 0 for item in episodes):
+            continue
+        starts.add(absolute + 1)
+        for item in episodes:
+            absolute += 1
             if not ids.get(absolute) or item["id"] != ids[absolute]:
-                return {}
-            order[absolute] = season, number
-        if not group["episodes"]:
-            return {}
-    return order if len(groups) > 1 and len(order) == len(ids) else {}
+                return set()
+    return starts if len(starts) > 1 and absolute == len(ids) else set()
 
 class TitleLookup:
     def __init__(self, cache: MetadataCache, token: Callable[[], str], request: Callable[..., Any]):
@@ -153,11 +164,10 @@ class TitleLookup:
 
     def _anime_order(self, series_id, token, ids, days):
         # Undated placeholders after the last scheduled episode do not affect its numbering.
-        fallback = _broadcast_order(days)
-        if fallback and fallback[max(fallback)][0] == 1:
-            return fallback
+        if not days or len(days) == max(days):
+            return _broadcast_order(days)
         if not self.cache.downloads_enabled or not ids:
-            return fallback
+            return {}
 
         def get(path):
             return self.request(f"{TMDB_BASE}/tv/{path}", {"Authorization": "Bearer " + token},
@@ -171,10 +181,10 @@ class TitleLookup:
                     if (group.get("type") == kind and group.get("group_count", 0) > 1
                             and re.fullmatch(r"[a-zA-Z0-9_-]+", group["id"]) and self.cache.downloads_enabled):
                         data = get("episode_group/" + group["id"])
-                        return _group_order(data["groups"], ids) or fallback
+                        return _broadcast_order(days, _group_starts(data["groups"], ids))
         except (ProviderError, KeyError, TypeError, ValueError, AttributeError):
             pass  # An optional order lookup must never discard the schedule.
-        return fallback
+        return {}
 
     def upcoming(self, series_id, today):
         """Use broadcast dates as supplied, without guessing time zones or weekly intervals."""
