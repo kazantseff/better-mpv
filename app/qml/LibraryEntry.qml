@@ -79,7 +79,7 @@ Popup {
     }
     onClosed: dismiss()
 
-    function begin(category, name, entry, fix = false) {
+    function begin(category, name, entry, fix = false, remove = false) {
         pick = null
         correcting = fix
         hasOverride = !!entry?.tmdbRef
@@ -90,11 +90,13 @@ Popup {
         watched.checked = !!entry?.watched
         watches.value = entry?.playCount || 1
         rating.score = entry?.personalRating || 0
-        removing = false
+        removing = remove
         error = ''
         open()
-        field.forceActiveFocus()
-        search()
+        if (!removing) {
+            field.forceActiveFocus()
+            search()
+        }
     }
 
     function save() {

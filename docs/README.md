@@ -54,6 +54,10 @@ Missing titles keep their category, cached artwork, progress and watch history. 
 
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
+Right-click any library card for **Details**. For a manually added title, choose
+**Edit entry** or **Remove from library**. Confirming removal deletes that entry
+and its score. Multi-selection and missing-file cleanup still apply only to missing files.
+
 With TMDB enabled and a token configured, the add and edit dialog searches TMDB after you pause for 350 ms with at least two characters. Partial titles and spelling variants may be sent to TMDB. Click a match, press Tab for the first match, or use ↑ and ↓ followed by Enter. Check the year and format, especially for remakes and anime films. Save to remember the exact TMDB release. Editing the text or changing category clears that selection. You can also save manually without selecting a match. When localized metadata is available, the title and artwork follow the interface language. The saved text remains searchable and available in the editor.
 
 Use the × beside the stars to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.

@@ -1892,6 +1892,46 @@ class WindowTests(unittest.TestCase):
         self.assertNotIn(key, app.components.catalog.cards)
         self.assertTrue(other.is_file())
 
+    def open_card_menu(self, card):
+        key = ("missing-card-" if card["missing"] else "library-card-") + card["id"]
+        area = self.find("objectName", key)
+        point = area.mapToScene(area.boundingRect().center()).toPoint()
+        QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, point)
+        QTest.qWait(50)
+        self.find("objectName", "card-details")
+
+    def test_manual_card_menu_edit_and_confirm_removal(self):
+        app = self.app
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.navigate("library")
+        title = "Необыкновенно длинное название вымышленного произведения " * 3
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            self.assertEqual(app.librarySize, 0)
+            for kind in ("movie", "series", "anime"):
+                self.assertFalse(app.saveEntry("", kind, title + kind, 0, 0))
+            QTest.qWait(60)
+            card = app.libraryCard(0)
+            self.open_card_menu(card)
+            self.click(self.find("objectName", "card-edit"))
+            field = self.find("objectName", "entry-title")
+            self.assertEqual(field.property("text"), card["folder"])
+            field.setProperty("text", "Edited")
+            self.click(self.find("objectName", "entry-save"))
+            self.assertEqual(app.components.catalog.cards[card["id"]]["folder"], "Edited")
+            for kind in ("movie", "series", "anime"):
+                app.navigate(kind)
+                QTest.qWait(60)
+                self.assertEqual(app.librarySize, 1)
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "card-remove"))
+                self.assertEqual(app.librarySize, 1)
+                self.click(self.find("text", "Подтвердить удаление"))
+                self.assertEqual(app.librarySize, 0)
+            app.navigate("library")
+
     def test_right_click_selection_removes_only_chosen_missing_titles(self):
         app = self.app
         folders, videos = [], []
@@ -1975,7 +2015,10 @@ class WindowTests(unittest.TestCase):
             QTest.qWait(40)
 
         right_click(2)
+        self.find("objectName", "card-details")
         self.assertFalse(any(item.objectName() == "remove-missing" for item in walk(self.window.contentItem())))
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(50)
         right_click(0)
         self.click(self.find("text", "Select"))
         self.click(self.find("title", "Sample 01"))
