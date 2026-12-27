@@ -138,6 +138,9 @@ class PlaybackControls(QObject):
         if self.embedded_video and key in VIDEO_KEYS:
             self.commands.send("keypress", {"key": key})
 
+    def set_shader(self, name: str) -> None:
+        self.commands.send("shader", {"name": name})
+
     def set_speed(self, speed):
         if 0.5 <= speed <= 3:
             self.commands.send("speed", {"value": speed})

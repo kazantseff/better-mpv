@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from config import number as number
 
+from .picture import artcnn_scale, current_shader
+
 if TYPE_CHECKING:
     from .ipc import MpvIpc
 
@@ -39,6 +41,9 @@ class PlayerState(TypedDict):
     embedded: NotRequired[bool]
     night: NotRequired[Any]
     levels: NotRequired[bool]
+    shader: str
+    artcnnScale: bool
+    pictureSupported: bool
 
 def has_label(filters: Any, label: str) -> bool:
     return isinstance(filters, list) and any(
@@ -49,7 +54,7 @@ SNAPSHOT_PROPERTIES = tuple("""sub-delay user-data/night-next path filename medi
     speed volume track-list user-data/better_mpv/sleep_remaining playlist-pos playlist-count
     pid aid sid vid pause mute sub-visibility vf af user-data/better_mpv/sleep_active
     user-data/better_mpv/intro_skip_active user-data/better_mpv/intro_skip_kind
-    user-data/better_mpv/watch_time""".split())
+    user-data/better_mpv/watch_time current-vo glsl-shaders width height osd-dimensions""".split())
 
 def read_snapshot(ipc: "MpvIpc", *, embedded: bool, process_id: int | None, level_label: str,
                   night_label: str) -> PlayerState:
@@ -104,6 +109,8 @@ def _snapshot(props: dict[str, Any], *, running: bool, connected: bool, process_
                        mute=bool(prop("mute")), aid=track_id("aid"), sid=track_id("sid"), vid=track_id("vid"),
                        sub_visibility=bool(prop("sub-visibility")), tracks=visible_tracks,
                        vf_active=has_label(prop("vf"), "censor_blur"), af_night=has_label(prop("af"), night_label),
+                       shader=current_shader(prop("glsl-shaders")), artcnnScale=artcnn_scale(props),
+                       pictureSupported=text("current-vo") in ("gpu", "gpu-next") and number(prop("width")) > 0,
                        sleep_active=bool(user_data("sleep_active")), sleep_remaining=sleep_remaining,
                        intro_skip_active=skip_active, intro_skip_kind=skip_kind,
                        watch_time=bool(user_data("watch_time")), playlist_pos=int(number(prop("playlist-pos"), -1)),

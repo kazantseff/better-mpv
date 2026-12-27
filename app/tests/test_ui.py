@@ -2316,6 +2316,38 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(app.fixMatch(key, ""))
         self.assertFalse(app.selectedOverview["tmdbRef"])
 
+    def test_picture_controls_follow_video_size_and_player_state(self):
+        self.app.navigate("player")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            self.raw.update(default_state())
+            self.app.components.now_playing.sync()
+            QTest.qWait(45)
+            self.assertFalse(any(i.objectName() == "video-picture" for i in walk(self.window.contentItem())))
+            self.raw.update(running=True, connected=True, embedded=True, idle=False, duration=7200,
+                            path="https://example.invalid/test.mkv", media_title="Очень длинное название " * 12,
+                            pictureSupported=True)
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            self.click(self.find("objectName", "video-picture"))
+            self.assertTrue(self.find("objectName", "shader-off").property("checked"))
+            self.assertIn("1,3", self.find("objectName", "artcnn-status").property("text"))
+            for name in ("soft", "sharp", "artcnn", "off"):
+                item = self.find("objectName", "shader-" + name)
+                self.click(item)
+                self.assertEqual(self.commands[-1], ("shader", {"name": name}))
+                self.raw.update(shader=name)
+                self.app.components.now_playing.sync()
+                self.assertTrue(item.property("checked"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            self.click(self.find("objectName", "video-fullscreen"))
+            self.raw.update(artcnnScale=True)
+            self.app.components.now_playing.sync()
+            self.click(self.find("objectName", "video-picture"))
+            self.assertIn("подходит", self.find("objectName", "artcnn-status").property("text"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            QTest.keyClick(self.window, Qt.Key_Escape)
+
     def test_hold_speed_mini_and_episode_switch(self):
         self.raw.update(embedded=True, speed=1.25)
         self.app.components.now_playing.sync()

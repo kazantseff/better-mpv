@@ -7,6 +7,7 @@ from i18n import tr
 from playback import has_label, number
 
 from .ipc import IpcError, MpvIpc, PlayerError
+from .picture import set_shader
 
 LEVEL_LABEL = "center_levels"
 LEVEL_FILTER = (f"@{LEVEL_LABEL}:lavfi=[acompressor=threshold=0.063:ratio=4:attack=5:"
@@ -16,7 +17,7 @@ SUB_DEFAULTS = {
     "sub-font": "Segoe UI", "sub-font-size": 40, "sub-color": "#FFFFFF", "sub-outline-size": 2, "sub-pos": 96,
     "sub-ass-override": "force"
 }
-FILE_ACTIONS = frozenset("boost speed levels sub_style sub_delay seek seek_by audio subtitle night_plan "
+FILE_ACTIONS = frozenset("boost speed levels shader sub_style sub_delay seek seek_by audio subtitle night_plan "
                          "visibility subtitles_toggle skip_accept skip_cancel next_episode".split())
 
 SIMPLE_COMMANDS = {
@@ -68,6 +69,8 @@ class PlayerCommands:
             ipc.command(["keypress", params["key"]])
         elif action in SIMPLE_COMMANDS:
             ipc.command(list(SIMPLE_COMMANDS[action]))
+        elif action == "shader":
+            set_shader(ipc, params["name"])
         elif action == "pause":
             ipc.command(["set_property", "pause", bool(params.get("paused"))])
         elif action in {"speed", "boost", "end_boost"}:

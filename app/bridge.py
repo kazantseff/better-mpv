@@ -270,6 +270,7 @@ class ControlBridge(QObject):
     selectSubtitle = action("selectSubtitle", lambda app: app.controls.select_subtitle, str)
     toggleSubtitles = command("toggleSubtitles", "subtitles_toggle")
     playerAction = action("playerAction", lambda app: app.controls.player_action, str)
+    setShader = action("setShader", lambda app: app.controls.set_shader, str)
     skipAccept = command("skipAccept", "skip_accept")
     skipCancel = command("skipCancel", "skip_cancel")
     nextEpisode = action("nextEpisode", lambda app: app.controls.next_episode)
