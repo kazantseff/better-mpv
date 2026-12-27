@@ -2206,6 +2206,39 @@ class WindowTests(unittest.TestCase):
         self.find("text", "Release calendar")
         self.find("text", "No shows followed yet")
 
+    def test_calendar_refreshes_old_numbering_and_keeps_new_labels_offline(self):
+        from datetime import date, timedelta
+        from unittest.mock import patch
+
+        app = self.app
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        self.assertFalse(app.saveEntry("", "anime", "Длинное название " * 7, 0, 0, "tv:72"))
+        app.navigate("anime")
+        key = app.libraryCard(0)["id"]
+        app.followReleases(key, True)
+        today = date.today()
+        old = dict(day=today.isoformat(), label="S01E11")
+        app.components.preferences.save("air_dates", {"72": dict(episodes=[old], updated=time.time())})
+        episodes = [dict(season_number=1, episode_number=i + 1, id=100 + i,
+                         air_date=(today + timedelta(days=7 * (i - 10) - (365 if i < 10 else 0))).isoformat())
+                    for i in range(12)]
+        show = dict(id=72, original_language="ja", genres=[dict(id=16)], number_of_seasons=1)
+        app.tmdb._token = lambda: "test"
+        with patch.object(app.tmdb.lookup, "request", side_effect=[show, dict(episodes=episodes), {"results": []}]):
+            app.navigate("calendar")
+            self.wait_for(lambda: not app.releases.busy)
+        self.assertEqual(app.releases.rows[0]["label"], "S02E01")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.find("text", "S02E01")
+            self.click(self.find("objectName", "release-toggle-0"))
+            self.find("text", "S02E02")
+            self.click(self.find("objectName", "release-summary-0"))
+        app.setFeature("online", False)
+        self.assertEqual(app.releases.rows[0]["episodes"][1]["label"], "S02E02")
+
     def test_calendar_sorts_followed_shows_and_keeps_dates_offline(self):
         from datetime import date, timedelta
         from tmdb import ProviderError

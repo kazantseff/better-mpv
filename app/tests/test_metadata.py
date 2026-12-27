@@ -58,13 +58,63 @@ class MetadataTests(unittest.TestCase):
             self.assertTrue(_download_file("https://example.invalid", destination))
             self.assertEqual(destination.read_bytes(), b"ab")
 
+    def test_calendar_splits_continuous_anime_numbers_without_splitting_short_breaks(self):
+        from datetime import date, timedelta
+        from tmdb import ProviderError
+
+        self.meta._token.return_value = "synthetic"
+        start = date(2031, 1, 1)
+        dates = [start + timedelta(days=offset + 7 * i)
+                 for offset, size in [(0, 10), (340, 13), (820, 9), (980, 4)] for i in range(size)]
+        episodes = [dict(id=100 + i, season_number=1, episode_number=i, air_date=day.isoformat())
+                    for i, day in enumerate(dates, 1)]
+        details = dict(id=19, original_language="ja", genres=[dict(id=16)],
+                       next_episode_to_air=episodes[-4], number_of_seasons=1)
+
+        def schedule(show, response, *extra):
+            with patch("tmdb.http_json", side_effect=[show, dict(episodes=episodes), response, *extra]):
+                return self.meta.upcoming(19, dates[-4])
+
+        expected = [dict(day=d.isoformat(), label=f"S03E{i:02}") for i, d in enumerate(dates[-4:], 10)]
+        self.assertEqual(schedule(details, {"results": []}), expected)
+        self.assertEqual(schedule(details, ProviderError("HTTP 503")), expected)
+        group = dict(id="abc123", type=7, group_count=3)
+        groups = [dict(order=i, episodes=episodes[a:b])
+                  for i, (a, b) in enumerate([(0, 10), (10, 23), (23, len(episodes))], 1)]
+        # A TV order can supply a split even if broadcast dates are incomplete.
+        groups.append(dict(order=0, episodes=[dict(id=1010, season_number=0)]))
+        episodes[22]["air_date"] = None
+        self.assertEqual(schedule(details, {"results": [group]}, {"groups": groups}), expected)
+        groups[2]["episodes"].pop(0)
+        self.assertEqual(schedule(details, {"results": [group]}, {"groups": groups})[0]["label"], "S01E33")
+        episodes[22]["air_date"] = dates[22].isoformat()
+        episodes.append(dict(id=211, season_number=1, episode_number=len(episodes) + 1, air_date=None))
+        self.assertEqual(schedule(details, {"results": []}), expected)
+        for other in (dict(details, original_language="en"), dict(details, genres=[])):
+            self.assertEqual(schedule(other, {})[0]["label"], "S01E33")
+
+    def test_calendar_keeps_single_run_and_restarts_at_second_anime_season(self):
+        from datetime import date, timedelta
+
+        self.meta._token.return_value = "synthetic"
+        start = date(2031, 1, 1)
+        episodes = [dict(id=i, season_number=1, episode_number=i,
+                         air_date=(start + timedelta(days=7 * i)).isoformat()) for i in range(1, 21)]
+        show = dict(id=19, number_of_seasons=1, original_language="ja", genres=[dict(id=16)])
+        with patch("tmdb.http_json", side_effect=[show, dict(episodes=episodes), {"results": []}]):
+            self.assertEqual(self.meta.upcoming(19, start)[-1]["label"], "S01E20")
+        episodes[-1]["air_date"] = date(2032, 1, 1).isoformat()
+        with patch("tmdb.http_json", side_effect=[show, dict(episodes=episodes), {"results": []}]):
+            self.assertEqual(self.meta.upcoming(19, start)[-1]["label"], "S02E01")
+
     def test_upcoming_episodes_include_today_and_deduplicate_the_next_air_date(self):
         from datetime import date
         self.meta._token.return_value = "synthetic"
         today = date(2035, 6, 8)
         first = dict(season_number=2, episode_number=4, air_date="2035-06-08")
         future = dict(season_number=3, episode_number=1, air_date="2035-12-01")
-        details = dict(id=19, next_episode_to_air=first, number_of_seasons=3,
+        details = dict(id=19, next_episode_to_air=first, number_of_seasons=3, original_language="ja",
+                       genres=[dict(id=16)],
                        seasons=[dict(season_number=3, air_date=future["air_date"])])
         second = dict(episodes=[first, dict(first, episode_number=3, air_date="2035-06-07"),
                                 dict(first, episode_number=5, air_date=None)])
