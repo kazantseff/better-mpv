@@ -22,6 +22,25 @@ def reply(**fields):
     return BytesIO(json.dumps(fields).encode())
 
 
+class CollectionTests(unittest.TestCase):
+    def test_aliases_ids_unknown_years_and_media_formats(self):
+        from recommendations.cards import fresh_picks
+
+        def pick(title, year=2020, media='tv', **extra):
+            return dict(title=title, year=year, kind='anime', format=media, **extra)
+
+        library = [dict(kind='series', displayTitle='Local', originalTitle='雲の駅',
+                        folder='Cloud_Station.2020.1080p', year=0)]
+        backlog = [pick('Saved', tmdbRef='tv:42'), pick('Manual', year=''),
+                   pick('Alternate', originalTitle='遠い町')]
+        repeats = [pick('Cloud Station'), pick('Translation', originalTitle='雲の駅'),
+                   pick('Other', tmdbRef='tv:42'), pick('MANUAL'), pick('遠い町')]
+        keep = [pick('Cloud Station', 2021), pick('Manual', media='movie'),
+                pick('Saved', tmdbRef='tv:43')]
+        self.assertEqual(fresh_picks(repeats + keep, library, backlog), keep)
+        self.assertEqual(fresh_picks([pick('Renamed', tmdbRef='tv:43')], [], [], [('First', keep)]), [])
+
+
 class PlanTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -210,7 +229,7 @@ class PlanTests(unittest.TestCase):
         hit = dict(name="Tide", first_air_date="2015-03-04", poster_path="/x.jpg", id=11)
         with patch("recommendations.cards.http_json", return_value={"results": [hit]}):
             enrich(card, provider)
-        provider._fetch_details.assert_called_once_with(11, "test", "tv")
+        provider._fetch_details.assert_called_once_with(11, "test", "tv", report_errors=True)
         self.assertEqual(card["genres"], ["Драма", "Мультфильм"])
         self.assertEqual(card["genreLocale"], "ru-RU")
         self.assertTrue(card["poster"].endswith("/x.jpg"))
@@ -240,6 +259,61 @@ class PlanTests(unittest.TestCase):
         with patch("recommendations.cards.http_json", return_value={"results": [hit, dict(hit, id=12)]}):
             enrich(card, provider)
         self.assertFalse(card["poster"] or card["url"])
+
+    def test_readable_recommendation_title_preserves_native_alias_and_key(self):
+        item = dict(kind="anime", title="星の港", original_title="Harbor of Stars", year=2015,
+                    format="tv", synopsis="short", why="match")
+        card = parse_cards(json.dumps([item]))[0]
+        self.assertEqual((card["title"], card["originalTitle"]), ("Harbor of Stars", "星の港"))
+        card = parse_cards(json.dumps([dict(item, original_title=item["title"])]))[0]
+        key = card["key"]
+        provider = Mock(settings={"features": {"online": True}}, locale="en-US")
+        provider._token.return_value = "test"
+        hit = dict(name="Star Port", original_name=item["title"], first_air_date="2015-03-04",
+                   poster_path="/x.jpg", genres=["Drama"], id=11)
+        with patch("recommendations.cards.http_json", return_value={"results": [hit]}):
+            enrich(card, provider)
+        self.assertEqual((card["title"], card["originalTitle"], card["key"]), ("Star Port", "星の港", key))
+
+    def test_saved_release_reports_transient_detail_failure_only_for_recommendations(self):
+        from tmdb import MetadataService, ProviderError
+
+        provider = MetadataService({"control_dir": str(self.plan.store.path.parent), "language": "en"})
+        provider._token = lambda: "test"
+        card = dict(kind="series", title="Sunrise", year=2015, format="tv", tmdbRef="tv:42")
+        with patch.object(provider.lookup, "request", side_effect=ProviderError("HTTP 503")):
+            self.assertIsNone(provider.lookup.fetch_details(42, "test"))
+            self.assertEqual(enrich(card, provider), "temporary")
+        with patch.object(provider.lookup, "request", side_effect=ProviderError("HTTP 401")) as fetch:
+            self.assertEqual(enrich(card, provider), "token")
+            fetch.assert_called_once()
+        with patch.object(provider.lookup, "request", return_value={"id": 42, "poster_path": "/sun.jpg"}):
+            enrich(card, provider)
+        self.assertTrue(card["poster"].endswith("/sun.jpg"))
+
+    def test_poster_search_survives_temporary_errors_and_keeps_good_artwork(self):
+        from tmdb import ProviderError
+
+        item = dict(kind="anime", title="Blue Marbles", original_title="青いビー玉", year=2015,
+                    format="tv", synopsis="short", why="match")
+        provider = Mock(settings={"features": {"online": True}}, locale="en-US", cache_epoch=1)
+        provider._token.return_value = "test"
+        provider._fetch_details.side_effect = ProviderError("network error: TimeoutError")
+        hit = dict(name=item["original_title"], first_air_date="2015-03-04", poster_path="/cover.jpg", id=11)
+        card = parse_cards(json.dumps([item]))[0]
+        with patch("recommendations.cards.http_json", side_effect=[
+                ProviderError("HTTP 503"), {"results": [hit]}]) as fetch:
+            enrich(card, provider)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(parse_qs(urlsplit(fetch.call_args.args[0]).query)["query"], [item["original_title"]])
+        self.assertEqual(card["tmdbRef"], "tv:11")
+        self.assertTrue(card["poster"].endswith("/cover.jpg"))
+        for code in (401, 403, 429):
+            card = parse_cards(json.dumps([item]))[0]
+            with patch("recommendations.cards.http_json", side_effect=ProviderError(f"HTTP {code}")) as fetch:
+                enrich(card, provider)
+            fetch.assert_called_once()
+            self.assertFalse(card["poster"])
 
     def test_untrusted_output_and_optional_metadata(self):
         item = dict(kind="movie", title="Synthetic Tide", year=2015, format="movie",

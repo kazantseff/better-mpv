@@ -52,25 +52,79 @@ Column {
     }
 
     RemoveTitles { id: removal }
+    LibraryEntry { id: editor }
     Popup {
         id: actions
         parent: Overlay.overlay
         property var target: ({})
         readonly property bool chosen: libraryPage.includesTitle(target.id)
         function remove() {
-            const titles = chosen ? libraryPage.selected : [target]
-            close()
-            removal.ask(titles)
+            if (target.fileless) {
+                close()
+                editor.begin(target.kind, target.folder, target, false, true)
+            } else if (target.missing) {
+                close()
+                removal.ask(chosen ? libraryPage.selected : [{id: target.id, title: target.displayTitle}])
+            }
         }
         padding: 6; margins: 8; focus: true
-        width: Math.max(selectTitle.implicitWidth, removeTitle.implicitWidth) + 2 * padding
+        width: contentItem.implicitWidth + 2 * padding
         background: Rectangle { radius: T.radiusLg; color: T.panel; border.color: T.raisedHover }
-        onOpened: selectTitle.forceActiveFocus()
+        onOpened: (target.missing ? selectTitle : details).forceActiveFocus()
         contentItem: ColumnLayout {
             spacing: 2
             Keys.onDeletePressed: actions.remove()
+            RatingStars {
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                compact: true
+                score: actions.target.personalRating || 0
+                onPicked: value => {
+                    actions.close()
+                    app.rateTitle(actions.target.id, value)
+                }
+            }
+            UiButton {
+                id: details
+                objectName: 'card-details'
+                Layout.fillWidth: true
+                flatStyle: true; alignStart: true
+                text: T.t('Подробнее')
+                glyph: 'info'
+                onClicked: {
+                    actions.close()
+                    app.openShow(actions.target.id)
+                }
+            }
+            UiButton {
+                objectName: 'card-follow'
+                readonly property bool following: app.following.includes(actions.target.id)
+                visible: !!actions.target.id && actions.target.kind !== 'movie' &&
+                         !(actions.target.tmdbRef || '').startsWith('movie:')
+                Layout.fillWidth: true
+                flatStyle: true; alignStart: true
+                text: following ? T.t('Перестать следить') : T.t('Следить за выходом')
+                glyph: following ? 'notifications_active' : 'notifications_none'
+                onClicked: {
+                    actions.close()
+                    app.followReleases(actions.target.id, !following)
+                }
+            }
+            UiButton {
+                objectName: 'card-edit'
+                visible: !!actions.target.fileless
+                Layout.fillWidth: true
+                flatStyle: true; alignStart: true
+                text: T.t('Изменить запись')
+                glyph: 'edit'
+                onClicked: {
+                    actions.close()
+                    editor.begin(actions.target.kind, actions.target.folder, actions.target)
+                }
+            }
             UiButton {
                 id: selectTitle
+                visible: !!actions.target.missing
                 objectName: 'select-missing'
                 Layout.fillWidth: true
                 flatStyle: true; alignStart: true
@@ -78,12 +132,12 @@ Column {
                 glyph: actions.chosen ? 'check_box' : 'check_box_outline_blank'
                 onClicked: {
                     actions.close()
-                    libraryPage.toggle(actions.target)
+                    libraryPage.toggle({id: actions.target.id, title: actions.target.displayTitle})
                 }
             }
             UiButton {
-                id: removeTitle
-                objectName: 'remove-missing'
+                visible: !!actions.target.missing || !!actions.target.fileless
+                objectName: actions.target.fileless ? 'card-remove' : 'remove-missing'
                 Layout.fillWidth: true
                 flatStyle: true; alignStart: true
                 text: actions.chosen && libraryPage.selected.length > 1
@@ -99,8 +153,8 @@ Column {
         required property var card
         property real highlightHeight: height
         anchors.fill: parent
-        visible: !!card.missing
-        objectName: 'missing-card-' + (card.id || '')
+        visible: !!card.id && (!libraryPage.selecting || !!card.missing)
+        objectName: (card.missing ? 'missing-card-' : 'library-card-') + (card.id || '')
         readonly property bool chosen: libraryPage.includesTitle(card.id)
         acceptedButtons: libraryPage.selecting ? Qt.LeftButton | Qt.RightButton : Qt.RightButton
         cursorShape: Qt.PointingHandCursor
@@ -111,7 +165,7 @@ Column {
                 return
             }
             const point = mapToItem(actions.parent, mouse.x, mouse.y)
-            actions.target = title
+            actions.target = card
             actions.x = point.x
             actions.y = point.y
             actions.open()
@@ -168,8 +222,9 @@ Column {
             function onSearchChanged() { reset() }
             function onLibraryShowsChanged() {
                 if (!libraryPage.selecting && !actions.visible) return
+                actions.close()
+                if (!libraryPage.selecting) return
                 const missing = app.missingTitles()
-                if (actions.visible && !missing.some(item => item.id === actions.target.id)) actions.close()
                 libraryPage.selected = missing.filter(item => libraryPage.includesTitle(item.id))
             }
         }

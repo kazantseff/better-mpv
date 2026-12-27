@@ -155,14 +155,20 @@ class TitleLookup:
                 add(episode)
         return [episodes[key] for key in sorted(episodes)]
 
-    def fetch_details(self, tmdb_id: int, token: str, category="tv") -> dict[str, Any] | None:
+    def fetch_details(self, tmdb_id: int, token: str, category="tv", *, report_errors=False) -> dict[str, Any] | None:
+        failure = None
         headers = {"Authorization": "Bearer " + token}
         for language in ["en-US"] if self.cache.language == "en" else ["ru-RU", "en-US"]:
             try:
                 data = self.request(f"{TMDB_BASE}/{category}/{tmdb_id}?language={language}", headers,
                                     timeout=self.cache.timeout)
-            except ProviderError:
+            except ProviderError as exc:
+                if report_errors and str(exc).startswith("HTTP 4"):
+                    raise
+                failure = exc
                 continue
             if isinstance(data, dict) and data.get("id"):
                 return data
+        if report_errors and failure:
+            raise failure
         return None

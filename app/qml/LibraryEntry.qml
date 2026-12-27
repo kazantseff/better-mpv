@@ -79,7 +79,7 @@ Popup {
     }
     onClosed: dismiss()
 
-    function begin(category, name, entry, fix = false) {
+    function begin(category, name, entry, fix = false, remove = false) {
         pick = null
         correcting = fix
         hasOverride = !!entry?.tmdbRef
@@ -90,11 +90,13 @@ Popup {
         watched.checked = !!entry?.watched
         watches.value = entry?.playCount || 1
         rating.score = entry?.personalRating || 0
-        removing = false
+        removing = remove
         error = ''
         open()
-        field.forceActiveFocus()
-        search()
+        if (!removing) {
+            field.forceActiveFocus()
+            search()
+        }
     }
 
     function save() {
@@ -103,7 +105,7 @@ Popup {
             return
         }
         error = backlogMode ? app.recommendations.addManual(kind, field.text, reference ? selectedHit : {}) :
-                app.saveEntry(key, kind, field.text, watched.checked ? watches.value : 0, watched.checked ? rating.score : 0,
+                app.saveEntry(key, kind, field.text, watched.checked ? watches.value : 0, rating.visible ? rating.score : 0,
                               reference, pick?.key || '', pick?.why || '')
         if (!error) close()
     }
@@ -302,7 +304,7 @@ Popup {
         }
         PersonalRating {
             id: rating
-            visible: !editor.correcting && watched.checked
+            visible: !editor.correcting && !editor.backlogMode && (watched.checked || !!editor.key)
             enabled: !editor.removing
             onPicked: value => score = value
         }
@@ -311,8 +313,7 @@ Popup {
             text: editor.backlogMode ? (editor.error || T.t('Выберите совпадение или введите название вручную. Год можно указать в скобках.')) :
                   editor.correcting ? (editor.error || (app.features.online ? T.t('Выберите совпадение в TMDB') : T.t('Включите загрузку TMDB в настройках.'))) :
                   editor.removing ? T.t('Удалить запись и личную оценку из библиотеки?') :
-                  editor.error || (rating.score && !watched.checked ? T.t('При сохранении оценка будет снята.') :
-                  T.t('Запись сохранится без видеофайла. Время просмотра не изменится.'))
+                  editor.error || T.t('Запись сохранится без видеофайла. Время просмотра не изменится.')
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: editor.error || editor.removing ? T.danger : T.muted

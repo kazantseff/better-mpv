@@ -8,6 +8,18 @@ from chatgpt import STORAGE_ERRORS, ProtectedFile
 from i18n import tr
 from tmdb import IMAGE_BASE, normalize_title
 
+def library_release(view):
+    """Resolve local aliases and release year for both backlog moves and pick filtering."""
+    ref = view.get("catalogRef", "")
+    folder = normalize_title(view["folder"].replace("_", " "))
+    folder = re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web dl|webrip)\b", folder)[0].strip()
+    match = re.fullmatch(r"(.+) ((?:18|19|20|21)\d\d)", folder)
+    year = view["year"] or (int(match[2]) if match else 0)
+    aliases = {normalize_title(view["displayTitle"]), normalize_title(view["originalTitle"])}
+    if not ref:
+        aliases.add(match[1] if match else folder)
+    return ref, year, aliases - {""}
+
 def library_matches(cards, views):
     """Match only playable, unambiguous releases. Explicitly conflicting IDs always win over names."""
     by_ref: dict[str, set[str]] = {}
@@ -16,17 +28,10 @@ def library_matches(cards, views):
         if view.get("missing") or view.get("fileless"):
             continue
         key = view["id"]
-        ref = view.get("catalogRef", "")
+        ref, year, aliases = library_release(view)
         if ref:
             by_ref.setdefault(ref, set()).add(key)
-        folder = normalize_title(view["folder"].replace("_", " "))
-        folder = re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web dl|webrip)\b", folder)[0].strip()
-        match = re.fullmatch(r"(.+) ((?:18|19|20|21)\d\d)", folder)
-        year = view["year"] or (int(match[2]) if match else 0)
-        aliases = {normalize_title(view["displayTitle"]), normalize_title(view["originalTitle"])}
-        if not ref:
-            aliases.add(match[1] if match else folder)
-        for name in aliases - {""}:
+        for name in aliases:
             by_name.setdefault((view["kind"], name), []).append((key, year, ref))
 
     moves = []

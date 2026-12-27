@@ -42,7 +42,7 @@ Rectangle {
         hue: card.index
         objectName: 'pick-poster-' + card.index
         path: card.details.posterUrl || ''
-        title: card.modelData.title
+        title: card.pick.title
         imageRadius: T.radius
         HoverHandler { id: posterHover }
         ToolTip.visible: posterHover.hovered && typographic && (!app.features.online || !!card.details.needsToken)
@@ -67,7 +67,7 @@ Rectangle {
                 font.bold: true
             }
             Copy {
-                text: card.modelData.title
+                text: card.pick.title
                 color: T.ink
                 font.bold: true
                 font.pixelSize: 20

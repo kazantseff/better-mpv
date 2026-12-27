@@ -235,7 +235,7 @@ class EntryEditor:
 
     def rate_title(self, key, score):
         view = self.catalog.cards.get(key)
-        if not view or not 0 <= score <= 10 or (view["fileless"] and not view["watched"]):
+        if not view or not 0 <= score <= 10:
             return
         try:
             self.repository.rate(key, score)
@@ -268,7 +268,7 @@ class EntryEditor:
         """Return a localized error to the editor, or an empty string on success."""
         title = title.strip()
         if (kind not in ("series", "movie", "anime") or not 0 < len(title) <= 200 or not 0 <= watch_count <= 9999
-                or not 0 <= score <= 10 or (score and not watch_count) or os.path.isabs(title) or "\\" in title):
+                or not 0 <= score <= 10 or (score and not watch_count and not key) or os.path.isabs(title) or "\\" in title):
             return tr("Проверьте название и оценку")
         if tmdb_ref and (not re.fullmatch(r"(movie|tv):[1-9][0-9]{0,9}", tmdb_ref) or
                          (kind != "anime" and tmdb_ref.startswith("movie:") != (kind == "movie"))):

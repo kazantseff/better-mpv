@@ -248,6 +248,74 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(app.page, "anime")
             self.assertEqual(app.librarySize, 0)
 
+    def test_recommendation_recovers_posters_without_another_generation(self):
+        from unittest.mock import patch
+        from PySide6.QtGui import QImage
+        from chatgpt import PRESETS
+        from tmdb import ProviderError
+
+        app = self.app
+        api = app.recommendations
+        app.setLanguage('en')
+        api.plan.store.save(dict(client_id='sample', tokens={'test': True}))
+        api.profile.save(dict(include_history=True))
+        requests = []
+        title = 'Длинное русское название ' * 4 + 'Луна'
+        def fake(action, cancel, payload=None, **kwargs):
+            if action == 'models':
+                return dict(client='sample', models=list(PRESETS))
+            requests.append(json.loads(payload['input'][0]['content']))
+            return json.dumps([dict(kind='anime', format='tv', title=title, year=2012,
+                                    synopsis='Story', why='Reason', genres=['Drama'])])
+        def download(url, destination):
+            image = QImage(112, 168, QImage.Format_RGB32)
+            image.fill(0xff126e80)
+            return image.save(str(destination))
+        api.plan.run = fake
+        self.click(self.find('objectName', 'recommendations-open'))
+        self.wait_for(lambda: api.state['modelReady'])
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            self.find('text', 'Picks for you')
+        self.find('objectName', 'recommendation-prompt').setProperty('text', 'Something new')
+        hit = dict(id=14, name=title, first_air_date='2012-01-01', poster_path='/sky.jpg',
+                   vote_average=8, genres=[dict(name='Adventure')])
+        with patch.object(app.tmdb, '_token', return_value='test'), \
+                patch('recommendations.cards.http_json', side_effect=[
+                    ProviderError('HTTP 503'), ProviderError('HTTP 503'), {'results': [hit]}]) as search, \
+                patch('tmdb._download_file', side_effect=download) as fetch:
+            self.click(self.find('text', 'Get picks'))
+            self.wait_for(lambda: bool(api.results))
+            self.wait_for(lambda: search.call_count >= 2)
+            QTest.qWait(120)
+            poster = self.find('objectName', 'pick-poster-0')
+            self.wait_for(lambda: poster.property('path').startswith('file:') and not poster.property('typographic'))
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(50)
+                info = self.find('objectName', 'pick-info-0').property('text')
+                self.assertIn('★ 8.0', info)
+                self.assertFalse(poster.property('typographic'))
+            fetch.assert_called_once()
+            self.assertEqual(len(requests), 1)
+
+    def test_saved_pick_displays_readable_title_without_changing_bookmark(self):
+        from recommendations import parse_cards
+        app = self.app
+        api = app.recommendations
+        card = parse_cards(json.dumps([dict(title="星の港", year=2015, format="tv", kind="anime",
+                                            synopsis="Synopsis", why="Original reason")]))[0]
+        card.update(tmdbRef="tv:42", genres=["Drama"])
+        api._finish(dict(prompt="Test", cards=[card]))
+        api.setSaved(card["key"], True)
+        app.tmdb._token = lambda: "test"
+        app.tmdb._fetch_details = lambda *args, **kwargs: dict(name="Star Port")
+        app.navigate("backlog")
+        self.wait_for(lambda: any(i.property("text") == "Star Port" for i in walk(self.window.contentItem())))
+        self.assertEqual(api.backlogKeys, [card["key"]])
+        self.assertEqual(api.backlog[0]["title"], "星の港")
+
     def test_recommendation_artwork_for_older_cards_and_offline_cache(self):
         from unittest.mock import patch
         from PySide6.QtGui import QImage
@@ -266,7 +334,7 @@ class WindowTests(unittest.TestCase):
             image = QImage(112, 168, QImage.Format_RGB32)
             image.fill(0xff126e80)
             return image.save(str(destination))
-        app.tmdb._fetch_details = lambda *args: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
+        app.tmdb._fetch_details = lambda *args, **kwargs: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
         with patch("recommendations.cards.http_json", return_value={"results": [hit]}), \
                 patch("tmdb._download_file", side_effect=download) as fetch:
             app.navigate("backlog")
@@ -320,6 +388,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "taste-remove-1"))
         self.assertEqual(api.state["requestPicks"], [[], cards])
         for i in range(5):
+            api.newConversation()
             api._finish(dict(prompt=str(i), cards=cards))
         self.assertEqual(api.state["requests"], list("01234"))
         self.assertEqual(api.state["requestPicks"], [cards] * 5)
@@ -388,6 +457,119 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(api.profile.read()["feedback"], [])
         self.assertEqual(api.profile.read()["requests"], ["А", "Б"])
 
+    def test_recommendations_follow_category_and_library_stays_global(self):
+        from chatgpt import PRESETS
+        app = self.app
+        api = app.recommendations
+        api.plan.store.save(dict(client_id="sample", tokens={"test": True}))
+        api.setHistory(False)
+        requests, previews = [], []
+        api.previewReady.connect(previews.append)
+        title = "Необыкновенно длинное название вымышленного произведения " * 2
+        kinds = [("anime", "tv"), ("anime", "movie"), ("movie", "movie"), ("series", "tv")]
+
+        def fake(action, cancel, payload=None):
+            if action == "models":
+                return dict(client="sample", models=list(PRESETS))
+            requests.append(json.loads(payload["input"][0]["content"]))
+            choices = kinds if requests[-1]["request"] != "Other" else [("anime", "tv"), ("movie", "tv")]
+            return json.dumps([dict(title=title + str(len(requests)) + str(i), year=2015,
+                                    kind=k, format=f, synopsis="Сюжет", why="Причина")
+                               for i, (k, f) in enumerate(choices)])
+
+        api.plan.run = fake
+        for page in ("anime", "movie", "series", "library"):
+            app.navigate(page)
+            QTest.qWait(60)
+            self.click(self.find("objectName", "recommendations-open"))
+            self.wait_for(lambda: not api.state["busy"])
+            prompt = self.find("objectName", "recommendation-prompt")
+            self.assertFalse(prompt.property("text") or api.lastPrompt or api.results)
+            category = "" if page == "library" else page
+            self.assertEqual(api.category, category)
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(40)
+                self.find("text", "Рекомендации для вас")
+                if category:
+                    self.find("objectName", "recommendation-category")
+            api.preview("Start", False)
+            self.wait_for(lambda: not api.state["busy"])
+            prompt.setProperty("text", "Start")
+            self.click(self.find("text", "Подобрать"))
+            self.wait_for(lambda: not api.state["busy"])
+            self.assertEqual(json.loads(previews[-1]), requests[-1])
+            self.assertEqual(requests[-1].get("category", ""), category)
+            self.assertNotIn("conversation", requests[-1])
+            expected = [pair for pair in kinds if not category or pair[0] == category]
+            self.assertEqual([(c["kind"], c["format"]) for c in api.results], expected)
+            for width, height in ((1400, 900), (1020, 700)):
+                self.window.resize(width, height)
+                QTest.qWait(50)
+                label = self.find("text", api.results[0]["title"])
+                self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
+            if page == "movie":
+                api.continueRequest(0)
+                self.assertEqual(api.results[0]["kind"], "movie")
+                api.ask("Other", False)
+                self.wait_for(lambda: not api.state["busy"])
+                self.assertEqual(requests[-1]["category"], page)
+                self.assertEqual(requests[-1]["conversation"][0]["picks"][0]["kind"], "movie")
+                self.assertEqual(api.state["error"], "category")
+                self.assertEqual(api.results[0]["kind"], "movie")
+            prompt.setProperty("text", "Unsent")
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            QTest.qWait(50)
+
+    def test_new_picks_exclude_current_library_and_backlog_without_sharing(self):
+        from chatgpt import PRESETS
+
+        app = self.app
+        api = app.recommendations
+        app.journal.save_entry('', 'series', 'Manual entry', 0, 0)
+        app.components.scans.reload(True, True)
+        api.plan.store.save(dict(client_id='sample', tokens={'test': True}))
+        api.setHistory(False)
+        self.assertEqual(api.addManual('series', 'Saved series (2000)', {}), '')
+        requests = []
+        started = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def fake(action, cancel, payload=None):
+            if action == 'models':
+                return dict(client='sample', models=list(PRESETS))
+            requests.append(json.loads(payload['input'][0]['content']))
+            titles = ['Sample 00', 'Manual entry', 'Saved series', 'Just added']
+            if len(requests) == 1:
+                started.set()
+                release.wait(4)
+                titles.append('Fresh')
+            return json.dumps([dict(title=name, kind='series', year=2000, format='tv',
+                                    synopsis='Story', why='Reason') for name in titles])
+
+        api.plan.run = fake
+        self.click(self.find('objectName', 'recommendations-open'))
+        self.wait_for(lambda: api.state['modelReady'])
+        api.ask('Start', False)
+        self.wait_for(started.is_set)
+        self.assertEqual(api.addManual('series', 'Just added', {}), '')
+        release.set()
+        self.wait_for(lambda: not api.state['busy'])
+        self.assertEqual([c['title'] for c in api.results], ['Fresh'])
+        self.assertEqual(api.state['requestPicks'], [api.results])
+        prompt = self.find('objectName', 'recommendation-prompt')
+        prompt.setProperty('text', 'Next')
+        self.click(self.find('text', 'Уточнить'))
+        self.wait_for(lambda: not api.state['busy'])
+        self.assertEqual(api.state['error'], 'no_fresh')
+        self.assertEqual(api.state['requests'], ['Start'])
+        self.assertEqual(prompt.property('text'), 'Next')
+        self.assertEqual([c['title'] for c in api.results], ['Fresh'])
+        self.assertEqual(len(requests), 2)
+        for name in ('Sample 00', 'Manual entry', 'Saved series', 'Just added', 'viewing'):
+            self.assertNotIn(name, str(requests))
+
     def test_conversational_picks_preview_retries_and_fresh_start(self):
         from chatgpt import PRESETS
         api = self.app.recommendations
@@ -419,7 +601,7 @@ class WindowTests(unittest.TestCase):
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(50)
-            self.find("text", "Пять рекомендаций для вас")
+            self.find("text", "Рекомендации для вас")
         send("Кино про путешествия")
         self.assertNotIn("conversation", requests[0])
         self.assertEqual(prompt.property("text"), "")
@@ -545,10 +727,11 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not api.state["busy"])
         self.assertEqual(requests[-1]["viewing"]["personal_ratings"][0]["score"], 8)
         self.assertTrue(requests[-1]["viewing"]["saved_titles"][0]["is_watched"])
+        self.assertEqual([card["title"] for card in api.results], [title + str(i) for i in range(1, 5)])
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(70)
-            label = self.find("text", title + "0")
+            label = self.find("text", title + "1")
             self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
             self.assertGreater(self.find("objectName", "recommendation-results").height(), 200)
         self.click(self.find("text", "Больше похожего"))
@@ -559,10 +742,12 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not api.state["busy"])
         self.assertNotIn("viewing", requests[-1])
         self.assertEqual(requests[-1]["previous_requests"], ["Сериал", "Сериал"])
+        self.assertNotIn(title + "0", [card["title"] for card in api.results])
         self.assertEqual(requests[-1]["feedback"][0]["vote"], 1)
         self.assertNotIn("request_picks", requests[-1])
+        self.assertEqual(api.state["requestPicks"][0][0]["title"], title + "0")
         self.click(self.find("text", "Мои вкусы"))
-        self.click(self.find("objectName", "taste-request-2"))
+        self.click(self.find("objectName", "taste-request-1"))
         self.assertTrue(self.find("text", "Больше похожего").property("checked"))
         self.click(self.find("text", "Не для меня"))
         QTest.keyClick(self.window, Qt.Key_Escape)
@@ -1707,6 +1892,119 @@ class WindowTests(unittest.TestCase):
         self.assertNotIn(key, app.components.catalog.cards)
         self.assertTrue(other.is_file())
 
+    def open_card_menu(self, card):
+        key = ("missing-card-" if card["missing"] else "library-card-") + card["id"]
+        area = self.find("objectName", key)
+        point = area.mapToScene(area.boundingRect().center()).toPoint()
+        QTest.mouseClick(self.window, Qt.RightButton, Qt.NoModifier, point)
+        QTest.qWait(50)
+        self.find("objectName", "card-details")
+
+    def test_card_menu_follows_series_and_anime_but_skips_movies(self):
+        from journal import Journal
+        app = self.app
+        app.navigate("library")
+        QTest.qWait(60)
+        card = app.libraryCard(0)
+        self.open_card_menu(card)
+        self.click(self.find("objectName", "card-follow"))
+        self.assertIn(card["id"], app.following)
+        self.open_card_menu(card)
+        self.click(self.find("text", "Перестать следить"))
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.tmdb.upcoming = lambda number, day: [dict(day=day.isoformat(), label="S02E03")]
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            for kind, ref in (("series", "tv:72"), ("anime", ""), ("anime", "movie:42"), ("movie", "")):
+                app.navigate(kind)
+                self.assertFalse(app.saveEntry("", kind, "Длинное название " * 7 + kind, 0, 0, ref))
+                QTest.qWait(60)
+                card = app.libraryCard(0)
+                self.open_card_menu(card)
+                if kind == "movie" or ref.startswith("movie:"):
+                    self.assertFalse(any(i.objectName() == "card-follow" for i in walk(self.window.contentItem())))
+                    QTest.keyClick(self.window, Qt.Key_Escape)
+                else:
+                    self.click(self.find("text", "Следить за выходом"))
+                    self.assertIn(card["id"], Journal(app.settings["control_dir"]).options["following"])
+                    app.navigate("calendar")
+                    self.wait_for(lambda: not app.releases.busy)
+                    row, = app.releases.rows
+                    self.assertEqual(row["key"], card["id"])
+                    if ref:
+                        self.assertEqual(row["label"], "S02E03")
+                    else:
+                        self.assertTrue(row["note"])
+                    app.navigate(kind)
+                    QTest.qWait(60)
+                    self.open_card_menu(card)
+                    self.click(self.find("text", "Перестать следить"))
+                    self.assertFalse(app.following or app.releases.rows)
+                app.removeEntry(card["id"])
+
+    def test_rate_library_cards_without_changing_watch_status(self):
+        app = self.app
+        app.navigate("library")
+        QTest.qWait(60)
+        card = app.libraryCard(0)
+        self.open_card_menu(card)
+        self.click(self.find("objectName", "score-7"))
+        self.assertEqual(app.components.catalog.cards[card["id"]]["personalRating"], 7)
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            for kind in ("movie", "series", "anime"):
+                app.navigate(kind)
+                self.assertFalse(app.saveEntry("", kind, "Длинное название " * 8 + kind, 0, 0))
+                QTest.qWait(60)
+                key = app.libraryCard(0)["id"]
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "score-9"))
+                self.assertEqual(app.libraryCard(0)["personalRating"], 9)
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "card-edit"))
+                self.click(self.find("objectName", "entry-save"))
+                self.assertEqual(app.libraryCard(0)["personalRating"], 9)
+                self.assertFalse(app.libraryCard(0)["watched"] or app.libraryCard(0)["playCount"])
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "clear-rating"))
+                self.assertFalse(app.libraryCard(0)["personalRating"])
+                app.removeEntry(key)
+
+    def test_manual_card_menu_edit_and_confirm_removal(self):
+        app = self.app
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.navigate("library")
+        title = "Необыкновенно длинное название вымышленного произведения " * 3
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            self.assertEqual(app.librarySize, 0)
+            for kind in ("movie", "series", "anime"):
+                self.assertFalse(app.saveEntry("", kind, title + kind, 0, 0))
+            QTest.qWait(60)
+            card = app.libraryCard(0)
+            self.open_card_menu(card)
+            self.click(self.find("objectName", "card-edit"))
+            field = self.find("objectName", "entry-title")
+            self.assertEqual(field.property("text"), card["folder"])
+            field.setProperty("text", "Edited")
+            self.click(self.find("objectName", "entry-save"))
+            self.assertEqual(app.components.catalog.cards[card["id"]]["folder"], "Edited")
+            for kind in ("movie", "series", "anime"):
+                app.navigate(kind)
+                QTest.qWait(60)
+                self.assertEqual(app.librarySize, 1)
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "card-remove"))
+                self.assertEqual(app.librarySize, 1)
+                self.click(self.find("text", "Подтвердить удаление"))
+                self.assertEqual(app.librarySize, 0)
+            app.navigate("library")
+
     def test_right_click_selection_removes_only_chosen_missing_titles(self):
         app = self.app
         folders, videos = [], []
@@ -1790,7 +2088,10 @@ class WindowTests(unittest.TestCase):
             QTest.qWait(40)
 
         right_click(2)
+        self.find("objectName", "card-details")
         self.assertFalse(any(item.objectName() == "remove-missing" for item in walk(self.window.contentItem())))
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        QTest.qWait(50)
         right_click(0)
         self.click(self.find("text", "Select"))
         self.click(self.find("title", "Sample 01"))

@@ -10,7 +10,7 @@ from desktop import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowContext
 from i18n import tr
 
 from .backlog import BacklogController
-from .cards import Pick, PickDetails, RecommendationJob, RecommendationWorker
+from .cards import Pick, PickDetails, RecommendationJob, RecommendationWorker, fresh_picks
 from .profile import request_history
 
 class Feedback(TypedDict):
@@ -54,6 +54,7 @@ class Recommendations(QObject):
     backlogKeys = Property(QSTRING_LIST, lambda self: self.backlog_store.backlog_keys, notify=backlogChanged)
     libraryReasons = Property(QVARIANT_MAP, lambda self: self.backlog_store.library_reasons, notify=backlogChanged)
     state = Property(QVARIANT_MAP, lambda self: self.status, notify=changed)
+    category = Property(str, lambda self: self._category, notify=resultsChanged)
     results = Property(QVARIANT_LIST, lambda self: self.cards, notify=resultsChanged)
 
     @Slot(str)
@@ -97,6 +98,7 @@ class Recommendations(QObject):
                                           includeHistory=False, modelNames=[], modelIndex=-1, modelReady=False)
         self.cards: list[Pick] = []
         self._turns: list[tuple[str, list[Pick]]] = []
+        self._category = ""
         self._conversation_id = 0
         self.client = ""
         self.models: list[str] = []
@@ -135,9 +137,18 @@ class Recommendations(QObject):
         self.cards = turns[-1][1] if turns else []
         self.resultsChanged.emit()
 
+    @Slot(str, result=bool)
+    def setCategory(self, page):
+        category = page if page in ("movie", "series", "anime") else ""
+        if self._category == category:
+            return False
+        self._category = category
+        self.newConversation()
+        return True
+
     @Slot()
     def newConversation(self):
-        if self.status["error"] == "repeated":
+        if self.status["error"] in ("repeated", "no_fresh", "category"):
             self.status.update({"error": ""})
             self.changed.emit()
         self._set_turns([])
@@ -147,7 +158,7 @@ class Recommendations(QObject):
         if self.status["busy"] or not 0 <= index < len(self.status["requests"]):
             return
         cards = self.status["requestPicks"][index]
-        if cards:
+        if cards and (not self._category or all(c["kind"] == self._category for c in cards)):
             self._set_turns([(self.status["requests"][index], cards)])
 
     @Slot()
@@ -338,7 +349,7 @@ class Recommendations(QObject):
         self.changed.emit()
         job = RecommendationJob(action=action, model=model, registration=registration, prompt=prompt,
                                 language=self.preferences.language_id, turns=tuple(self._turns),
-                                conversation_id=self._conversation_id,
+                                conversation_id=self._conversation_id, category=self._category,
                                 views=self.catalog.cards.copy() if history and action in ("ask", "preview") else None)
         threading.Thread(target=self.worker.run, args=(job, ), name="recommendation", daemon=True).start()
 
@@ -360,9 +371,15 @@ class Recommendations(QObject):
         if result.get("error") in ("model", "unavailable"):
             self.models = []
         if "cards" in result:
-            turn = (result["prompt"], result["cards"])
-            # Find similar can start a fresh draft while a request is running.
+            # Recheck the local collection even if sharing is off or a title was just saved.
             active = result.get("conversation_id", self._conversation_id) == self._conversation_id
+            turns = self._turns if active else ()
+            cards = fresh_picks(result["cards"], self.catalog.cards.values(), self.backlog_store.backlog, turns)
+            if not cards:
+                self.status.update({"error": "no_fresh"})
+                self.changed.emit()
+                return
+            turn = (result["prompt"], cards)
             client = self.client
             try:
                 recent = request_history(self.profile.read())
@@ -372,7 +389,7 @@ class Recommendations(QObject):
             if active and client == self.client:
                 if self.status["error"] == "storage":
                     self._turns = []
-                    self.cards = result["cards"]
+                    self.cards = cards
                     self.resultsChanged.emit()
                 else:
                     self._set_turns((self._turns + [turn])[-5:])

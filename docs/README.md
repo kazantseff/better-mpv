@@ -31,7 +31,7 @@ Use the speed button on the playback bar for 0.5× to 3× playback. Enter a cust
 - Click a star to set your personal score from 1 to 10. **Watch status** lets you mark the selected season or the entire show watched or unwatched. Both choices reset saved positions and keep viewing history.
 - Turn on **Settings → Playback → Spoiler protection** to hide episode stills, titles and ratings until an episode is finished. Use the eye beside an episode to reveal its details until you hide them again or restart.
 - For a scanned title, choose **… → Fix match**, search TMDB, select the matching release and save. This changes metadata without renaming files or replacing progress. Choose **Restore automatic matching** in the same dialog to undo it.
-- Select **Follow releases** on a series or anime. **Release calendar** remembers your choices locally and groups upcoming episodes by show, soonest first. Click an episode count to expand the schedule. Select **Following** to stop tracking a show.
+- Right-click a TV show or episodic anime and choose **Follow releases** or **Unfollow**. You can also follow from the title page. For manually added entries, select a TMDB TV match in **Edit entry** if dates are missing. **Release calendar** remembers your choices locally and groups upcoming episodes by show, soonest first. Click an episode count to expand the schedule. Select **Following** to stop tracking a show.
 - The calendar requests show and season details from TMDB when opened with downloads enabled and a token configured. Dates are cached locally for offline viewing. Use **Refresh** for an immediate update. Episodes with no published air date have no estimated date.
 
 In **History**, each movie or episode appears once per day. The row shows the first start time and total time watched. Select the session count to see each start time and duration. The arrow at the right opens the title in your library.
@@ -54,9 +54,13 @@ Missing titles keep their category, cached artwork, progress and watch history. 
 
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
+Right-click any library card for **Details**. For a manually added title, choose
+**Edit entry** or **Remove from library**. Confirming removal deletes that entry
+and its score. Multi-selection and missing-file cleanup still apply only to missing files.
+
 With TMDB enabled and a token configured, the add and edit dialog searches TMDB after you pause for 350 ms with at least two characters. Partial titles and spelling variants may be sent to TMDB. Click a match, press Tab for the first match, or use ↑ and ↓ followed by Enter. Check the year and format, especially for remakes and anime films. Save to remember the exact TMDB release. Editing the text or changing category clears that selection. You can also save manually without selecting a match. When localized metadata is available, the title and artwork follow the interface language. The saved text remains searchable and available in the editor.
 
-Use the × beside the stars to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
+Right-click a library card and pick a star to rate it from 1 to 10. Even for a manually added title, rating it leaves the watch count unchanged. Editing an existing entry keeps the score independent of its watched status. Use the × beside the stars to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
 
 If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
 
@@ -81,6 +85,32 @@ Run `setup.bat --install` for dependencies, a Desktop shortcut and the bundled s
 ## Optional integrations
 
 ### What should I watch?
+
+Opening **What should I watch?** from Movies, TV shows or Anime limits new picks and
+follow-ups to that category. Anime includes films and series. Library and Backlog
+allow all three. Switching categories clears the active conversation and draft.
+Taste preferences and saved conversations stay available across categories. To resume
+a mixed list, open it from Library. The app filters the category and format returned
+by ChatGPT, so a misclassified title can still slip through.
+
+New recommendations and follow-ups exclude releases already in your library or Backlog,
+including unwatched, in-progress, fileless and missing entries. Matching runs locally
+after metadata lookup, even with history sharing off. Matching IDs take priority.
+Otherwise the app compares normalized titles and original names, format and year when
+known. Without a year, a matching name can also hide a remake. Different titles without
+a shared name or ID can still slip through. You may get fewer than five suggestions.
+If none remain, the app keeps your draft and previous results without another generation.
+Saving a pick leaves the current list and past conversations intact.
+
+For Japanese works the app requests English titles or romanizations. If a pick
+still uses Japanese script, the card can use an alternate name or a verified TMDB
+translation. This also works when reopening saved picks. Without a readable
+alternative the original name stays visible.
+
+Visible recommendations, including saved picks with a known TMDB ID, retry a temporary
+TMDB lookup or poster download failure once
+after two seconds. This does not send another ChatGPT request. When TMDB is unavailable
+or the release is ambiguous, the title stays visible in place of the poster.
 
 Choose **Backlog** on a recommendation to save it for later. Open **Backlog** (**На потом**) in the sidebar for the saved picks, newest first. Their original descriptions and reasons stay available across restarts without a new ChatGPT request. **Move to library** opens the entry editor so you can mark a title watched and rate it. Cancel to leave it in the backlog. Removing a pick only removes its bookmark. Saved picks are protected locally in `backlog.dpapi` in the same profile as your taste preferences. Signing out or clearing those preferences leaves your backlog intact.
 
