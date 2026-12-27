@@ -102,6 +102,23 @@ class MetadataTests(unittest.TestCase):
                 self.assertEqual(reopened.backdrop_file(show), meta.backdrop_file(show))
                 self.assertFalse(reopened.needs_refresh(show))
 
+    def test_offline_title_art_prefers_original_across_lookup_keys(self):
+        meta = self.meta
+        meta.image_dir.mkdir(parents=True)
+        meta.allow_downloads(False)
+        alias = dict(folder="Alternate name", tmdb_ref="tv:42")
+        for field, read in (("poster", meta.poster_file), ("backdrop", meta.backdrop_file)):
+            resized = meta.image_dir / f"{field}_42.jpg"
+            original = meta.image_dir / ("original_" + resized.name)
+            resized.write_bytes(b"small")
+            for show, path in ((self.show, resized), (alias, original)):
+                entry = meta.cache.data["shows"].setdefault(meta.cache_key(show), dict(tmdb_id=42))
+                entry[field + "_file"] = path.name
+            self.assertEqual(read(alias), resized)
+            original.write_bytes(b"large")
+            self.assertEqual(read(self.show), original)
+            self.assertEqual(read(alias), original)
+
     def test_original_failure_keeps_cached_poster_and_uses_resized_backdrop(self):
         meta = self.meta
         meta._token.return_value = "synthetic"
