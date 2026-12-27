@@ -24,6 +24,7 @@ class CommandDispatcher:
     request_sync: SignalInstance
     scan_state: ScanState
     session: PlaybackSession
+    preferences: Preferences
 
     def __post_init__(self) -> None:
         self.pending: deque[tuple[str, dict[str, Any], str | None]] = deque()
@@ -58,6 +59,10 @@ class CommandDispatcher:
 
     def _execute(self, action: str, params: dict[str, Any], expected_path: str | None) -> None:
         result = self.player_manager.command(action, params, expected_path=expected_path)
+        # Only a successful volume control can replace the last choice. Idle and
+        # incomplete snapshots can display a default volume during startup.
+        if action in ("volume", "volume_by") and result and result.get("volume_known"):
+            self.preferences.remember_volume(result["volume"])
         # A load can finish between the command and its readback. Never attribute
         # the next file's defaults to the episode where the user clicked.
         if (action in ("shader", "deband") and not params.get("restore") and result and expected_path

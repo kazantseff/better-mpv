@@ -21,6 +21,7 @@ class PlayerState(TypedDict):
     paused: bool
     speed: float
     volume: float
+    volume_known: NotRequired[bool]
     mute: bool
     aid: str | int
     sid: str | int
@@ -90,7 +91,7 @@ def _snapshot(props: dict[str, Any], *, running: bool, connected: bool, process_
     idle = bool(prop("idle-active")) or path == ""
     position = max(0.0, number(prop("time-pos"), 0.0))
     duration = max(0.0, number(prop("duration"), 0.0))
-    volume = number(prop("volume"), 100.0)
+    volume = number(prop("volume"), -1.0)
 
     tracks = prop("track-list")
     visible_tracks = [{
@@ -106,7 +107,8 @@ def _snapshot(props: dict[str, Any], *, running: bool, connected: bool, process_
     skip_kind = str(user_data("intro_skip_kind") or "")
     return PlayerState(running=running, connected=connected, idle=idle, path=path, filename=text("filename"),
                        media_title=text("media-title"), position=position, duration=duration,
-                       paused=bool(prop("pause")), speed=number(prop("speed"), 1.0), volume=volume,
+                       paused=bool(prop("pause")), speed=number(prop("speed"), 1.0),
+                       volume=volume if volume >= 0 else 100.0, volume_known=volume >= 0,
                        mute=bool(prop("mute")), aid=track_id("aid"), sid=track_id("sid"), vid=track_id("vid"),
                        sub_visibility=bool(prop("sub-visibility")), tracks=visible_tracks, deband=bool(prop("deband")),
                        vf_active=has_label(prop("vf"), "censor_blur"), af_night=has_label(prop("af"), night_label),

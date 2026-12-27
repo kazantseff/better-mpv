@@ -328,6 +328,35 @@ class PersonalTests(unittest.TestCase):
         app.setFeature("movie", True)
         self.assertEqual(app.librarySize, 2)
 
+    def test_global_player_volume_applies_before_loading_a_file(self):
+        from unittest.mock import Mock
+        from player import PlayerError
+
+        app = self.app
+
+        def volume_args():
+            return [arg for arg in app.player_manager._build_args("mpv", "test") if arg.startswith("--volume=")]
+
+        self.assertEqual(volume_args(), [])
+        for action, request, actual in (("setVolume", 42.5, 42.5), ("adjustVolume", -5, 37.5),
+                                        ("setVolume", 150, 125), ("setVolume", 0, 0)):
+            ipc = Mock()
+            ipc.get_properties.return_value = {"path": self.paths[0], "volume": actual}
+            app.player_manager.command = Mock(return_value=app.player_manager._query_state(ipc))
+            getattr(app, action)(request)
+            self.assertEqual(volume_args(), [f"--volume={actual:g}"])
+            app = self.open()
+            self.assertEqual(volume_args(), [f"--volume={actual:g}"])
+        ipc.get_properties.return_value = {"path": self.paths[1]}
+        app.player_manager.command = Mock(return_value=app.player_manager._query_state(ipc))
+        app.adjustVolume(5)
+        app.player_manager.command = Mock(side_effect=PlayerError("test"))
+        app.setVolume(99)
+        app = self.open()
+        self.assertEqual(volume_args(), ["--volume=0"])
+        app.player_manager.extra_args = ["--volume=12"]
+        self.assertEqual(volume_args()[-1], "--volume=12")
+
     def test_settings_persist_and_disable_recording(self):
         app = self.app
         for flag in ("online", "tracks", "record", "autoScan", "intro"):
