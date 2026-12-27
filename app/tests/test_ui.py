@@ -400,7 +400,8 @@ class WindowTests(unittest.TestCase):
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(50)
-            self.find('text', 'Picks for you')
+            self.find('placeholderText', 'A mood, genre or favorite film…')
+            self.assertFalse(self.find("objectName", "pick-heading").property("truncated"))
         self.find('objectName', 'recommendation-prompt').setProperty('text', 'Something new')
         hit = dict(id=14, name=title, first_air_date='2012-01-01', poster_path='/sky.jpg',
                    vote_average=8, genres=[dict(name='Adventure')])
@@ -613,7 +614,8 @@ class WindowTests(unittest.TestCase):
             for width, height in ((1020, 700), (1400, 900)):
                 self.window.resize(width, height)
                 QTest.qWait(40)
-                self.find("text", "Рекомендации для вас")
+                self.assertLess(self.find("objectName", "recommendation-body").height(), height / 2)
+                self.assertFalse(self.find("objectName", "pick-heading").property("truncated"))
                 if category:
                     self.find("objectName", "recommendation-category")
             api.preview("Start", False)
@@ -724,7 +726,7 @@ class WindowTests(unittest.TestCase):
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(50)
-            self.find("text", "Рекомендации для вас")
+            self.assertLess(self.find("objectName", "recommendation-body").height(), height / 2)
         send("Кино про путешествия")
         self.assertNotIn("conversation", requests[0])
         self.assertEqual(prompt.property("text"), "")
@@ -812,6 +814,12 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: api.state["signed"])
         self.click(self.find("text", "Понятно"))
         self.wait_for(lambda: not api.state["busy"])
+        self.assertFalse(any(i.objectName() == "recommendation-model" or i.property("text") == "test@example.invalid"
+                             for i in walk(self.window.contentItem())))
+        prompt = self.find("objectName", "recommendation-prompt")
+        prompt.setProperty("text", "Черновик")
+        self.click(self.find("objectName", "pick-settings"))
+        self.find("text", "test@example.invalid")
         picker = self.find("objectName", "recommendation-model")
         self.assertEqual(picker.property("displayText"), PRESETS[first]["label"])
         self.click(picker)
@@ -819,6 +827,9 @@ class WindowTests(unittest.TestCase):
         QTest.keyClick(self.window, Qt.Key_Return)
         QTest.qWait(50)
         self.assertEqual(picker.property("displayText"), PRESETS[second]["label"])
+        self.click(self.find("objectName", "close-pick-settings"))
+        self.assertEqual(prompt.property("text"), "Черновик")
+        self.assertIn("150", self.find("objectName", "pick-disclosure").property("text"))
         self.click(self.find("text", "Мои вкусы"))
         self.find("placeholderText", "Что вам нравится и чего стоит избегать?").setProperty("text", "Тайны")
         self.click(self.find("text", "Сохранить"))
@@ -859,6 +870,7 @@ class WindowTests(unittest.TestCase):
             self.assertGreater(self.find("objectName", "recommendation-results").height(), 200)
         self.click(self.find("text", "Больше похожего"))
         self.click(self.find("text", "Учитывать историю просмотров"))
+        self.assertNotIn("150", self.find("objectName", "pick-disclosure").property("text"))
         self.click(self.find("text", "Новая подборка"))
         self.find("objectName", "recommendation-prompt").setProperty("text", "Сериал")
         self.click(self.find("text", "Подобрать"))

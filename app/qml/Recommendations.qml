@@ -6,8 +6,11 @@ Popup {
     id: root
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(940, parent.width - 64)
-    height: Math.min(790, parent.height - 48)
+    readonly property bool expanded: editing || (results.count > 0 && canAsk)
+    readonly property bool canAsk: stateData.signed && stateData.error !== 'auth' && stateData.busy !== 'login'
+    width: Math.min(expanded ? 940 : 816, parent.width - 64)
+    height: Math.min(expanded ? 790 : body.implicitHeight + 2 * padding, parent.height - 48)
+    Overlay.modal: Rectangle { color: T.veil }
     modal: true
     focus: true
     padding: 24
@@ -197,43 +200,132 @@ Popup {
         }
     }
 
-    contentItem: ColumnLayout {
-        spacing: 12
-        RowLayout {
-            spacing: 10
+    Popup {
+        id: settings
+        Overlay.modal: Rectangle { color: T.veil }
+        anchors.centerIn: parent
+        width: 440
+        height: settingsBody.implicitHeight + 40
+        padding: 20
+        modal: true
+        focus: true
+        background: Rectangle { radius: T.radiusXl; color: T.panel; border.color: T.line }
+        contentItem: ColumnLayout {
+            id: settingsBody
+            spacing: 12
+            RowLayout {
+                Copy {
+                    text: T.t('Настройки ChatGPT')
+                    color: T.ink
+                    font.pixelSize: 21
+                    font.weight: Font.Bold
+                }
+                IconButton {
+                    objectName: 'close-pick-settings'
+                    flatStyle: true
+                    glyph: 'close'
+                    hint: T.t('Закрыть')
+                    onClicked: settings.close()
+                }
+            }
+            Copy { text: T.t('Модель ChatGPT') }
+            RowLayout {
+                ComboBox {
+                    id: picker
+                    objectName: 'recommendation-model'
+                    enabled: root.idle && count > 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    Accessible.name: T.t('Модель ChatGPT')
+                    model: root.stateData.modelNames
+                    currentIndex: root.stateData.modelIndex
+                    displayText: root.stateData.busy === 'models' ? T.t('Загрузка моделей…') :
+                                 currentIndex < 0 ? T.t('Выберите модель') : currentText
+                    onActivated: index => root.api.chooseModel(index)
+                    ToolTip.visible: hovered && currentIndex >= 0
+                    ToolTip.text: currentText
+                }
+                IconButton {
+                    enabled: root.idle
+                    glyph: 'refresh'
+                    hint: T.t('Обновить список моделей')
+                    onClicked: root.api.refreshModels()
+                }
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: T.line }
             Copy {
-                text: root.editing ? T.t('Мои вкусы') : T.t('Что посмотреть?')
-                font.family: T.display
-                font.pixelSize: 30
-                font.bold: true
+                text: root.stateData.email || T.t('Используется план ChatGPT')
+                color: T.ink2
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+            RowLayout {
+                UiButton {
+                    text: T.t('Управление лимитами')
+                    glyph: 'open_in_new'
+                    primary: root.stateData.error === 'limit'
+                    flatStyle: !primary
+                    onClicked: Qt.openUrlExternally('https://chatgpt.com/settings/usage')
+                }
+                Item { Layout.fillWidth: true }
+                UiButton {
+                    text: root.stateData.busy === 'logout' ? T.t('Выход…') : T.t('Выйти')
+                    enabled: root.idle
+                    onClicked: { settings.close(); root.api.logout() }
+                }
+            }
+        }
+    }
+
+    contentItem: ColumnLayout {
+        id: body
+        objectName: 'recommendation-body'
+        spacing: 16
+        RowLayout {
+            spacing: 4
+            Text {
+                objectName: 'pick-heading'
+                Layout.preferredWidth: Math.ceil(implicitWidth) + 4
+                Layout.minimumWidth: 0
+                text: root.editing ? T.t('Мои вкусы') : root.followingUp ? root.api.lastPrompt : T.t('Что посмотреть?')
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                font.family: T.family
+                font.pixelSize: root.expanded ? 25 : 30
+                font.weight: Font.ExtraBold
+                font.letterSpacing: -0.8
                 color: T.ink
             }
-            ComboBox {
-                id: picker
-                objectName: 'recommendation-model'
-                visible: root.stateData.signed && !root.editing
-                enabled: root.idle && count > 0
-                Layout.preferredWidth: 250
-                Layout.preferredHeight: 44
-                Accessible.name: T.t('Модель ChatGPT')
-                model: root.stateData.modelNames
-                currentIndex: root.stateData.modelIndex
-                displayText: root.stateData.busy === 'models' ? T.t('Загрузка моделей…') :
-                             currentIndex < 0 ? T.t('Выберите модель') : currentText
-                onActivated: index => root.api.chooseModel(index)
-                ToolTip.visible: hovered && currentIndex >= 0
-                ToolTip.text: currentText
+            Text {
+                objectName: 'recommendation-category'
+                visible: !root.editing && !!root.api.category
+                Layout.leftMargin: 10
+                text: root.api.category === 'movie' ? T.t('Фильмы') :
+                      root.api.category === 'series' ? T.t('Сериалы') : T.t('Аниме')
+                color: T.accent
+                font.family: T.family
+                font.pixelSize: 14
+                font.weight: Font.Bold
             }
-            IconButton {
-                visible: picker.visible
+            Item { Layout.fillWidth: true }
+            UiButton {
+                visible: !root.editing && root.followingUp && root.canAsk
+                text: T.t('Новая подборка')
+                flatStyle: true
+                glyph: 'add'
                 enabled: root.idle
-                glyph: 'refresh'
-                hint: T.t('Обновить список моделей')
-                onClicked: root.api.refreshModels()
+                onClicked: {
+                    root.api.newConversation()
+                    prompt.clear()
+                    prompt.forceActiveFocus()
+                }
             }
             UiButton {
                 text: root.editing ? T.t('К подборке') : T.t('Мои вкусы')
                 glyph: root.editing ? 'arrow_back' : 'tune'
+                flatStyle: true
+                ink: hovered ? T.ink : T.ink2
                 enabled: root.idle
                 onClicked: {
                     root.editing = !root.editing
@@ -242,26 +334,20 @@ Popup {
                     notes.text = root.stateData.notes
                 }
             }
-            IconButton { glyph: 'close'; hint: T.t('Закрыть'); onClicked: root.close() }
-        }
-        RowLayout {
-            visible: root.stateData.signed
-            Copy {
-                text: T.t('Используется план ChatGPT') + '  ·  ' + root.stateData.email
-                elide: Text.ElideRight
-                maximumLineCount: 1
+            IconButton {
+                objectName: 'pick-settings'
+                visible: root.stateData.signed && !root.editing
+                flatStyle: true
+                glyph: 'settings'
+                hint: T.t('Настройки ChatGPT')
+                ink: hovered ? T.ink : T.muted
+                onClicked: settings.open()
             }
-            UiButton {
-                text: T.t('Управление лимитами')
-                glyph: 'open_in_new'
-                primary: root.stateData.error === 'limit'
-                flatStyle: !primary
-                onClicked: Qt.openUrlExternally('https://chatgpt.com/settings/usage')
-            }
-            UiButton {
-                text: root.stateData.busy === 'logout' ? T.t('Выход…') : T.t('Выйти')
-                enabled: root.idle
-                onClicked: root.api.logout()
+            IconButton {
+                glyph: 'close'
+                hint: T.t('Закрыть')
+                flatStyle: true
+                onClicked: root.close()
             }
         }
         Copy {
@@ -437,151 +523,137 @@ Popup {
                 }
             }
         }
+        UiButton {
+            visible: !root.editing && root.idle && root.canAsk &&
+                     (!root.stateData.modelReady || ['limit', 'unavailable'].includes(root.stateData.error))
+            text: root.stateData.error === 'limit' ? T.t('Управление лимитами') : T.t('Модель ChatGPT')
+            glyph: 'settings'
+            onClicked: settings.open()
+        }
         ColumnLayout {
             visible: !root.editing
-            Layout.fillHeight: true
-            spacing: 10
-            RowLayout {
-                spacing: 10
-                ScrollView {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(48, Math.min(108, prompt.contentHeight + 24))
-                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    background: Rectangle {
-                        color: T.panel
-                        radius: T.radius
-                        border.color: prompt.activeFocus ? T.accent : T.line
-                    }
-                    TextArea {
-                        id: prompt
-                        objectName: 'recommendation-prompt'
-                        padding: 12
-                        rightPadding: 20
-                        wrapMode: TextEdit.Wrap
-                        textFormat: TextEdit.PlainText
-                        font.family: T.family
-                        font.pixelSize: 15
-                        color: T.ink
-                        placeholderTextColor: T.muted
-                        placeholderText: root.followingUp ? T.t('Уточните настроение или укажите номер варианта') :
-                                                           T.t('Что хочется посмотреть сегодня?')
-                        enabled: root.idle || root.stateData.busy === 'models'
-                        onTextChanged: if (length > 1500) remove(1500, length)
-                        Keys.onReturnPressed: if (ask.enabled && ask.visible) ask.click()
-                        Keys.onEnterPressed: if (ask.enabled && ask.visible) ask.click()
-                        background: null
-                    }
-                }
-                UiButton {
-                    id: ask
-                    visible: root.stateData.signed && root.stateData.error !== 'auth' && root.stateData.busy !== 'login'
-                    text: root.stateData.busy === 'ask' ? T.t('Подбираем варианты…') :
-                          root.followingUp ? T.t('Уточнить') : T.t('Подобрать')
-                    primary: true
-                    spinning: root.stateData.busy === 'ask'
-                    glyph: spinning ? 'autorenew' : 'auto_awesome'
-                    enabled: root.idle && root.stateData.modelReady && prompt.text.trim() !== ''
-                    onClicked: root.api.ask(prompt.text, history.checked)
-                }
-            }
-            RowLayout {
+            Layout.fillHeight: root.expanded
+            spacing: 12
+            Rectangle {
                 Layout.fillWidth: true
-                spacing: 12
-                CheckBox {
-                    id: history
-                    text: T.t('Учитывать историю просмотров')
-                    checked: root.stateData.includeHistory
-                    onToggled: root.api.setHistory(checked)
-                    enabled: root.idle
-                    font.family: T.family
-                }
-                Text {
-                    objectName: 'recommendation-category'
-                    visible: !!root.api.category
-                    text: root.api.category === 'movie' ? T.t('Фильмы') :
-                          root.api.category === 'series' ? T.t('Сериалы') : T.t('Аниме')
-                    color: T.accent
-                    font.family: T.family
-                    font.pixelSize: 14
-                    font.bold: true
-                }
-                Copy {
-                    text: root.api.lastPrompt
-                    color: T.ink2
-                    maximumLineCount: 1
-                    elide: Text.ElideRight
-                    Layout.minimumWidth: 0
-                }
-                UiButton {
-                    visible: root.followingUp
-                    text: T.t('Новая подборка')
-                    flatStyle: true
-                    glyph: 'add'
-                    enabled: root.idle
-                    onClicked: {
-                        root.api.newConversation()
-                        prompt.clear()
-                        prompt.forceActiveFocus()
+                implicitHeight: composer.implicitHeight + 20
+                color: T.panel
+                radius: T.radiusXl
+                border.color: prompt.activeFocus ? T.accentBorder : T.line
+                ColumnLayout {
+                    id: composer
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 6
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(root.expanded ? 44 : 68, Math.min(108, prompt.contentHeight + 20))
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        TextArea {
+                            id: prompt
+                            objectName: 'recommendation-prompt'
+                            padding: 10
+                            rightPadding: 20
+                            wrapMode: TextEdit.Wrap
+                            textFormat: TextEdit.PlainText
+                            font.family: T.family
+                            font.pixelSize: root.expanded ? 16 : 18
+                            color: T.ink
+                            placeholderTextColor: T.muted
+                            placeholderText: root.followingUp ? T.t('Уточните настроение или укажите номер варианта') :
+                                                               T.t('Настроение, жанр или любимый фильм…')
+                            enabled: root.idle || root.stateData.busy === 'models'
+                            onTextChanged: if (length > 1500) remove(1500, length)
+                            Keys.onReturnPressed: if (ask.enabled && ask.visible) ask.click()
+                            Keys.onEnterPressed: if (ask.enabled && ask.visible) ask.click()
+                            background: null
+                        }
+                    }
+                    RowLayout {
+                        CheckBox {
+                            id: history
+                            text: T.t('Учитывать историю просмотров')
+                            checked: root.stateData.includeHistory
+                            onToggled: root.api.setHistory(checked)
+                            enabled: root.idle
+                            implicitHeight: 44
+                            padding: 10
+                            spacing: 9
+                            font.family: T.family
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            opacity: enabled ? 1 : 0.6
+                            indicator: Rectangle {
+                                x: history.leftPadding
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: 18; implicitHeight: 18
+                                radius: 5
+                                color: history.checked ? T.accent : T.transparent
+                                border.color: history.checked || history.hovered || history.visualFocus ? T.accent : T.muted
+                                UiIcon {
+                                    anchors.centerIn: parent
+                                    visible: history.checked
+                                    glyph: 'check'; size: 16; color: T.accentInk
+                                }
+                            }
+                            contentItem: Text {
+                                leftPadding: history.indicator.width + history.spacing
+                                verticalAlignment: Text.AlignVCenter
+                                text: history.text
+                                font: history.font
+                                color: history.hovered || history.visualFocus ? T.ink : T.ink2
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        UiButton {
+                            id: ask
+                            visible: root.canAsk
+                            text: spinning ? T.t('Подбираем варианты…') : root.followingUp ? T.t('Уточнить') : T.t('Подобрать')
+                            primary: true
+                            spinning: root.stateData.busy === 'ask'
+                            implicitWidth: Math.max(120, contentItem.implicitWidth + 32)
+                            glyph: spinning ? 'autorenew' : ''
+                            enabled: root.idle && root.stateData.modelReady && prompt.text.trim() !== ''
+                            onClicked: root.api.ask(prompt.text, history.checked)
+                        }
                     }
                 }
             }
             Copy {
+                objectName: 'pick-disclosure'
+                font.pixelSize: 13
+                lineHeight: 1.2
                 text: (history.checked ? T.t('В ChatGPT отправятся запрос, профиль вкусов, до 80 названий из истории, 100 записей без файла и 150 личных оценок.') :
                                          T.t('В ChatGPT отправятся запрос и профиль вкусов.')) +
                       (root.followingUp ? ' ' + T.t('Уточнения также отправляют предыдущие варианты этой подборки.') : '')
             }
-            Rectangle { Layout.fillWidth: true; height: 1; color: T.line }
             ColumnLayout {
-                visible: !root.stateData.signed || root.stateData.error === 'auth' || root.stateData.busy === 'login'
-                Layout.fillHeight: true
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 510
-                spacing: 15
-                Item { Layout.fillHeight: true }
-                UiIcon { glyph: 'auto_awesome'; color: T.accent; size: 40; Layout.alignment: Qt.AlignHCenter }
+                visible: !root.canAsk
+                Layout.fillWidth: true
+                spacing: 12
+                Rectangle { Layout.fillWidth: true; height: 1; color: T.line }
                 Copy {
                     text: root.stateData.busy === 'login' ? T.t('Завершите вход в браузере') : T.t('Войдите через браузер. Запросы расходуют лимит вашего плана ChatGPT или кредиты. Переписка в ChatGPT недоступна приложению.')
-                    horizontalAlignment: Text.AlignHCenter
-                    Layout.alignment: Qt.AlignHCenter
+                    color: T.ink2
                 }
-                ComboBox {
-                    id: accounts
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: 350
-                    visible: root.idle && !root.stateData.signed && root.stateData.accounts.length > 0
-                    model: root.stateData.accounts.concat([T.t('Другой аккаунт ChatGPT')])
-                }
-                UiButton {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: root.idle ? (root.stateData.signed ? T.t('Войти снова') : T.t('Продолжить с ChatGPT')) : T.t('Отмена')
-                    primary: true
-                    onClicked: root.idle ? root.api.login(accounts.currentIndex) : root.api.stopLogin()
-                }
-                Item { Layout.fillHeight: true }
-            }
-            Item {
-                visible: root.stateData.signed && !results.count && ask.visible
-                Layout.fillHeight: true
-                Layout.fillWidth: true
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(475, parent.width)
-                    spacing: 10
-                    UiIcon { glyph: 'auto_awesome'; color: T.accent; size: 40; Layout.alignment: Qt.AlignHCenter }
-                    Copy {
-                        text: ask.spinning ? T.t('Подбираем варианты…') : T.t('Рекомендации для вас')
-                        color: T.ink
-                        font.bold: true
-                        font.pixelSize: 21
-                        horizontalAlignment: Text.AlignHCenter
+                RowLayout {
+                    ComboBox {
+                        id: accounts
+                        Layout.fillWidth: true
+                        visible: root.idle && !root.stateData.signed && root.stateData.accounts.length > 0
+                        model: root.stateData.accounts.concat([T.t('Другой аккаунт ChatGPT')])
                     }
-                    Copy { text: T.t('Опишите настроение, жанр или любимую историю. Для каждого варианта мы объясним выбор.'); horizontalAlignment: Text.AlignHCenter }
+                    UiButton {
+                        text: root.idle ? (root.stateData.signed ? T.t('Войти снова') : T.t('Продолжить с ChatGPT')) : T.t('Отмена')
+                        primary: true
+                        onClicked: root.idle ? root.api.login(accounts.currentIndex) : root.api.stopLogin()
+                    }
                 }
             }
             ListView {
                 id: results
                 objectName: 'recommendation-results'
-                visible: count > 0 && ask.visible
+                visible: count > 0 && root.canAsk
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
