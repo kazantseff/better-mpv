@@ -244,9 +244,12 @@ class WindowTests(unittest.TestCase):
 
     def test_fileless_poster_year_and_watch_status(self):
         app = self.app
+        app.navigate("library")
+        QTest.qWait(60)
+        self.find("title", "Sample 00")
+        self.assertFalse(any(i.objectName() == "no-file-badge" for i in walk(self.window.contentItem())))
         app.settings["library_roots"] = []
         app.components.scans.reload(True)
-        app.navigate("library")
         title = "Необыкновенно длинное название вымышленного произведения " * 2
         app.tmdb.cached = lambda show: {"year": 2018, "title": title} if show["kind"] == "anime" else None
         for width, height in ((1020, 700), (1400, 900)):
@@ -257,10 +260,21 @@ class WindowTests(unittest.TestCase):
             for kind, suffix in (("anime", " (2017)"), ("series", " (2002)"), ("movie", " (1999)"), ("movie", "")):
                 self.assertFalse(app.saveEntry("", kind, title + kind + suffix, int(kind == "anime"), 0))
             QTest.qWait(70)
-            for line in ("2018 · Без файла · Просмотрено", "2002 · Без файла · Не просмотрено",
-                         "1999 · Без файла · Не просмотрено", "Без файла · Не просмотрено"):
+            for line in ("2018 · Просмотрено", "2002 · Не просмотрено", "1999 · Не просмотрено", "Не просмотрено"):
                 label = self.find("text", line)
                 self.assertFalse(label.property("truncated"), (width, line))
+            badges = [item for item in walk(self.window.contentItem()) if item.objectName() == "no-file-badge"]
+            self.assertEqual(len(badges), 4)
+            for badge in badges:
+                self.assertEqual(badge.property("glyph"), "folder_off")
+                self.assertEqual(badge.width(), badge.height())
+                self.assertLess(badge.y() + badge.height(), badge.parentItem().property("posterHeight"))
+            badge = badges[0]
+            QTest.mouseMove(self.window, badge.mapToScene(badge.boundingRect().center()).toPoint())
+            self.wait_for(lambda: any(i.property("text") == "Без файла" for i in walk(self.window.contentItem())))
+            self.click(badge)
+            self.assertTrue(app.selectedOverview["fileless"])
+            app.goBack()
             for key in list(app.components.catalog.cards):
                 app.removeEntry(key)
 
@@ -288,13 +302,15 @@ class WindowTests(unittest.TestCase):
             app.setFilter("status", "")
             QTest.qWait(70)
             for status, release in (("Просмотрено", "Серия · 15.04.2098"), ("Не просмотрено", "Ждём продолжения")):
-                summary = self.find("text", "2035 · Без файла · " + status)
+                summary = self.find("text", "2035 · " + status)
                 label = self.find("text", release)
                 self.assertFalse(summary.property("truncated"))
                 self.assertFalse(label.property("truncated"))
                 self.assertGreaterEqual(label.y(), summary.y() + summary.height())
                 self.assertLessEqual(label.y() + label.height(), label.parentItem().parentItem().height())
-            self.find("text", "8/10")
+            score = self.find("text", "8/10")
+            badge = self.find("objectName", "no-file-badge")
+            self.assertLess(badge.mapToScene(QPointF(badge.width(), 0)).x(), score.mapToScene(QPointF()).x())
             app.setFilter("status", "Просмотрено")
             QTest.qWait(60)
             self.assertEqual(app.librarySize, 1)
@@ -312,8 +328,11 @@ class WindowTests(unittest.TestCase):
         app.setFilter("status", "")
         app.setLanguage("en")
         QTest.qWait(70)
-        for text in ("2035 · No file · Watched", "Episode · 15.04.2098", "Awaiting new episodes"):
+        for text in ("2035 · Watched", "Episode · 15.04.2098", "Awaiting new episodes"):
             self.assertFalse(self.find("text", text).property("truncated"))
+        badge = self.find("objectName", "no-file-badge")
+        QTest.mouseMove(self.window, badge.mapToScene(badge.boundingRect().center()).toPoint())
+        self.wait_for(lambda: any(i.property("text") == "No file" for i in walk(self.window.contentItem())))
 
     def test_fileless_library_editor_and_rating(self):
         app = self.app

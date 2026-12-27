@@ -81,7 +81,7 @@ Missing titles keep their category, cached artwork, progress and watch history. 
 
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
-Posters for titles without files show the release year alongside **No file** and the watch status. When metadata is unavailable, the library uses a year saved in parentheses at the end of the title. Unknown years are omitted.
+In the library grid, a crossed-out folder in the lower-left corner of a poster marks a manually added title without a video. Hover over the icon for **No file**. The caption shows the release year and watch status. When metadata is unavailable, the library uses a year saved in parentheses at the end of the title. Unknown years are omitted.
 
 Manually added TV shows and episodic anime also show the next air date or **Awaiting new episodes** while TMDB lists them as ongoing. This appears on the poster card and title page, whether you marked the title watched or unwatched. Your watch count, status and rating stay intact. The app needs individual episode records to tell which releases are new to you or count episodes on disk.
 

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 
 Item {
     id: card
@@ -22,8 +23,8 @@ Item {
         if (pr) return String(pr.cardStatus || '')
         var parts = []
         if (show.hasYear) parts.push(String(show.yearText || ''))
-        if (show.episodeCountText) parts.push(String(show.episodeCountText))
         if (show.fileless) parts.push(show.watched ? T.t('Просмотрено') : T.t('Не просмотрено'))
+        else if (show.episodeCountText) parts.push(String(show.episodeCountText))
         return parts.join(' · ')
     }
 
@@ -138,5 +139,22 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: app.openShow(card.show.id)
+    }
+    Tag {
+        objectName: 'no-file-badge'
+        visible: !!card.show?.fileless
+        anchors.left: art.left
+        anchors.bottom: art.bottom
+        anchors.margins: 10
+        width: height
+        glyph: 'folder_off'
+        glyphSize: 18
+        ink: T.ink2
+        Accessible.role: Accessible.Graphic
+        Accessible.name: T.t('Без файла')
+        HoverHandler { id: fileHover }
+        ToolTip.visible: visible && fileHover.hovered
+        ToolTip.delay: 400
+        ToolTip.text: Accessible.name
     }
 }
