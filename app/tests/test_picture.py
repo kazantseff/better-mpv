@@ -20,7 +20,8 @@ class PictureTests(unittest.TestCase):
         self.ipc.get_properties.return_value = props
         return read_snapshot(self.ipc, embedded=True, process_id=None, level_label="", night_label="")
 
-    def test_shader_switch_keeps_custom_shaders_and_only_changes_current_file(self):
+    @patch("shader_assets.Shader.installed", return_value=True)
+    def test_shader_switch_keeps_custom_shaders_and_only_changes_current_file(self, installed):
         self.assertIn("shader", FILE_ACTIONS)
         custom = ["other/Anime4K_Restore_CNN_L.glsl", "custom shader.glsl"]
         paths = custom.copy()
@@ -36,8 +37,10 @@ class PictureTests(unittest.TestCase):
         self.ipc.get_property.return_value = []
         with self.assertRaises(PlayerError):
             self.commands.dispatch(self.ipc, "shader", {"name": "unknown.glsl"})
-        with patch("pathlib.Path.is_file", return_value=False), self.assertRaises(PlayerError):
-            self.commands.dispatch(self.ipc, "shader", {"name": "sharp"})
+        with patch("shader_assets.Shader.installed", return_value=False):
+            with self.assertRaisesRegex(PlayerError, "setup.bat"):
+                self.commands.dispatch(self.ipc, "shader", {"name": "sharp"})
+            self.commands.dispatch(self.ipc, "shader", {"name": "sharp", "restore": True})
         self.ipc.get_property.return_value = None
         with self.assertRaises(PlayerError):
             self.commands.dispatch(self.ipc, "shader", {"name": "off"})
