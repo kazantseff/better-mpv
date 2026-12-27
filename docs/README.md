@@ -45,6 +45,7 @@ See [shader sources and licenses](../app/shaders/README.md). After setup, check 
 
 ### Shows and releases
 
+- **Movies**, **TV shows**, **Anime** and **All media** list titles with playable files first. A single available episode is enough. Manual entries and titles with all files missing follow. Each group is alphabetical, including in search results.
 - Click a star to set your personal score from 1 to 10. **Watch status** lets you mark the selected season or the entire show watched or unwatched. Both choices reset saved positions and keep viewing history.
 - Turn on **Settings → Playback → Spoiler protection** to hide episode stills, titles and ratings until an episode is finished. Use the eye beside an episode to reveal its details until you hide them again or restart.
 - For a scanned title, choose **… → Fix match**, search TMDB, select the matching release and save. This changes metadata without renaming files or replacing progress. Choose **Restore automatic matching** in the same dialog to undo it.

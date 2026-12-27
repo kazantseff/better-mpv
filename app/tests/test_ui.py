@@ -1003,6 +1003,40 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(app.selectedOverview["watchedCount"], 2)
             app.goBack()
 
+    def test_library_lists_playable_titles_first_across_categories(self):
+        app = self.app
+        folders, removed = [], []
+        kinds = ("movie", "series", "anime")
+        for kind in kinds:
+            root = Path(self.first).parents[2] / ("Examples " + kind)
+            folders.append(dict(path=str(root), kind=kind))
+            for title in ("Zulu", "Beta", "Delta"):
+                video = root / (title + ".mkv") if kind == "movie" else root / title / "S01E01.mkv"
+                video.parent.mkdir(parents=True, exist_ok=True)
+                video.touch()
+                if title == "Beta":
+                    removed.append(video)
+                if title == "Delta" and kind != "movie":
+                    video.with_name("S01E02.mkv").touch()
+                    removed.append(video)
+        self.assertEqual(app.saveLibraryFolders(folders), "")
+        for video in removed:
+            video.unlink()
+        app.rescan()
+        for kind in kinds:
+            self.assertFalse(app.saveEntry("", kind, "Alpha", 0, 0))
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            for page in (*kinds, "library"):
+                app.navigate(page)
+                QTest.qWait(50)
+                copies = len(kinds) if page == "library" else 1
+                expected = [name for name in ("Delta", "Zulu", "Alpha", "Beta") for _ in range(copies)]
+                self.assertEqual([app.libraryCard(i)["folder"] for i in range(app.librarySize)], expected)
+                self.find("title", "Delta")
+        app.setSearch("ta")
+        self.assertEqual([app.libraryCard(i)["folder"] for i in range(app.librarySize)], ["Delta"] * 3 + ["Beta"] * 3)
+
     def test_library_filters_across_categories(self):
         app = self.app
         self.raw.update(default_state())
@@ -2202,6 +2236,8 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(any(item.objectName() == "remove-missing" for item in walk(self.window.contentItem())))
         QTest.keyClick(self.window, Qt.Key_Escape)
         QTest.qWait(50)
+        self.find("reuseItems", True).positionViewAtEnd()
+        QTest.qWait(50)
         right_click(0)
         self.click(self.find("text", "Select"))
         self.click(self.find("title", "Sample 01"))
@@ -2209,6 +2245,7 @@ class WindowTests(unittest.TestCase):
         Path(self.first).touch()
         app.rescan()
         QTest.qWait(50)
+        self.assertEqual(app.libraryCard(0)["folder"], "Sample 00")
         self.find("text", "Selected: 1")
         app.setSearch("Sample 01")
         QTest.qWait(60)
