@@ -1900,6 +1900,49 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(50)
         self.find("objectName", "card-details")
 
+    def test_card_menu_follows_series_and_anime_but_skips_movies(self):
+        from journal import Journal
+        app = self.app
+        app.navigate("library")
+        QTest.qWait(60)
+        card = app.libraryCard(0)
+        self.open_card_menu(card)
+        self.click(self.find("objectName", "card-follow"))
+        self.assertIn(card["id"], app.following)
+        self.open_card_menu(card)
+        self.click(self.find("text", "Перестать следить"))
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.tmdb.upcoming = lambda number, day: [dict(day=day.isoformat(), label="S02E03")]
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            for kind, ref in (("series", "tv:72"), ("anime", ""), ("anime", "movie:42"), ("movie", "")):
+                app.navigate(kind)
+                self.assertFalse(app.saveEntry("", kind, "Длинное название " * 7 + kind, 0, 0, ref))
+                QTest.qWait(60)
+                card = app.libraryCard(0)
+                self.open_card_menu(card)
+                if kind == "movie" or ref.startswith("movie:"):
+                    self.assertFalse(any(i.objectName() == "card-follow" for i in walk(self.window.contentItem())))
+                    QTest.keyClick(self.window, Qt.Key_Escape)
+                else:
+                    self.click(self.find("text", "Следить за выходом"))
+                    self.assertIn(card["id"], Journal(app.settings["control_dir"]).options["following"])
+                    app.navigate("calendar")
+                    self.wait_for(lambda: not app.releases.busy)
+                    row, = app.releases.rows
+                    self.assertEqual(row["key"], card["id"])
+                    if ref:
+                        self.assertEqual(row["label"], "S02E03")
+                    else:
+                        self.assertTrue(row["note"])
+                    app.navigate(kind)
+                    QTest.qWait(60)
+                    self.open_card_menu(card)
+                    self.click(self.find("text", "Перестать следить"))
+                    self.assertFalse(app.following or app.releases.rows)
+                app.removeEntry(card["id"])
+
     def test_rate_library_cards_without_changing_watch_status(self):
         app = self.app
         app.navigate("library")

@@ -97,6 +97,20 @@ Column {
                 }
             }
             UiButton {
+                objectName: 'card-follow'
+                readonly property bool following: app.following.includes(actions.target.id)
+                visible: !!actions.target.id && actions.target.kind !== 'movie' &&
+                         !(actions.target.tmdbRef || '').startsWith('movie:')
+                Layout.fillWidth: true
+                flatStyle: true; alignStart: true
+                text: following ? T.t('Перестать следить') : T.t('Следить за выходом')
+                glyph: following ? 'notifications_active' : 'notifications_none'
+                onClicked: {
+                    actions.close()
+                    app.followReleases(actions.target.id, !following)
+                }
+            }
+            UiButton {
                 objectName: 'card-edit'
                 visible: !!actions.target.fileless
                 Layout.fillWidth: true
