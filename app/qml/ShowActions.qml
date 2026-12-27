@@ -149,7 +149,12 @@ RowLayout {
                 MenuAction {
                     text: 'The Pirate Bay'
                     glyph: 'open_in_new'
-                    onClicked: app.openTrackerForShow(actions.show.id)
+                    onClicked: app.openTrackerForShow('piratebay', actions.show.id)
+                }
+                MenuAction {
+                    text: 'RuTracker'
+                    glyph: 'open_in_new'
+                    onClicked: app.openTrackerForShow('rutracker', actions.show.id)
                 }
                 MenuAction {
                     objectName: 'remove-title'
