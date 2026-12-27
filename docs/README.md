@@ -45,6 +45,8 @@ See [shader sources and licenses](../app/shaders/README.md). After setup, check 
 
 ### Shows and releases
 
+- **Movies**, **TV shows**, **Anime** and **All media** list titles with playable files first. A single available episode is enough. Manual entries and titles with all files missing follow. Each group is alphabetical, including in search results.
+- **Year** and **Genre** offer only values present in the open category. **All media** combines every category. Switching categories clears a selected year or genre if the new category has no titles with that value.
 - Click a star to set your personal score from 1 to 10. **Watch status** lets you mark the selected season or the entire show watched or unwatched. Both choices reset saved positions and keep viewing history.
 - Turn on **Settings → Playback → Spoiler protection** to hide episode stills, titles and ratings until an episode is finished. Use the eye beside an episode to reveal its details until you hide them again or restart.
 - For a scanned title, choose **… → Fix match**, search TMDB, select the matching release and save. This changes metadata without renaming files or replacing progress. Choose **Restore automatic matching** in the same dialog to undo it.
@@ -163,6 +165,8 @@ TMDB_BEARER_TOKEN=replace_with_your_own_token
 ```
 
 In **Настройки → Данные**, enable **Загружать данные TMDB**, then refresh the library. **Статус и кэш → Проверить API** checks connectivity. Online matching sends title queries to TMDB. Leave the token unset to use a local library without automatic posters.
+
+If a title lookup or artwork download fails, automatic folder scans retry it after five minutes. Click **Refresh data** to retry immediately. Refresh keeps up-to-date matches and posters.
 
 Turning off TMDB downloads cancels queued metadata work. Requests already sent may finish, but their results are discarded. Previously cached data stays available.
 

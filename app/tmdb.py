@@ -66,6 +66,7 @@ class MetadataService:
         self.request_episode_ratings = self.ratings.request_episode_ratings
         self.ensure_show = self.refresh.ensure_show
         self.prefetch = self.refresh.prefetch
+        self.retry_keys = self.refresh.retry_keys
         self._fetch_metadata = self.shows.fetch
 
     def is_fetching(self) -> bool:

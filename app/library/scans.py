@@ -102,9 +102,15 @@ class ScanController:
             if not self.window.lifetime.closing and self.views.preferences.features["online"]:
                 shows = built.get("shows") or []
                 if reasons == {"folders"}:
-                    shows = [show for show in shows if show["id"] not in self.state.catalog.shows]
+                    # A failed lookup still leaves a card in the catalog. Only retry
+                    # recorded failures so clearing the cache doesn't refill it.
+                    retries = self.tmdb.retry_keys()
+                    shows = [
+                        show for show in shows if show["id"] not in self.state.catalog.shows or (
+                            retries and self.tmdb.cache_key(show) in retries)
+                    ]
                 if shows or reasons != {"folders"}:
-                    self.tmdb.prefetch(shows, expected_epoch=epoch)
+                    self.tmdb.prefetch(shows, expected_epoch=epoch, retry_failed="refresh" in reasons)
             generation = self.tmdb.generation
             views = self.views.updated_cards(built, generation)
             result = ScanPublication(built, views, mtime, generation, self.state.catalog.index.update(built))

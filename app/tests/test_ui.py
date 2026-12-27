@@ -1003,6 +1003,78 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(app.selectedOverview["watchedCount"], 2)
             app.goBack()
 
+    def test_library_lists_playable_titles_first_across_categories(self):
+        app = self.app
+        folders, removed = [], []
+        kinds = ("movie", "series", "anime")
+        for kind in kinds:
+            root = Path(self.first).parents[2] / ("Examples " + kind)
+            folders.append(dict(path=str(root), kind=kind))
+            for title in ("Zulu", "Beta", "Delta"):
+                video = root / (title + ".mkv") if kind == "movie" else root / title / "S01E01.mkv"
+                video.parent.mkdir(parents=True, exist_ok=True)
+                video.touch()
+                if title == "Beta":
+                    removed.append(video)
+                if title == "Delta" and kind != "movie":
+                    video.with_name("S01E02.mkv").touch()
+                    removed.append(video)
+        self.assertEqual(app.saveLibraryFolders(folders), "")
+        for video in removed:
+            video.unlink()
+        app.rescan()
+        for kind in kinds:
+            self.assertFalse(app.saveEntry("", kind, "Alpha", 0, 0))
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            for page in (*kinds, "library"):
+                app.navigate(page)
+                QTest.qWait(50)
+                copies = len(kinds) if page == "library" else 1
+                expected = [name for name in ("Delta", "Zulu", "Alpha", "Beta") for _ in range(copies)]
+                self.assertEqual([app.libraryCard(i)["folder"] for i in range(app.librarySize)], expected)
+                self.find("title", "Delta")
+        app.setSearch("ta")
+        self.assertEqual([app.libraryCard(i)["folder"] for i in range(app.librarySize)], ["Delta"] * 3 + ["Beta"] * 3)
+
+    def test_year_and_genre_choices_follow_the_open_category(self):
+        app = self.app
+        self.assertEqual(app.saveLibraryFolders([]), "")
+        app.navigate("anime")
+        for kind, title in (("movie", "Feature (1987)"), ("series", "Drama (1993)")):
+            self.assertFalse(app.saveEntry("", kind, title, 0, 0))
+        self.assertEqual(app.facets["year"], [])
+        self.assertFalse(app.saveEntry("", "anime", "Voyage (2032)", 0, 0))
+        self.assertFalse(app.saveEntry("", "anime", "Untitled", 0, 0))
+        self.assertEqual(app.facets["year"], ["2032"])
+        cache = app.tmdb.cache
+        with cache.disk_lock, cache.lock:
+            for title, year, genre in (("Untitled", 2033, "Adventure"), ("Drama (1993)", 1993, "Mystery")):
+                key = cache.cache_key({"folder": title})
+                cache.data["shows"][key] = dict(year=year, genres=[genre])
+                cache.publish_locked(key)
+        app.components.scans.poll_updates()
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.navigate("anime")
+            QTest.qWait(50)
+            self.assertEqual(app.facets, dict(year=["2033", "2032"], genre=["Adventure"]))
+            self.click(self.find("field", "year"))
+            self.click(self.find("modelData", "2033"))
+            self.assertEqual(app.librarySize, 1)
+            self.assertEqual(app.libraryCard(0)["folder"], "Untitled")
+            self.assertEqual(app.facets["year"], ["2033", "2032"])
+            app.setFilter("genre", "Adventure")
+            app.navigate("library")
+            self.assertEqual(app.facets["year"], ["2033", "2032", "1993", "1987"])
+            self.assertEqual(app.filters, dict(year="2033", genre="Adventure"))
+            app.navigate("series")
+            self.assertEqual(app.filters, {})
+            self.assertEqual(app.librarySize, 1)
+            self.assertEqual(app.facets, dict(year=["1993"], genre=["Mystery"]))
+            app.navigate("movie")
+            self.assertEqual(app.facets, dict(year=["1987"], genre=[]))
+
     def test_library_filters_across_categories(self):
         app = self.app
         self.raw.update(default_state())
@@ -1361,6 +1433,61 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.app.search, "Sample 01")
         self.find("text", "Поиск")
 
+    def test_folder_scan_retries_failed_title_after_cooldown(self):
+        from metadata.providers import RETRY_AFTER_FAILURE
+
+        app = self.app
+        app.enable_async_scans()
+        folder = Path(app.settings["library_roots"][0]) / "New Show"
+        folder.mkdir()
+        (folder / "S01E01.mkv").touch()
+        calls = []
+
+        def fetch(show, epoch):
+            calls.append(show["folder"])
+            if len(calls) == 1:
+                return None
+            return dict(title="Recovered", year=2031, rating=7.6, updated=time.time())
+
+        def scan():
+            app.components.scans.request_scan("folders")
+            self.wait_for(lambda: not (app.components.scan_state.active or app.tmdb.is_fetching()))
+            app.components.scans.poll_updates()
+
+        app.tmdb._token = lambda: "synthetic"
+        app.tmdb._fetch_metadata = fetch
+        scan()
+        scan()
+        self.assertEqual(calls, [folder.name])
+        show = next(s for s in app.components.catalog.shows.values() if s["folder"] == folder.name)
+        app.tmdb.refresh._failed[app.tmdb.cache_key(show)] -= RETRY_AFTER_FAILURE
+        scan()
+        self.assertEqual(calls, [folder.name, folder.name])
+        card = app.components.catalog.cards[show["id"]]
+        self.assertEqual((card["displayTitle"], card["yearText"], card["ratingText"]), ("Recovered", "2031", "7.6"))
+        scan()
+        self.assertEqual(len(calls), 2)
+
+    def test_manual_refresh_retries_recent_failure_and_keeps_fresh_cards(self):
+        app = self.app
+        app.enable_async_scans()
+        calls = []
+
+        def fetch(show, epoch):
+            calls.append(show["folder"])
+            if show["folder"] == "Sample 00" and calls.count("Sample 00") == 1:
+                return None
+            return dict(title=show["folder"], updated=time.time())
+
+        app.tmdb._token = lambda: "synthetic"
+        app.tmdb._fetch_metadata = fetch
+        for expected in (18, 19, 19):
+            app.manualRefresh()
+            self.wait_for(lambda: not (app.components.scan_state.active or app.tmdb.is_fetching()))
+            self.assertEqual(len(calls), expected)
+        self.assertEqual(calls[-1], "Sample 00")
+        self.assertEqual(app.tmdb.retry_keys(), set())
+
     def test_clear_posters_does_not_trigger_download(self):
         app = self.app
         app.enable_async_scans()
@@ -1373,6 +1500,8 @@ class WindowTests(unittest.TestCase):
         app.clearCache("posters")
         self.wait_for(lambda: not (app.cacheBusy or app.components.scan_state.active or app.components.status_page.status_active))
         self.assertEqual(app.latestCard["displayTitle"], "Sample 00")
+        app.components.scans.request_scan("folders")
+        self.wait_for(lambda: not app.components.scan_state.active)
         self.assertEqual(requests, [])
         app.manualRefresh()
         self.wait_for(lambda: not (app.components.scan_state.active or app.components.status_page.status_active))
@@ -2145,6 +2274,8 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(any(item.objectName() == "remove-missing" for item in walk(self.window.contentItem())))
         QTest.keyClick(self.window, Qt.Key_Escape)
         QTest.qWait(50)
+        self.find("reuseItems", True).positionViewAtEnd()
+        QTest.qWait(50)
         right_click(0)
         self.click(self.find("text", "Select"))
         self.click(self.find("title", "Sample 01"))
@@ -2152,6 +2283,7 @@ class WindowTests(unittest.TestCase):
         Path(self.first).touch()
         app.rescan()
         QTest.qWait(50)
+        self.assertEqual(app.libraryCard(0)["folder"], "Sample 00")
         self.find("text", "Selected: 1")
         app.setSearch("Sample 01")
         QTest.qWait(60)
