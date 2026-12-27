@@ -241,6 +241,30 @@ class PlanTests(unittest.TestCase):
             enrich(card, provider)
         self.assertFalse(card["poster"] or card["url"])
 
+    def test_poster_search_survives_temporary_errors_and_keeps_good_artwork(self):
+        from tmdb import ProviderError
+
+        item = dict(kind="anime", title="Blue Marbles", original_title="青いビー玉", year=2015,
+                    format="tv", synopsis="short", why="match")
+        provider = Mock(settings={"features": {"online": True}}, locale="en-US", cache_epoch=1)
+        provider._token.return_value = "test"
+        provider._fetch_details.side_effect = ProviderError("network error: TimeoutError")
+        hit = dict(name=item["original_title"], first_air_date="2015-03-04", poster_path="/cover.jpg", id=11)
+        card = parse_cards(json.dumps([item]))[0]
+        with patch("recommendations.cards.http_json", side_effect=[
+                ProviderError("HTTP 503"), {"results": [hit]}]) as fetch:
+            enrich(card, provider)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(parse_qs(urlsplit(fetch.call_args.args[0]).query)["query"], [item["original_title"]])
+        self.assertEqual(card["tmdbRef"], "tv:11")
+        self.assertTrue(card["poster"].endswith("/cover.jpg"))
+        for code in (401, 403, 429):
+            card = parse_cards(json.dumps([item]))[0]
+            with patch("recommendations.cards.http_json", side_effect=ProviderError(f"HTTP {code}")) as fetch:
+                enrich(card, provider)
+            fetch.assert_called_once()
+            self.assertFalse(card["poster"])
+
     def test_untrusted_output_and_optional_metadata(self):
         item = dict(kind="movie", title="Synthetic Tide", year=2015, format="movie",
                     synopsis="short", why="match", url="file:///ignored", poster="ignored")

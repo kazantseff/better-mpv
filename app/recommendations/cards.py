@@ -12,7 +12,7 @@ from threading import Event
 from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict
 from urllib.parse import urlencode
 
-from PySide6.QtCore import SignalInstance
+from PySide6.QtCore import QTimer, SignalInstance
 
 from chatgpt import Failure, Plan, ProtectedFile
 from tmdb import IMAGE_BASE, TMDB_BASE, ProviderError, http_json, title_score
@@ -90,12 +90,19 @@ def _pick_match(card, tmdb, token, epoch):
     titles = list(dict.fromkeys(filter(None, (card["title"], card.get("originalTitle")))))
     queries = [(titles[0], tmdb.locale), (titles[-1], "en-US")]
     candidates: dict[int, tuple[tuple[bool, bool, float], dict]] = {}
+    failure = None
     for term, language in dict.fromkeys(queries):
         if not tmdb._downloads or epoch != tmdb.cache_epoch:
             return None, False
         query = urlencode(dict(query=term, language=language, include_adult="false"))
-        data = http_json(f"{TMDB_BASE}/search/{card['format']}?{query}", {"Authorization": "Bearer " + token},
-                         timeout=4)
+        try:
+            data = http_json(f"{TMDB_BASE}/search/{card['format']}?{query}", {"Authorization": "Bearer " + token},
+                             timeout=4)
+        except ProviderError as exc:
+            if str(exc).startswith("HTTP 4"):
+                raise
+            failure = exc
+            continue
         if epoch != tmdb.cache_epoch:
             return None, False
         for candidate in data.get("results", []):
@@ -117,6 +124,8 @@ def _pick_match(card, tmdb, token, epoch):
         if any(rank[:2] == (True, True) for rank, _ in candidates.values()):
             break
     ordered = sorted(candidates.values(), key=lambda pair: pair[0], reverse=True)
+    if not ordered and failure:
+        raise failure
     if not ordered or (len(ordered) > 1 and ordered[0][0] == ordered[1][0]):
         return None, False
     rank, candidate = ordered[0]
@@ -154,7 +163,12 @@ def enrich(card, tmdb):
         path = candidate.get("poster_path") or ""
         genres = genre_names(candidate.get("genres"))
         if not ref and (not path or not genres):
-            details = tmdb._fetch_details(number, token, category)
+            try:
+                details = tmdb._fetch_details(number, token, category)
+            except ProviderError:
+                if not path:
+                    raise
+                details = None
             if epoch != tmdb.cache_epoch:
                 return
             if isinstance(details, dict):
@@ -164,7 +178,11 @@ def enrich(card, tmdb):
             card.update(genres=genres, genreLocale=tmdb.locale)
         if re.fullmatch(r"/[\w-]+\.\w+", path):
             card["poster"] = IMAGE_BASE + "/w342" + path
-    except (ProviderError, OSError, TypeError, ValueError, KeyError, AttributeError):
+    except ProviderError as exc:
+        if str(exc) in ("HTTP 401", "HTTP 403"):
+            return "token"
+        return "unavailable" if str(exc).startswith("HTTP 4") else "temporary"
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
         return
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -227,6 +245,7 @@ class RecommendationWorker:
 
 class DetailKey(NamedTuple):
     key: str
+    original: str
     reference: str
     epoch: int
     online: bool
@@ -250,13 +269,14 @@ class PickDetails:
     def request(self, key, source, online):
         tmdb = self.tmdb
         epoch = tmdb.cache_epoch
-        identity = DetailKey(key, source.get("tmdbRef", ""), epoch, online, source.get("poster", ""),
-                             tuple(source.get("genres", ())))
+        identity = DetailKey(key, source.get("originalTitle", ""), source.get("tmdbRef", ""), epoch, online,
+                             source.get("poster", ""), tuple(source.get("genres", ())))
         until, result = self._details.get(identity, (0, {}))
         if identity in self._pending or time.monotonic() < until:
             return result
         self._pending.add(identity)
         card = source.copy()
+        retrying = bool(result.get("retrying"))
 
         def work():
             result: dict[str, Any] = {}
@@ -276,6 +296,9 @@ class PickDetails:
                 }
                 result["needsToken"] = reason == "token"
                 result["posterUrl"] = tmdb.pick_poster(card.get("poster", ""), card.get("tmdbRef", ""), epoch, online)
+                if online and not result["posterUrl"] and not retrying and (
+                        reason == "temporary" or (card.get("poster") and not reason)):
+                    result["retry"] = True
             except (OSError, ValueError, TypeError, KeyError):
                 self.logger.debug("Recommendation details unavailable", exc_info=True)
             finally:
@@ -295,5 +318,17 @@ class PickDetails:
         lifetime = 3600 if result.get("posterUrl") else 60
         if len(self._details) >= 256:
             self._details.pop(next(iter(self._details)))
+        should_retry = result.pop("retry", False)
         self._details[identity] = time.monotonic() + lifetime, result
         self.updated.emit(identity.key)
+        if should_retry:
+            # Only a still-visible card will ask for the retry. Never regenerate picks.
+            def retry():
+                if self.lifetime.closing or self.tmdb.cache_epoch != identity.epoch:
+                    return
+                cached = self._details.get(identity)
+                if cached and cached[1] is result:
+                    self._details[identity] = 0, dict(result, retrying=True)
+                    self.updated.emit(identity.key)
+
+            QTimer.singleShot(2000, retry)

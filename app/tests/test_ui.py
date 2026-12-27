@@ -248,6 +248,58 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(app.page, "anime")
             self.assertEqual(app.librarySize, 0)
 
+    def test_recommendation_recovers_posters_without_another_generation(self):
+        from unittest.mock import patch
+        from PySide6.QtGui import QImage
+        from chatgpt import PRESETS
+        from tmdb import ProviderError
+
+        app = self.app
+        api = app.recommendations
+        app.setLanguage('en')
+        api.plan.store.save(dict(client_id='sample', tokens={'test': True}))
+        api.profile.save(dict(include_history=True))
+        requests = []
+        title = 'Длинное русское название ' * 4 + 'Луна'
+        def fake(action, cancel, payload=None, **kwargs):
+            if action == 'models':
+                return dict(client='sample', models=list(PRESETS))
+            requests.append(json.loads(payload['input'][0]['content']))
+            return json.dumps([dict(kind='anime', format='tv', title=title, year=2012,
+                                    synopsis='Story', why='Reason', genres=['Drama'])])
+        def download(url, destination):
+            image = QImage(112, 168, QImage.Format_RGB32)
+            image.fill(0xff126e80)
+            return image.save(str(destination))
+        api.plan.run = fake
+        self.click(self.find('objectName', 'recommendations-open'))
+        self.wait_for(lambda: api.state['modelReady'])
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            self.find('text', 'Five picks for you')
+        self.find('objectName', 'recommendation-prompt').setProperty('text', 'Something new')
+        hit = dict(id=14, name=title, first_air_date='2012-01-01', poster_path='/sky.jpg',
+                   vote_average=8, genres=[dict(name='Adventure')])
+        with patch.object(app.tmdb, '_token', return_value='test'), \
+                patch('recommendations.cards.http_json', side_effect=[
+                    ProviderError('HTTP 503'), ProviderError('HTTP 503'), {'results': [hit]}]) as search, \
+                patch('tmdb._download_file', side_effect=download) as fetch:
+            self.click(self.find('text', 'Get picks'))
+            self.wait_for(lambda: bool(api.results))
+            self.wait_for(lambda: search.call_count >= 2)
+            QTest.qWait(120)
+            poster = self.find('objectName', 'pick-poster-0')
+            self.wait_for(lambda: poster.property('path').startswith('file:') and not poster.property('typographic'))
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(50)
+                info = self.find('objectName', 'pick-info-0').property('text')
+                self.assertIn('★ 8.0', info)
+                self.assertFalse(poster.property('typographic'))
+            fetch.assert_called_once()
+            self.assertEqual(len(requests), 1)
+
     def test_recommendation_artwork_for_older_cards_and_offline_cache(self):
         from unittest.mock import patch
         from PySide6.QtGui import QImage
