@@ -211,6 +211,37 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(70)
         self.assertEqual(self.find("objectName", "recommendation-reason").property("text"), "Причина")
 
+    def test_late_metadata_combines_existing_cards_during_async_scans(self):
+        app = self.app
+        app.enable_async_scans()
+        app.navigate("series")
+        key = app.latestCard["id"]
+        title = "Необыкновенно длинное название вымышленного сериала " * 3
+        self.assertFalse(app.saveEntry("", "series", title, 2, 9, "tv:88"))
+        self.wait_for(lambda: not app.scanActive)
+        self.assertEqual(app.librarySize, 19)
+        old = next(card["id"] for card in app.components.catalog.all_cards if card["fileless"])
+        app.openShow(old)
+        cache = app.tmdb.cache
+        with cache.disk_lock, cache.lock:
+            for source in (old, key):
+                meta_key = cache.cache_key(app.components.catalog.shows[source])
+                cache.data["shows"][meta_key] = dict(tmdb_id=88, title=title, year=2019)
+                cache.publish_locked(meta_key)
+        app.components.scans.poll_updates()
+        self.wait_for(lambda: not app.scanActive)
+        self.assertEqual(app.librarySize, 18)
+        self.assertNotIn(old, app.components.catalog.cards)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            card = app.selectedOverview
+            self.assertEqual((card["id"], card["personalRating"], card["year"]), (key, 9, 2019))
+            self.assertEqual((card["watchedCount"], card["playCount"]), (1, 2))
+            self.assertEqual(card["progress"]["position"], 60)
+            self.assertFalse(card["fileless"])
+            self.find("title", title)
+
     def test_fileless_poster_year_and_watch_status(self):
         app = self.app
         app.settings["library_roots"] = []

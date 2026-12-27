@@ -420,6 +420,87 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(app.components.catalog.shows[media.show_id_for(video.parent)]["missing"])
         self.assertEqual(len(app.components.catalog.shows), 3)
 
+    def test_manual_anime_attaches_once_and_keeps_user_data(self):
+        app = self.app
+        title = "Synthetic Release (2018)"
+        api = app.recommendations
+        self.assertFalse(app.saveEntry("", "anime", title, 3, 10, "tv:71", "saved", "Reason"))
+        old = app.libraryCard(0)["id"]
+        self.assertTrue(api.saveTitleNote(old, "Note"))
+        self.assertTrue(app.editCollection("create", "", "Favorites"))
+        self.assertTrue(app.editCollection("toggle", "Favorites", old))
+        app.followReleases(old, True)
+        app.openShow(old)
+        app.tmdb.cached = lambda show: dict(tmdb_id=71, title="Перевод", year=2018)
+        paths = [self.add("Translated", f"Season 01/S01E0{i}.mkv") for i in (1, 2)]
+        paths[0].write_bytes(b"synthetic footage")
+        self.assertFalse(app.saveLibraryFolders([dict(path=str(self.series), kind="anime")]))
+        key = media.show_id_for(paths[0].resolve().parents[1])
+        self.assertEqual(list(app.components.catalog.cards), [key])
+        card = app.selectedOverview
+        self.assertEqual((card["id"], card["tmdbRef"], card["personalRating"]), (key, "tv:71", 10))
+        self.assertEqual((card["watched"], card["watchedCount"], card["playCount"]), (True, 2, 3))
+        self.assertFalse(card["fileless"])
+        self.assertTrue(card["primaryPath"])
+        self.assertEqual(app.storage["files"], 2)
+        self.assertFalse(app.history["rows"] or app.counts["continue"])
+        self.assertEqual(app.following, [key])
+        self.assertEqual(app.collections["Favorites"], [key])
+        self.assertEqual(app.journal.library_extras(), ([], {key: 10}))
+        api.load()
+        self.assertEqual(api.state["titleNotes"][key], "Note")
+        self.assertEqual(api.libraryReasons[key], "Reason")
+        app.rateTitle(key, 7)
+        app.markProgress(key, str(paths[1].resolve()), -1, False)
+        paths[0].rename(paths[0].with_name("Moved.S01E01.mkv"))
+        app = bridge.ControlBridge(str(self.root), str(self.root), logger=logging.getLogger("test"))
+        self.addCleanup(app.shutdown)
+        app.tmdb.prefetch = lambda shows: False
+        app.components.scans.reload(True, True)
+        card = app.libraryCard(0)
+        self.assertEqual((app.librarySize, card["personalRating"], card["watchedCount"], card["playCount"]),
+                         (1, 7, 1, 3))
+        app.markProgress(key, "", -1, True)
+        later = self.add("Translated", "Season 02/S02E01.mkv")
+        app.rescan()
+        self.assertEqual(app.libraryCard(0)["watchedCount"], 2)
+        self.assertEqual(app.latestCard["primaryPath"], str(later.resolve()))
+        self.assertEqual(app.latestCard["playCount"], 0)
+
+    def test_manual_movie_and_season_match_offline_without_overwriting_resume(self):
+        app = self.app
+        self.assertFalse(app.saveEntry("", "series", "Example Title", 1, 6))
+        self.assertFalse(app.saveEntry("", "movie", "Film (2012)", 0, 0, "movie:23"))
+        first = self.add("Example.Title.S01.1080p")
+        self.add("Example.Title.S01.1080p", "S01E02.mkv")
+        self.progress(first)
+        movie = self.add("Films", "Film.2012.1080p.mkv")
+        self.assertFalse(app.saveLibraryFolders([dict(path=str(self.series), kind="series"),
+                                                 dict(path=str(movie.parent), kind="movie")]))
+        self.assertEqual(app.librarySize, 2)
+        self.assertFalse(app.journal.library_extras()[0])
+        self.assertEqual(app.latestCard["watchedCount"], 1)
+        self.assertEqual(app.latestCard["progress"]["position"], 25)
+        self.assertEqual(app.latestCard["personalRating"], 6)
+        card = app.components.catalog.cards[media.show_id_for(movie.resolve())]
+        self.assertEqual(card["tmdbRef"], "movie:23")
+        self.assertFalse(card["watched"] or card["hasProgress"])
+
+    def test_manual_match_rejects_conflicts_and_ambiguous_names(self):
+        app = self.app
+        for title in ("Same", "Same (2020)", "Remake (2015)", "Choice", "Other Category", "Prefix Only"):
+            self.add(title)
+        app.rescan()
+        self.assertFalse(app.fixMatch(media.show_id_for((self.series / "Choice").resolve()), "tv:7"))
+        for kind, title, ref in (("series", "Same", ""), ("series", "Remake (2018)", ""),
+                                 ("series", "Choice", "tv:8"), ("anime", "Other Category", ""),
+                                 ("series", "Prefix", "")):
+            self.assertFalse(app.saveEntry("", kind, title, 1, 8, ref))
+        app.rescan()
+        self.assertEqual(len(app.journal.library_extras()[0]), 5)
+        self.assertEqual(app.librarySize, 11)
+        self.assertFalse(app.journal.play_counts())
+
     def test_backlog_moves_with_reason_after_scan_for_each_category(self):
         from recommendations import parse_cards
         app = self.app

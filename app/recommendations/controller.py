@@ -198,7 +198,7 @@ class Recommendations(QObject):
                     registration["email"] + " · " + registration["client_id"][-6:]
                     for registration in account.get("registrations", [])
                 ],
-                "titleNotes": profile.get("title_notes", {}),
+                "titleNotes": self.backlog_store.linked_values(profile.get("title_notes", {})),
                 "notes": profile.get("notes", ""),
                 "count": len(requests),
                 "requests": requests,
@@ -230,7 +230,7 @@ class Recommendations(QObject):
         if key not in self.catalog.cards or len(note) > 800:
             return False
         try:
-            notes = self.profile.read().get("title_notes", {})
+            notes = self.backlog_store.linked_values(self.profile.read().get("title_notes", {}))
             if note.strip():
                 notes[key] = note.strip()
             else:

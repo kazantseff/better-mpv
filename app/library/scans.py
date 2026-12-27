@@ -1,6 +1,7 @@
 """Coalesce scan requests and publish worker results on the Qt thread."""
 
 import os
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from desktop import ViewState, WindowContext
 from desktop.status import StatusController
 from i18n import tr
 from library import CatalogSnapshot
+from library.matching import entry_matches
 from library.presentation import CatalogPresenter
 from media import CatalogIndex, MediaLibrary
 from playback.presentation import PlayerPresenter
@@ -130,6 +132,8 @@ class ScanController:
                 self.views.rebuild()
             else:
                 self.views.publish(views)
+            if not self.scan_pending:
+                self._sync_entries()
             self.now_playing.refresh()
             if "refresh" in reasons:
                 self.now_playing.sync()
@@ -215,7 +219,26 @@ class ScanController:
 
     def refresh_views(self) -> None:
         self.views.rebuild()
+        if not self.state.scan.active:
+            self._sync_entries()
         self.now_playing.refresh()
+
+    def _sync_entries(self) -> None:
+        # A localized match may appear only after background metadata arrives.
+        catalog = self.state.catalog
+        links = entry_matches(catalog.all_cards, allow_names=not self.state.scan.fetching_metadata)
+        if not links or not self.library.repository:
+            return
+        try:
+            self.library.repository.attach_entries(links, catalog.shows)
+        except (sqlite3.Error, ValueError):
+            self.window.logger.exception("Could not attach manual library entries")
+            self.window.events.toast.emit(tr("Не удалось сохранить запись"), "error")
+            return
+        location = self.state.location
+        location.selected_id = links.get(location.selected_id, location.selected_id)
+        self.window.events.options_changed.emit()
+        self.reload()
 
     def refresh_language(self) -> None:
         self.views.invalidate()

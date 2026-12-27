@@ -53,6 +53,7 @@ def _move_path(db, old, new):
                       duration=excluded.duration, finished=excluded.finished
                   WHERE progress.updated < excluded.updated""", (new, old))
     db.execute("DELETE FROM progress WHERE path=?", (old, ))
+    db.execute("UPDATE OR REPLACE manual_watches SET path=? WHERE path=?", (new, old))
     db.execute("UPDATE moved_paths SET target=? WHERE target=?", (new, old))
     db.execute("INSERT OR REPLACE INTO moved_paths VALUES (?,?)", (old, new))
     db.execute("DELETE FROM fingerprints WHERE path=?", (old, ))

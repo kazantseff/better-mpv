@@ -54,7 +54,7 @@ In **History**, each movie or episode appears once per day. The row shows the fi
 
 Use the trash icon on any History row, including **Outside library** entries. Choose the selected movie or episode’s sessions for that day, or all days for the entire title (including all episodes). Confirm with **Delete**. This permanently removes those sessions from BetterMPV and updates watch counts and statistics. Files, resume progress, manual watch marks and the external mpv log stay unchanged.
 
-**Full watches** on a title page counts completed playback sessions in your recorded history, including the first watch. Two finishes on the same day count twice. A session crossing midnight counts once. Partial plays and manual watch status changes do not add watches. Turning off history recording stops new counts. Resetting progress keeps them. For playback without a reported end-of-file, the completion tolerance is the smaller of the configured resume cutoff, five seconds and 5% of the duration. Update the installed watch-time script with `setup.bat --install` to distinguish actual end-of-file from older script estimates.
+**Full watches** on a title page counts completed playback sessions in your recorded history, including the first watch, plus any watch count imported from a fileless entry. Two finishes on the same day count twice. A session crossing midnight counts once. Partial plays and manual watch status changes do not add watches. Turning off history recording stops new counts. Resetting progress keeps them. For playback without a reported end-of-file, the completion tolerance is the smaller of the configured resume cutoff, five seconds and 5% of the duration. Update the installed watch-time script with `setup.bat --install` to distinguish actual end-of-file from older script estimates.
 
 For series and anime, each episode shows its own count. The title count is the number of times you finished every listed episode, including retained episodes. Adding new episodes can lower it until you catch up. Zero counts are hidden. For a title without files, check **Watched** in its editor and enter the count yourself.
 
@@ -71,6 +71,10 @@ Missing titles keep their category, cached artwork, progress and watch history. 
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
 Posters for titles without files show the release year alongside **No file** and the watch status. When metadata is unavailable, the library uses a year saved in parentheses at the end of the title. Unknown years are omitted.
+
+When files arrive, a scan combines a manual entry with its playable match in the same category. This also resolves existing duplicates. The library uses the TMDB release ID first, then an exact normalized title or translation when an ID is missing and known years agree. Ambiguous matches stay separate. Use **Fix match** on the playable title and **Edit entry** on the manual one to select the same release.
+
+The playable card keeps the latest personal rating, collections and release follows. The saved watch count applies once to the files present at the match. A watched entry marks those episodes complete while preserving existing resume positions and explicit resets. Later episodes start unwatched. No playback time or history sessions are added.
 
 Right-click any library card for **Details**. For a manually added title, choose
 **Edit entry** or **Remove from library**. Confirming removal deletes that entry
