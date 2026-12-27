@@ -10,7 +10,7 @@ from desktop import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowContext
 from i18n import tr
 
 from .backlog import BacklogController
-from .cards import Pick, PickDetails, RecommendationJob, RecommendationWorker
+from .cards import Pick, PickDetails, RecommendationJob, RecommendationWorker, fresh_picks
 from .profile import request_history
 
 class Feedback(TypedDict):
@@ -137,7 +137,7 @@ class Recommendations(QObject):
 
     @Slot()
     def newConversation(self):
-        if self.status["error"] == "repeated":
+        if self.status["error"] in ("repeated", "no_fresh"):
             self.status.update({"error": ""})
             self.changed.emit()
         self._set_turns([])
@@ -360,9 +360,15 @@ class Recommendations(QObject):
         if result.get("error") in ("model", "unavailable"):
             self.models = []
         if "cards" in result:
-            turn = (result["prompt"], result["cards"])
-            # Find similar can start a fresh draft while a request is running.
+            # Recheck the local collection even if sharing is off or a title was just saved.
             active = result.get("conversation_id", self._conversation_id) == self._conversation_id
+            turns = self._turns if active else ()
+            cards = fresh_picks(result["cards"], self.catalog.cards.values(), self.backlog_store.backlog, turns)
+            if not cards:
+                self.status.update({"error": "no_fresh"})
+                self.changed.emit()
+                return
+            turn = (result["prompt"], cards)
             client = self.client
             try:
                 recent = request_history(self.profile.read())
@@ -372,7 +378,7 @@ class Recommendations(QObject):
             if active and client == self.client:
                 if self.status["error"] == "storage":
                     self._turns = []
-                    self.cards = result["cards"]
+                    self.cards = cards
                     self.resultsChanged.emit()
                 else:
                     self._set_turns((self._turns + [turn])[-5:])

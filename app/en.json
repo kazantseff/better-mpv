@@ -148,6 +148,7 @@
   "Уточнения также отправляют предыдущие варианты этой подборки.": "Follow-ups also share the previous picks in this conversation.",
   "История запросов изменилась. Проверьте подборку и повторите запрос.": "Request history changed. Check the picks and try again.",
   "Все варианты уже были в подборке. Попробуйте уточнить запрос.": "All suggestions were repeats. Try refining your request.",
+  "Новых вариантов нет. Уже добавленные и повторные рекомендации скрыты. Уточните запрос.": "No new picks. Titles in your library or backlog and repeat suggestions are hidden. Try refining your request.",
   "Что хочется посмотреть сегодня?": "What are you in the mood for?",
   "Учитывать историю просмотров": "Include viewing history",
   "В ChatGPT отправятся запрос, профиль вкусов, до 80 названий из истории, 100 записей без файла и 150 личных оценок.": "ChatGPT receives your request, taste profile, up to 80 viewing history titles, 100 fileless entries and 150 personal ratings.",

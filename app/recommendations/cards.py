@@ -15,9 +15,10 @@ from urllib.parse import urlencode
 from PySide6.QtCore import QTimer, SignalInstance
 
 from chatgpt import Failure, Plan, ProtectedFile
-from tmdb import IMAGE_BASE, TMDB_BASE, ProviderError, http_json, title_score
+from tmdb import IMAGE_BASE, TMDB_BASE, ProviderError, http_json, normalize_title, title_score
 from views import ShowView
 
+from .backlog import library_release
 from .profile import INSTRUCTIONS, request_data
 
 if TYPE_CHECKING:
@@ -184,6 +185,46 @@ def enrich(card, tmdb):
         return "unavailable" if str(exc).startswith("HTTP 4") else "temporary"
     except (OSError, TypeError, ValueError, KeyError, AttributeError):
         return
+
+def fresh_picks(cards, views, backlog, turns=()):
+    """Filter enriched candidates against the current local collection before saving a turn."""
+    releases: dict[str, list[tuple[str, int, str]]] = {}
+    known: set[str] = set()
+
+    def remember(ref, year, media, aliases):
+        if ref:
+            known.add(ref)
+        for name in aliases:
+            releases.setdefault(name, []).append((ref, year, media))
+
+    def names(card):
+        return {normalize_title(card.get(k)) for k in ("title", "originalTitle")} - {""}
+
+    def record(card):
+        remember(card.get("tmdbRef", ""), card["year"] or 0, card["format"], names(card))
+
+    for view in views:
+        ref, year, aliases = library_release(view)
+        media = ref.partition(":")[0] or {"movie": "movie", "series": "tv"}.get(view["kind"], "")
+        remember(ref, year, media, aliases)
+    for saved in backlog:
+        record(saved)
+    for _, picks in turns:
+        for prior in picks:
+            record(prior)
+    fresh = []
+    for card in cards:
+        ref = card.get("tmdbRef", "")
+        if ref in known:
+            continue
+        # Two different trusted IDs distinguish namesakes, even in the same year.
+        if any(not (ref and other) and (not media or media == card["format"]) and
+               (not year or year == card["year"])
+               for alias in names(card) for other, year, media in releases.get(alias, ())):
+            continue
+        fresh.append(card)
+        record(card)
+    return fresh
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RecommendationJob:

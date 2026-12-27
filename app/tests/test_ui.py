@@ -372,6 +372,7 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "taste-remove-1"))
         self.assertEqual(api.state["requestPicks"], [[], cards])
         for i in range(5):
+            api.newConversation()
             api._finish(dict(prompt=str(i), cards=cards))
         self.assertEqual(api.state["requests"], list("01234"))
         self.assertEqual(api.state["requestPicks"], [cards] * 5)
@@ -439,6 +440,55 @@ class WindowTests(unittest.TestCase):
         self.find("text", "Вы ещё не оценивали рекомендации.")
         self.assertEqual(api.profile.read()["feedback"], [])
         self.assertEqual(api.profile.read()["requests"], ["А", "Б"])
+
+    def test_new_picks_exclude_current_library_and_backlog_without_sharing(self):
+        from chatgpt import PRESETS
+
+        app = self.app
+        api = app.recommendations
+        app.journal.save_entry('', 'series', 'Manual entry', 0, 0)
+        app.components.scans.reload(True, True)
+        api.plan.store.save(dict(client_id='sample', tokens={'test': True}))
+        api.setHistory(False)
+        self.assertEqual(api.addManual('series', 'Saved series (2000)', {}), '')
+        requests = []
+        started = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def fake(action, cancel, payload=None):
+            if action == 'models':
+                return dict(client='sample', models=list(PRESETS))
+            requests.append(json.loads(payload['input'][0]['content']))
+            titles = ['Sample 00', 'Manual entry', 'Saved series', 'Just added']
+            if len(requests) == 1:
+                started.set()
+                release.wait(4)
+                titles.append('Fresh')
+            return json.dumps([dict(title=name, kind='series', year=2000, format='tv',
+                                    synopsis='Story', why='Reason') for name in titles])
+
+        api.plan.run = fake
+        self.click(self.find('objectName', 'recommendations-open'))
+        self.wait_for(lambda: api.state['modelReady'])
+        api.ask('Start', False)
+        self.wait_for(started.is_set)
+        self.assertEqual(api.addManual('series', 'Just added', {}), '')
+        release.set()
+        self.wait_for(lambda: not api.state['busy'])
+        self.assertEqual([c['title'] for c in api.results], ['Fresh'])
+        self.assertEqual(api.state['requestPicks'], [api.results])
+        prompt = self.find('objectName', 'recommendation-prompt')
+        prompt.setProperty('text', 'Next')
+        self.click(self.find('text', 'Уточнить'))
+        self.wait_for(lambda: not api.state['busy'])
+        self.assertEqual(api.state['error'], 'no_fresh')
+        self.assertEqual(api.state['requests'], ['Start'])
+        self.assertEqual(prompt.property('text'), 'Next')
+        self.assertEqual([c['title'] for c in api.results], ['Fresh'])
+        self.assertEqual(len(requests), 2)
+        for name in ('Sample 00', 'Manual entry', 'Saved series', 'Just added', 'viewing'):
+            self.assertNotIn(name, str(requests))
 
     def test_conversational_picks_preview_retries_and_fresh_start(self):
         from chatgpt import PRESETS
@@ -597,10 +647,11 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not api.state["busy"])
         self.assertEqual(requests[-1]["viewing"]["personal_ratings"][0]["score"], 8)
         self.assertTrue(requests[-1]["viewing"]["saved_titles"][0]["is_watched"])
+        self.assertEqual([card["title"] for card in api.results], [title + str(i) for i in range(1, 5)])
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(70)
-            label = self.find("text", title + "0")
+            label = self.find("text", title + "1")
             self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
             self.assertGreater(self.find("objectName", "recommendation-results").height(), 200)
         self.click(self.find("text", "Больше похожего"))
@@ -611,10 +662,12 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not api.state["busy"])
         self.assertNotIn("viewing", requests[-1])
         self.assertEqual(requests[-1]["previous_requests"], ["Сериал", "Сериал"])
+        self.assertNotIn(title + "0", [card["title"] for card in api.results])
         self.assertEqual(requests[-1]["feedback"][0]["vote"], 1)
         self.assertNotIn("request_picks", requests[-1])
+        self.assertEqual(api.state["requestPicks"][0][0]["title"], title + "0")
         self.click(self.find("text", "Мои вкусы"))
-        self.click(self.find("objectName", "taste-request-2"))
+        self.click(self.find("objectName", "taste-request-1"))
         self.assertTrue(self.find("text", "Больше похожего").property("checked"))
         self.click(self.find("text", "Не для меня"))
         QTest.keyClick(self.window, Qt.Key_Escape)

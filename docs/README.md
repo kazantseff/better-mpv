@@ -82,6 +82,15 @@ Run `setup.bat --install` for dependencies, a Desktop shortcut and the bundled s
 
 ### What should I watch?
 
+New recommendations and follow-ups exclude releases already in your library or Backlog,
+including unwatched, in-progress, fileless and missing entries. Matching runs locally
+after metadata lookup, even with history sharing off. Matching IDs take priority.
+Otherwise the app compares normalized titles and original names, format and year when
+known. Without a year, a matching name can also hide a remake. Different titles without
+a shared name or ID can still slip through. You may get fewer than five suggestions.
+If none remain, the app keeps your draft and previous results without another generation.
+Saving a pick leaves the current list and past conversations intact.
+
 Visible recommendations retry a temporary TMDB lookup or poster download failure once
 after two seconds. This does not send another ChatGPT request. When TMDB is unavailable
 or the release is ambiguous, the title stays visible in place of the poster.

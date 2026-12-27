@@ -22,6 +22,25 @@ def reply(**fields):
     return BytesIO(json.dumps(fields).encode())
 
 
+class CollectionTests(unittest.TestCase):
+    def test_aliases_ids_unknown_years_and_media_formats(self):
+        from recommendations.cards import fresh_picks
+
+        def pick(title, year=2020, media='tv', **extra):
+            return dict(title=title, year=year, kind='anime', format=media, **extra)
+
+        library = [dict(kind='series', displayTitle='Local', originalTitle='雲の駅',
+                        folder='Cloud_Station.2020.1080p', year=0)]
+        backlog = [pick('Saved', tmdbRef='tv:42'), pick('Manual', year=''),
+                   pick('Alternate', originalTitle='遠い町')]
+        repeats = [pick('Cloud Station'), pick('Translation', originalTitle='雲の駅'),
+                   pick('Other', tmdbRef='tv:42'), pick('MANUAL'), pick('遠い町')]
+        keep = [pick('Cloud Station', 2021), pick('Manual', media='movie'),
+                pick('Saved', tmdbRef='tv:43')]
+        self.assertEqual(fresh_picks(repeats + keep, library, backlog), keep)
+        self.assertEqual(fresh_picks([pick('Renamed', tmdbRef='tv:43')], [], [], [('First', keep)]), [])
+
+
 class PlanTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
