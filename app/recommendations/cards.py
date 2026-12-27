@@ -15,10 +15,10 @@ from urllib.parse import urlencode
 from PySide6.QtCore import QTimer, SignalInstance
 
 from chatgpt import Failure, Plan, ProtectedFile
+from library.matching import library_release
 from tmdb import IMAGE_BASE, TMDB_BASE, ProviderError, http_json, normalize_title, title_score
 from views import ShowView
 
-from .backlog import library_release
 from .profile import INSTRUCTIONS, request_data
 
 if TYPE_CHECKING:

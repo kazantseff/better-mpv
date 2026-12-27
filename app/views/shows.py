@@ -147,6 +147,10 @@ def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetada
     original_title = str(meta.get("original_title") or "")
     overview = str(meta.get("overview") or "")
     year = meta.get("year")
+    if not year and show.get("fileless"):
+        # The entry editor saves the selected release year even before the first metadata download.
+        if match := re.search(r"\s\(((?:18|19|20|21)\d{2})\)$", title):
+            year = int(match[1])
     rating = meta.get("rating")
     genres = [str(genre) for genre in (meta.get("genres") or []) if genre]
     meta_available = bool(meta)

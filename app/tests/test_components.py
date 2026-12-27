@@ -112,7 +112,7 @@ class DesktopCompositionTests(unittest.TestCase):
         lifetime = Lifetime()
         dispatch = CommandDispatcher(
             player_manager=Mock(), window=WindowContext(Mock(), Mock(), lifetime),
-            request_sync=Mock(), session=session, scan_state=ScanState(lifetime),
+            request_sync=Mock(), session=session, scan_state=ScanState(lifetime), preferences=Mock(),
         )
         dispatch.active = True
         dispatch.enqueue_command("volume", {"value": 20})

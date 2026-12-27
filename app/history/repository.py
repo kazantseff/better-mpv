@@ -14,7 +14,7 @@ from history import SAVE_PROGRESS, parse_day
 if TYPE_CHECKING:
     from journal import LiveSession
 from i18n import tr
-from library import IndexedPath, PlaybackProgress
+from library import IndexedPath, LibraryShow, PlaybackProgress
 from media import normalize_key
 
 class LibraryEntry(NamedTuple):
@@ -157,7 +157,7 @@ class HistoryRepository:
         groups = self.options.get("collections", {})
         remaining = {name: [k for k in members if k not in keys] for name, members in groups.items()}
         changes = {"collections": remaining} if remaining != groups else {}
-        for name in ("matches", "following"):
+        for name in ("matches", "following", "entry_sources"):
             before = self.options.get(name, {})
             if before.keys() & keys:
                 changes[name] = {k: v for k, v in before.items() if k not in keys}
@@ -188,6 +188,8 @@ class HistoryRepository:
                     # Zero marks override older resume data without editing mpv's files.
                     db.executemany("INSERT OR REPLACE INTO progress VALUES (?,?,0,0,0)",
                                    [(normalize_key(path), now) for path in paths])
+                    db.executemany("DELETE FROM manual_watches WHERE path=?",
+                                   [(normalize_key(path), ) for path in paths])
                     db.execute("INSERT OR REPLACE INTO cleared_movies VALUES (?,?)", (key, now))
         self.options.update(updates)
 
@@ -196,6 +198,7 @@ class HistoryRepository:
         # Older directly sampled sessions have only their integer row ID.
         counts: Counter[str] = Counter()
         with self.db() as db:
+            counts.update(dict(db.execute("SELECT path, count FROM manual_watches")))
             for path, count in db.execute("""
                 SELECT path, COUNT(DISTINCT coalesce(playback_id, id))
                 FROM sessions WHERE finished=1 AND seconds>0 GROUP BY path
@@ -247,6 +250,52 @@ class HistoryRepository:
             updates = self._remove_title_options(db, {key})
         self.options.update(updates)
         return True
+
+    def attach_entries(self, links: dict[str, str], shows: dict[str, LibraryShow]) -> None:
+        """Move manual data to stable disk IDs without manufacturing playback sessions."""
+        matches = self.options.get("matches", {}).copy()
+        following = self.options.get("following", {}).copy()
+        sources = self.options.get("entry_sources", {}).copy()
+        groups = {
+            name: list(dict.fromkeys(links.get(key, key) for key in members))
+            for name, members in self.options.get("collections", {}).items()
+        }
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for old, key in links.items():
+                entry, show = shows[old], shows[key]
+                row = db.execute(
+                    """DELETE FROM library_entries
+                                    WHERE id=? AND kind=? AND title=? AND tmdb_ref=? RETURNING watched""",
+                    (old, entry["kind"], entry["folder"], entry["tmdb_ref"])).fetchone()
+                if not row:
+                    raise ValueError(tr("Обновите библиотеку и повторите попытку"))
+                sources[key] = old
+                if following.pop(old, False):
+                    following[key] = True
+                if entry["tmdb_ref"]:
+                    matches[key] = entry["tmdb_ref"]
+                db.execute(
+                    """INSERT INTO personal_ratings SELECT ?, score, updated FROM personal_ratings WHERE id=?
+                              ON CONFLICT(id) DO UPDATE SET score=excluded.score, updated=excluded.updated
+                              WHERE excluded.updated > personal_ratings.updated""", (key, old))
+                db.execute("DELETE FROM personal_ratings WHERE id=?", (old, ))
+                if row[0]:
+                    self._import_watches(db, show, row[0], entry["added"])
+            updates = dict(collections=groups, matches=matches, following=following, entry_sources=sources)
+            self._write_options(db, updates)
+        self.options.update(updates)
+
+    @staticmethod
+    def _import_watches(db, show, count, added):
+        for i, episode in enumerate(show["episodes"]):
+            if episode.get("missing"):
+                continue
+            path = normalize_key(episode["path"])
+            db.execute("INSERT OR IGNORE INTO manual_watches VALUES (?,?)", (path, count))
+            # Preserve both external resume data and explicit local resets.
+            if not episode.get("progress"):
+                db.execute("INSERT OR IGNORE INTO progress VALUES (?,?,0,0,1)", (path, added + i / 1000000))
 
     def discover(self, shows):
         if not shows:

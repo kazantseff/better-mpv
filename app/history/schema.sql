@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS personal_ratings (
     updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS progress (path TEXT PRIMARY KEY, updated REAL,
     position REAL, duration REAL, finished INT);
+CREATE TABLE IF NOT EXISTS manual_watches (path TEXT PRIMARY KEY, count INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, path TEXT, series TEXT,
     title TEXT, label TEXT, started REAL, seconds REAL, day TEXT, finished INT,
     source_id TEXT);

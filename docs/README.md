@@ -20,11 +20,13 @@ The language also controls BetterMPV playback messages and TMDB metadata request
 
 Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
 
-The player shows elapsed time to the left of the seek bar and time remaining to the right. Press **↑** or **↓** to adjust the player volume in steps of five percentage points, including in fullscreen.
+The player shows elapsed time to the left of the seek bar and time remaining to the right. Press **←** or **→** to seek using mpv’s key bindings, even while paused or immediately after closing playback controls. Press **↑** or **↓** to adjust the player volume in steps of five percentage points. The shortcuts work in the player, fullscreen and picture-in-picture. Open menus and text fields keep their own arrow keys.
 
 Use the speed button on the playback bar for 0.5× to 3× playback. Enter a custom value with a decimal point or comma. During embedded playback, hold Space or the left mouse button over the video for 2× speed, then release to restore your previous speed. At 2× or faster the hold uses 3×. A short press still pauses or resumes.
 
 **Choose episode** opens a list across seasons, including in fullscreen. Missing files are disabled. **Picture in picture** turns the player window into a resizable always-on-top mini player. Press Esc, double-click the video or use the return button to restore the full window.
+
+BetterMPV remembers one player volume for all movies, series and anime. Set it with the slider or **↑** and **↓**. The next launch uses that level before loading a file, including from **Continue watching**. Zero volume is saved too. Until you adjust the volume, mpv uses its own settings. An explicit `--volume` launch argument takes precedence.
 
 ### Picture
 
@@ -54,7 +56,7 @@ In **History**, each movie or episode appears once per day. The row shows the fi
 
 Use the trash icon on any History row, including **Outside library** entries. Choose the selected movie or episode’s sessions for that day, or all days for the entire title (including all episodes). Confirm with **Delete**. This permanently removes those sessions from BetterMPV and updates watch counts and statistics. Files, resume progress, manual watch marks and the external mpv log stay unchanged.
 
-**Full watches** on a title page counts completed playback sessions in your recorded history, including the first watch. Two finishes on the same day count twice. A session crossing midnight counts once. Partial plays and manual watch status changes do not add watches. Turning off history recording stops new counts. Resetting progress keeps them. For playback without a reported end-of-file, the completion tolerance is the smaller of the configured resume cutoff, five seconds and 5% of the duration. Update the installed watch-time script with `setup.bat --install` to distinguish actual end-of-file from older script estimates.
+**Full watches** on a title page counts completed playback sessions in your recorded history, including the first watch, plus any watch count imported from a fileless entry. Two finishes on the same day count twice. A session crossing midnight counts once. Partial plays and manual watch status changes do not add watches. Turning off history recording stops new counts. Resetting progress keeps them. For playback without a reported end-of-file, the completion tolerance is the smaller of the configured resume cutoff, five seconds and 5% of the duration. Update the installed watch-time script with `setup.bat --install` to distinguish actual end-of-file from older script estimates.
 
 For series and anime, each episode shows its own count. The title count is the number of times you finished every listed episode, including retained episodes. Adding new episodes can lower it until you catch up. Zero counts are hidden. For a title without files, check **Watched** in its editor and enter the count yourself.
 
@@ -69,6 +71,12 @@ After updating, scan your library once while your files are still on disk. Bette
 Missing titles keep their category, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards.
 
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
+
+Posters for titles without files show the release year alongside **No file** and the watch status. When metadata is unavailable, the library uses a year saved in parentheses at the end of the title. Unknown years are omitted.
+
+When files arrive, a scan combines a manual entry with its playable match in the same category. This also resolves existing duplicates. The library uses the TMDB release ID first, then an exact normalized title or translation when an ID is missing and known years agree. Ambiguous matches stay separate. Use **Fix match** on the playable title and **Edit entry** on the manual one to select the same release.
+
+The playable card keeps the latest personal rating, collections and release follows. The saved watch count applies once to the files present at the match. A watched entry marks those episodes complete while preserving existing resume positions and explicit resets. Later episodes start unwatched. No playback time or history sessions are added.
 
 Right-click any library card for **Details**. For a manually added title, choose
 **Edit entry** or **Remove from library**. Confirming removal deletes that entry

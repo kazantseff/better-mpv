@@ -62,7 +62,13 @@ Rectangle {
                 font.bold: true
                 color: T.ink
             }
-            IconButton { glyph: 'close'; hint: T.t('Закрыть'); flatStyle: true; onClicked: sheet.dismiss() }
+            IconButton {
+                objectName: 'close-playback-tools'
+                glyph: 'close'
+                hint: T.t('Закрыть')
+                flatStyle: true
+                onClicked: sheet.dismiss()
+            }
         }
         ColumnLayout {
             visible: sheet.pictureMode

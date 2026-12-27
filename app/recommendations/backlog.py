@@ -6,19 +6,8 @@ from PySide6.QtCore import QLockFile
 
 from chatgpt import STORAGE_ERRORS, ProtectedFile
 from i18n import tr
+from library.matching import library_release
 from tmdb import IMAGE_BASE, normalize_title
-
-def library_release(view):
-    """Resolve local aliases and release year for both backlog moves and pick filtering."""
-    ref = view.get("catalogRef", "")
-    folder = normalize_title(view["folder"].replace("_", " "))
-    folder = re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web dl|webrip)\b", folder)[0].strip()
-    match = re.fullmatch(r"(.+) ((?:18|19|20|21)\d\d)", folder)
-    year = view["year"] or (int(match[2]) if match else 0)
-    aliases = {normalize_title(view["displayTitle"]), normalize_title(view["originalTitle"])}
-    if not ref:
-        aliases.add(match[1] if match else folder)
-    return ref, year, aliases - {""}
 
 def library_matches(cards, views):
     """Match only playable, unambiguous releases. Explicitly conflicting IDs always win over names."""
@@ -120,7 +109,15 @@ class BacklogController:
 
     @property
     def library_reasons(self):
-        return self._reasons
+        return self.linked_values(self._reasons)
+
+    def linked_values(self, values):
+        """Resolve notes and reasons without rewriting protected files during scans."""
+        result = values.copy()
+        for key, old in self.preferences.options.get("entry_sources", {}).items():
+            if old in result:
+                result.setdefault(key, result.pop(old))
+        return result
 
     def _install_backlog(self, saved):
         reasons = saved.pop("@reasons", {})

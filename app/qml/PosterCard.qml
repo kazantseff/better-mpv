@@ -18,11 +18,11 @@ Item {
 
     function secondLine() {
         if (!show) return ''
-        if (show.fileless) return T.t('Без файла') + ' · ' + (show.watched ? T.t('Просмотрено') : T.t('Не просмотрено'))
         if (pr) return String(pr.cardStatus || '')
         var parts = []
         if (show.hasYear) parts.push(String(show.yearText || ''))
         if (show.episodeCountText) parts.push(String(show.episodeCountText))
+        if (show.fileless) parts.push(show.watched ? T.t('Просмотрено') : T.t('Не просмотрено'))
         return parts.join(' · ')
     }
 
@@ -105,6 +105,8 @@ Item {
         color: T.muted
         font.family: T.family
         font.pixelSize: 13
+        fontSizeMode: card.show?.fileless ? Text.HorizontalFit : Text.FixedSize
+        minimumPixelSize: 11
         elide: Text.ElideRight
         maximumLineCount: 1
     }

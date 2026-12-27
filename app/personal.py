@@ -30,6 +30,7 @@ class Preferences:
 
     def __post_init__(self) -> None:
         self.settings["language"] = i18n.read_preference(self.settings["control_dir"])
+        self.settings["player_volume"] = self.options.get("player_volume")
         i18n.set_language(self.language_id)
         self.defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True,
                              online=True, spoilers=False, filters=True, collections=True, marks=True, movie=True,
@@ -47,6 +48,10 @@ class Preferences:
         self.journal.save("features", values)
         self.settings["features"] = values
         self.events.options_changed.emit()
+
+    def remember_volume(self, value: float) -> None:
+        if self.settings["player_volume"] != value and self.save("player_volume", value):
+            self.settings["player_volume"] = value
 
     def set_language(self, code: str, selected_filters: dict[str, str]) -> bool:
         try:

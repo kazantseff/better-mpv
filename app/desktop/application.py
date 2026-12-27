@@ -64,7 +64,7 @@ class Desktop:
         status = self.status_page = StatusController(window, catalog, player, scan, tmdb)
 
         self.trigger = desktop.RefreshTrigger(parent)
-        commands = self.commands = CommandDispatcher(window, player, self.trigger.requested, scan, session)
+        commands = self.commands = CommandDispatcher(window, player, self.trigger.requested, scan, session, prefs)
         tracks = self.tracks = TrackPreferences(catalog, events, prefs, session, commands)
         controls = self.controls = PlaybackControls(commands=commands, scan_state=scan, session=session, tracks=tracks)
         titles = self.titles = MediaTitles(window, player, session)

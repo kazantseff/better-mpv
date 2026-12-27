@@ -205,8 +205,13 @@ def launch_arguments(exe: str, pipe: str, extra_args: list[str], settings: dict[
         script_opts.append("intro_skip-enabled=" + ("yes" if settings["features"]["intro"] else "no"))
     args = [
         exe, f"--input-ipc-server={pipe}", "--force-window=yes", "--idle=yes", "--resume-playback=no",
-        "--script-opts=" + ",".join(script_opts), *cleaned
+        "--script-opts=" + ",".join(script_opts)
     ]
+    # Set the level before mpv can open audio. Explicit launch arguments still win.
+    volume = number(settings.get("player_volume"), -1.0)
+    if 0 <= volume <= 200:
+        args.append(f"--volume={volume:g}")
+    args.extend(cleaned)
     if video_handle is not None:
         if not 0 < video_handle <= 0xFFFFFFFF:
             raise PlayerError(tr("Недоступна область видео"))

@@ -211,6 +211,59 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(70)
         self.assertEqual(self.find("objectName", "recommendation-reason").property("text"), "Причина")
 
+    def test_late_metadata_combines_existing_cards_during_async_scans(self):
+        app = self.app
+        app.enable_async_scans()
+        app.navigate("series")
+        key = app.latestCard["id"]
+        title = "Необыкновенно длинное название вымышленного сериала " * 3
+        self.assertFalse(app.saveEntry("", "series", title, 2, 9, "tv:88"))
+        self.wait_for(lambda: not app.scanActive)
+        self.assertEqual(app.librarySize, 19)
+        old = next(card["id"] for card in app.components.catalog.all_cards if card["fileless"])
+        app.openShow(old)
+        cache = app.tmdb.cache
+        with cache.disk_lock, cache.lock:
+            for source in (old, key):
+                meta_key = cache.cache_key(app.components.catalog.shows[source])
+                cache.data["shows"][meta_key] = dict(tmdb_id=88, title=title, year=2019)
+                cache.publish_locked(meta_key)
+        app.components.scans.poll_updates()
+        self.wait_for(lambda: not app.scanActive)
+        self.assertEqual(app.librarySize, 18)
+        self.assertNotIn(old, app.components.catalog.cards)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            card = app.selectedOverview
+            self.assertEqual((card["id"], card["personalRating"], card["year"]), (key, 9, 2019))
+            self.assertEqual((card["watchedCount"], card["playCount"]), (1, 2))
+            self.assertEqual(card["progress"]["position"], 60)
+            self.assertFalse(card["fileless"])
+            self.find("title", title)
+
+    def test_fileless_poster_year_and_watch_status(self):
+        app = self.app
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.navigate("library")
+        title = "Необыкновенно длинное название вымышленного произведения " * 2
+        app.tmdb.cached = lambda show: {"year": 2018, "title": title} if show["kind"] == "anime" else None
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            self.assertEqual(app.librarySize, 0)
+            self.find("title", "Библиотека пуста")
+            for kind, suffix in (("anime", " (2017)"), ("series", " (2002)"), ("movie", " (1999)"), ("movie", "")):
+                self.assertFalse(app.saveEntry("", kind, title + kind + suffix, int(kind == "anime"), 0))
+            QTest.qWait(70)
+            for line in ("2018 · Без файла · Просмотрено", "2002 · Без файла · Не просмотрено",
+                         "1999 · Без файла · Не просмотрено", "Без файла · Не просмотрено"):
+                label = self.find("text", line)
+                self.assertFalse(label.property("truncated"), (width, line))
+            for key in list(app.components.catalog.cards):
+                app.removeEntry(key)
+
     def test_fileless_library_editor_and_rating(self):
         app = self.app
         app.settings["library_roots"] = []
@@ -2315,6 +2368,63 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.selectedEpisode(1, 0)["episodeTitle"], "Секрет")
         self.assertFalse(app.fixMatch(key, ""))
         self.assertFalse(app.selectedOverview["tmdbRef"])
+
+    def test_seek_arrows_after_player_controls_without_resuming(self):
+        def arrows(enabled=True):
+            self.commands.clear()
+            QTest.keyClick(self.window, Qt.Key_Left)
+            QTest.keyClick(self.window, Qt.Key_Right)
+            expected = [("keypress", {"key": key}) for key in ("LEFT", "RIGHT")] if enabled else []
+            self.assertEqual(self.commands, expected)
+
+        self.app.navigate("player")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            self.raw.update(embedded=True, paused=True, pictureSupported=True)
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            self.click(self.find("objectName", "video-picture"))
+            self.click(self.find("objectName", "shader-soft"))
+            self.click(self.find("objectName", "close-playback-tools"))
+            self.assertFalse(self.window.property("tool"))
+            arrows()
+            for step in (0.1, 1):
+                self.click(self.find("stepSize", step))
+                arrows()
+            self.click(self.find("objectName", "video-speed"))
+            self.click(self.find("objectName", "custom-speed"))
+            arrows(False)
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            self.click(self.find("objectName", "quick-episodes"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            self.click(self.find("objectName", "video-fullscreen"))
+            self.click(self.find("objectName", "video-picture"))
+            self.click(self.find("objectName", "shader-sharp"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            self.click(self.find("objectName", "video-tracks"))
+            arrows(False)
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            self.raw.update(paused=False)
+            self.app.components.now_playing.sync()
+            self.click(self.find("objectName", "video-pip"))
+            arrows()
+            self.click(self.find("objectName", "video-pip"))
+            arrows()
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        self.raw.update(embedded=False)
+        self.app.components.now_playing.sync()
+        arrows()
+        search = next(i for i in walk(self.window.contentItem()) if i.property("placeholderText") in
+                      ("Поиск", "Поиск по библиотеке"))
+        self.click(search)
+        arrows(False)
+        self.app.navigate("library")
+        arrows(False)
 
     def test_picture_controls_follow_video_size_and_player_state(self):
         self.app.navigate("player")
