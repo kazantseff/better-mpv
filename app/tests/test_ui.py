@@ -994,7 +994,8 @@ class WindowTests(unittest.TestCase):
             app.setFilter("status", "В процессе")
             QTest.qWait(60)
             self.assertEqual(app.librarySize, 1)
-            self.assertEqual(app.libraryCard(0)["progress"]["cardStatus"], "В процессе · 2/8")
+            self.assertEqual(app.libraryCard(0)["progress"]["cardStatus"], "Ждём продолжения")
+            self.assertFalse(self.find("text", "Ждём продолжения").property("truncated"))
             self.find("title", title)
             app.openShow(key)
             QTest.qWait(60)
@@ -1002,6 +1003,38 @@ class WindowTests(unittest.TestCase):
             self.assertFalse(self.find("text", "2/8").property("truncated"))
             self.assertEqual(app.selectedOverview["watchedCount"], 2)
             app.goBack()
+
+    def test_release_captions_update_on_cards_and_title_pages(self):
+        app = self.app
+        key = app.latestCard["id"]
+        app.navigate("series")
+        app.markProgress(key, "", -1, True)
+        app.setFilter("status", "В процессе")
+        cache = app.tmdb.cache
+        meta_key = cache.cache_key(app.components.catalog.shows[key])
+        title = "Длинное название вымышленного приключенческого сериала " * 3
+        upcoming = dict(season_number=2, episode_number=3, air_date="2098-04-15")
+        aired = dict(season_number=2, episode_number=2, air_date="2020-05-01")
+        for facts, caption in [
+            (dict(next_episode_to_air=upcoming), "Серия · 15.04.2098"),
+            (dict(ongoing=True, last_episode_to_air=aired), "Есть новые серии"),
+            (dict(status="Ended", last_episode_to_air=aired), "Доступно 2 из 8 серий"),
+        ]:
+            with cache.disk_lock, cache.lock:
+                cache.data["shows"][meta_key] = dict(title=title, episodes=8, **facts)
+                cache.publish_locked(meta_key)
+            app.components.scans.poll_updates()
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(60)
+                self.assertEqual(app.librarySize, 1)
+                self.find("title", title)
+                self.assertFalse(self.find("text", caption).property("truncated"))
+                app.openShow(key)
+                QTest.qWait(60)
+                self.assertFalse(self.find("text", caption).property("truncated"))
+                self.assertFalse(self.find("text", "2/8").property("truncated"))
+                app.goBack()
 
     def test_library_lists_playable_titles_first_across_categories(self):
         app = self.app

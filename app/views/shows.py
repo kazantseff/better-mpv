@@ -2,6 +2,7 @@
 
 import re
 from contextlib import suppress
+from datetime import date
 from functools import lru_cache
 from typing import Any
 
@@ -137,6 +138,37 @@ def _show_actions(show: LibraryShow, progress: ProgressView | None, first_playab
 def category_label(kind: str) -> str:
     return {"movie": tr("Фильм"), "anime": tr("Аниме")}.get(kind, tr("Сериал"))
 
+def _later_episode_aired(show: LibraryShow, meta: CachedMetadata, today: str) -> bool:
+    last = meta.get("last_episode_to_air")
+    if not last or not last["air_date"] or last["air_date"] > today:
+        return False
+    # Retained episodes still count as known. Avoid guessing across ambiguous season numbering.
+    numbers = [(ep["season"], ep["episode"]) for ep in show["episodes"]]
+    if not numbers or any(season <= 0 or episode <= 0 for season, episode in numbers):
+        return False
+    season, episode = max(numbers)
+    aired = last["season_number"], last["episode_number"]
+    return (aired[0] == season and aired[1] > episode) or aired == (season + 1, 1)
+
+def _series_progress(show: LibraryShow, meta: CachedMetadata, total: int) -> tuple[bool, str]:
+    local = show.get("episode_count") or len(show.get("episodes") or [])
+    progress = show.get("progress")
+    if not progress or progress["resume_kind"] != "restart":
+        return total > local or bool(meta.get("ongoing")), ""
+    today = date.today().isoformat()
+    if _later_episode_aired(show, meta, today):
+        return True, tr("Есть новые серии")
+    if not meta.get("ongoing"):
+        # A retained but unwatched episode isn't available to play. Keep completed shows complete after deletion.
+        available = show.get("available_count", local)
+        if total > available and total > progress["finished_count"]:
+            return True, tr("Доступно {} из {} серий").format(available, total)
+        return False, ""
+    upcoming = meta.get("next_episode_to_air")
+    if upcoming and upcoming["air_date"] >= today:
+        return True, tr("Серия · {}").format(date.fromisoformat(upcoming["air_date"]).strftime("%d.%m.%Y"))
+    return True, tr("Ждём продолжения")
+
 def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetadataView:
     movie = show.get("kind") == "movie"
     title = show.get("folder") or ""
@@ -165,10 +197,9 @@ def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetada
         ref = ("movie:" if movie else "tv:") + str(meta["tmdb_id"])
     series = not movie and not show.get("fileless") and not ref.startswith("movie:")
     total = (meta.get("episodes") or 0) if series else 0
-    local = show.get("episode_count") or len(show.get("episodes") or [])
-    more = series and (total > local or bool(meta.get("ongoing")))
+    more, release = _series_progress(show, meta, total) if series else (False, "")
     return ShowMetadataView(catalogRef=ref, displayTitle=display_title, originalTitle=original_title, overview=overview,
-                            seriesTotal=total, moreEpisodes=more, metaAvailable=meta_available,
+                            seriesTotal=total, moreEpisodes=more, releaseLabel=release, metaAvailable=meta_available,
                             year=int(year) if year else 0, yearText=year_text, hasYear=bool(year_text),
                             rating=float(rating) if isinstance(rating, (int, float)) else 0.0, ratingText=rating_text,
                             hasRating=bool(rating_text), genres=genres, genresText=" · ".join(genres[:2]),
@@ -287,11 +318,9 @@ def _apply_action(model: ProgressView, show: LibraryShow, missing: bool, metadat
         if metadata and metadata["moreEpisodes"]:
             # Keep replay available, but don't show 100% when the final total is unknown.
             completed, total = model["finishedCount"], metadata["seriesTotal"]
-            status = tr("В процессе") + " · " + label
-            model["caption"] = model["statusLine"] = model["cardStatus"] = status
+            model["caption"] = model["statusLine"] = model["cardStatus"] = metadata["releaseLabel"]
             if total > completed:
                 model["remainingLabel"] = f"{completed}/{total}"
-                model["cardStatus"] = tr("В процессе") + " · " + model["remainingLabel"]
                 model["percentBar"] = min(99, round(100 * completed / total))
             return
         status = tr("{} досмотрена · финал").format(label)

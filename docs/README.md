@@ -62,7 +62,14 @@ Use the trash icon on any History row, including **Outside library** entries. Ch
 
 For series and anime, each episode shows its own count. The title count is the number of times you finished every listed episode, including retained episodes. Adding new episodes can lower it until you catch up. Zero counts are hidden. For a title without files, check **Watched** in its editor and enter the count yourself.
 
-If TMDB lists more episodes than your library contains, reports an ongoing series or schedules another episode, watching every local episode leaves the series **In progress**. The card shows the watched count against a larger known total. Otherwise it omits the percentage. Full-series watches stay hidden, and the season tabs still count library episodes. **Continue watching** needs a playable episode. Your episode marks and history stay intact.
+After you finish the available episodes of a TV show or anime, the card and title page use TMDB release information to explain why it remains **In progress**.
+
+- **New episodes available** means TMDB confirms a later episode has aired. This takes priority over a future date. The app checks numbered episodes in the same season or the premiere of the next one. A missing file already in the library still counts as known.
+- **Episode · DD.MM.YYYY** shows the next scheduled air date, including today. A past date alone does not confirm a release.
+- **Awaiting new episodes** means the series is ongoing without a current air date.
+- **2 of 8 episodes available**, for example, means the series has a larger known total and only two episodes are on disk. Ended shows use this count even when TMDB lists the finale as the latest aired episode.
+
+The title page keeps the watched count against a larger known total. Otherwise it omits the percentage. Full-series watches stay hidden, and the season tabs still count library episodes. **Continue watching** needs a playable episode. Your episode marks and history stay intact.
 
 Online library refreshes recheck ongoing titles after 24 hours. Offline, the app uses cached TMDB information and falls back to local episode counts when release information is missing.
 

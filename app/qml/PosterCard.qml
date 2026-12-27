@@ -105,7 +105,7 @@ Item {
         color: T.muted
         font.family: T.family
         font.pixelSize: 13
-        fontSizeMode: card.show?.fileless ? Text.HorizontalFit : Text.FixedSize
+        fontSizeMode: card.show?.fileless || card.show?.releaseLabel ? Text.HorizontalFit : Text.FixedSize
         minimumPixelSize: 11
         elide: Text.ElideRight
         maximumLineCount: 1
