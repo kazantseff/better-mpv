@@ -2369,6 +2369,63 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(app.fixMatch(key, ""))
         self.assertFalse(app.selectedOverview["tmdbRef"])
 
+    def test_seek_arrows_after_player_controls_without_resuming(self):
+        def arrows(enabled=True):
+            self.commands.clear()
+            QTest.keyClick(self.window, Qt.Key_Left)
+            QTest.keyClick(self.window, Qt.Key_Right)
+            expected = [("keypress", {"key": key}) for key in ("LEFT", "RIGHT")] if enabled else []
+            self.assertEqual(self.commands, expected)
+
+        self.app.navigate("player")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            self.raw.update(embedded=True, paused=True, pictureSupported=True)
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            self.click(self.find("objectName", "video-picture"))
+            self.click(self.find("objectName", "shader-soft"))
+            self.click(self.find("objectName", "close-playback-tools"))
+            self.assertFalse(self.window.property("tool"))
+            arrows()
+            for step in (0.1, 1):
+                self.click(self.find("stepSize", step))
+                arrows()
+            self.click(self.find("objectName", "video-speed"))
+            self.click(self.find("objectName", "custom-speed"))
+            arrows(False)
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            self.click(self.find("objectName", "quick-episodes"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            self.click(self.find("objectName", "video-fullscreen"))
+            self.click(self.find("objectName", "video-picture"))
+            self.click(self.find("objectName", "shader-sharp"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            self.click(self.find("objectName", "video-tracks"))
+            arrows(False)
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            arrows()
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            self.raw.update(paused=False)
+            self.app.components.now_playing.sync()
+            self.click(self.find("objectName", "video-pip"))
+            arrows()
+            self.click(self.find("objectName", "video-pip"))
+            arrows()
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        self.raw.update(embedded=False)
+        self.app.components.now_playing.sync()
+        arrows()
+        search = next(i for i in walk(self.window.contentItem()) if i.property("placeholderText") in
+                      ("Поиск", "Поиск по библиотеке"))
+        self.click(search)
+        arrows(False)
+        self.app.navigate("library")
+        arrows(False)
+
     def test_picture_controls_follow_video_size_and_player_state(self):
         self.app.navigate("player")
         for width, height in ((1020, 700), (1400, 900)):

@@ -151,17 +151,27 @@ ApplicationWindow {
     }
     Component.onCompleted: app.bindPlaybackKeys(win)
     readonly property bool spaceEnabled: live && !!videoTarget && !tool && (inStage || !bar.searchFocused)
-    readonly property bool volumeKeys: app.page === 'player' && app.playerPanel.hasCurrent &&
+    readonly property bool playbackArrows: app.page === 'player' && app.playerPanel.hasCurrent &&
         !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen && !tool &&
         (inStage || !bar.searchFocused)
     Shortcut {
+        sequence: 'Left'
+        enabled: win.playbackArrows
+        onActivated: app.videoKey('LEFT')
+    }
+    Shortcut {
+        sequence: 'Right'
+        enabled: win.playbackArrows
+        onActivated: app.videoKey('RIGHT')
+    }
+    Shortcut {
         sequence: 'Up'
-        enabled: win.volumeKeys
+        enabled: win.playbackArrows
         onActivated: app.adjustVolume(5)
     }
     Shortcut {
         sequence: 'Down'
-        enabled: win.volumeKeys
+        enabled: win.playbackArrows
         onActivated: app.adjustVolume(-5)
     }
     function openLibraryFolders() { folders.open() }

@@ -145,7 +145,9 @@ class PlaybackControls(QObject):
         return bool(raw.get("embedded") and raw.get("path") and not raw.get("idle") and raw.get("running"))
 
     def video_key(self, key: str) -> None:
-        if self.embedded_video and key in VIDEO_KEYS:
+        raw = self.session.raw
+        connected_seek = key in ("LEFT", "RIGHT") and raw.get("connected") and raw.get("path") and not raw.get("idle")
+        if key in VIDEO_KEYS and (self.embedded_video or connected_seek):
             self.commands.send("keypress", {"key": key})
 
     def set_shader(self, name: str) -> None:
