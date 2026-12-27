@@ -1130,6 +1130,13 @@ class WindowTests(unittest.TestCase):
             self.assertFalse(app.saveEntry("", kind, "Alpha", 0, 0))
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
+            app.navigate("continue")
+            QTest.qWait(60)
+            shelf = self.find("objectName", "home-library")
+            self.assertEqual(shelf.property("count"), 6)
+            for i in range(min(6, shelf.property("columns"))):
+                poster = self.find("objectName", f"home-poster-{i}")
+                self.assertEqual(poster.property("title"), "Delta" if i < 3 else "Zulu")
             for page in (*kinds, "library"):
                 app.navigate(page)
                 QTest.qWait(50)
@@ -1631,6 +1638,27 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(app.librarySize, 1)
         self.assertEqual(app.libraryCard(0)["id"], app.latestCard["id"])
         self.assertFalse(any(i.objectName() == "home-library" for i in walk(self.window.contentItem())))
+
+    def test_home_library_hides_when_last_file_disappears(self):
+        app = self.app
+        root = Path(self.first).parents[2] / "Films"
+        root.mkdir()
+        video = root / "Feature.mkv"
+        video.touch()
+        self.assertEqual(app.saveLibraryFolders([dict(path=str(root), kind="movie")]), "")
+        self.assertFalse(app.saveEntry("", "movie", "Manual", 0, 0))
+        app.navigate("continue")
+        QTest.qWait(60)
+        self.assertEqual(self.find("objectName", "home-library").property("count"), 1)
+        video.unlink()
+        app.rescan()
+        QTest.qWait(60)
+        self.assertEqual(app.librarySize, 2)
+        self.assertFalse(any(i.objectName() == "home-library" for i in walk(self.window.contentItem())))
+        video.touch()
+        app.rescan()
+        QTest.qWait(60)
+        self.assertEqual(self.find("objectName", "home-poster-0").property("title"), "Feature")
 
     def test_home_library_scroll_and_independent_rows(self):
         app = self.app

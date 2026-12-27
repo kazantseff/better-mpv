@@ -125,6 +125,7 @@ class ControlBridge(QObject):
     recommendations = Property(QObject, lambda self: self.components.recommendations, constant=True)
     libraryRows = Property(QObject, lambda self: self.components.catalog.rows, constant=True)
     librarySize = view(int, lambda app: len(app.catalog.visible_cards), libraryShowsChanged)
+    playableLibrarySize = view(int, lambda app: app.views.cards.playable_library_size, libraryShowsChanged)
     latestCard = view(QVARIANT_MAP, lambda app: app.views.cards.continue_card(0), continueShowsChanged)
     selectedOverview = view(QVARIANT_MAP, lambda app: app.views.cards.selected_overview, selectedShowChanged)
     storage = view(QVARIANT_MAP, lambda app: app.storage_actions.storage, storageChanged)

@@ -18,8 +18,8 @@ ColumnLayout {
     function libraryAt(index, revision) { return app.libraryCard(index) }
 
     // Filters apply only to the library. Hide a lone result if it just repeats the hero.
-    readonly property bool browse: !app.libraryError && app.librarySize > 0 &&
-        (app.librarySize > 1 || !hasShows || libraryAt(0, libraryRevision).id !== app.latestCard.id)
+    readonly property bool browse: !app.libraryError && library.count > 0 &&
+        (library.count > 1 || !hasShows || libraryAt(0, libraryRevision).id !== app.latestCard.id)
 
     spacing: 0
 
@@ -144,7 +144,7 @@ ColumnLayout {
         visible: page.browse && (page.hasShows || !app.loading)
         Layout.topMargin: started.visible ? 34 : page.hasShows ? 0 : 14
         caption: T.t('Из библиотеки')
-        count: app.librarySize
+        count: app.playableLibrarySize
         columns: Math.max(4, Math.floor(width / 176))
         tile: PosterCard {
             required property int index
