@@ -260,6 +260,21 @@ class PlanTests(unittest.TestCase):
             enrich(card, provider)
         self.assertFalse(card["poster"] or card["url"])
 
+    def test_readable_recommendation_title_preserves_native_alias_and_key(self):
+        item = dict(kind="anime", title="星の港", original_title="Harbor of Stars", year=2015,
+                    format="tv", synopsis="short", why="match")
+        card = parse_cards(json.dumps([item]))[0]
+        self.assertEqual((card["title"], card["originalTitle"]), ("Harbor of Stars", "星の港"))
+        card = parse_cards(json.dumps([dict(item, original_title=item["title"])]))[0]
+        key = card["key"]
+        provider = Mock(settings={"features": {"online": True}}, locale="en-US")
+        provider._token.return_value = "test"
+        hit = dict(name="Star Port", original_name=item["title"], first_air_date="2015-03-04",
+                   poster_path="/x.jpg", genres=["Drama"], id=11)
+        with patch("recommendations.cards.http_json", return_value={"results": [hit]}):
+            enrich(card, provider)
+        self.assertEqual((card["title"], card["originalTitle"], card["key"]), ("Star Port", "星の港", key))
+
     def test_poster_search_survives_temporary_errors_and_keeps_good_artwork(self):
         from tmdb import ProviderError
 

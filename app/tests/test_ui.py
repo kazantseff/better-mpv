@@ -300,6 +300,22 @@ class WindowTests(unittest.TestCase):
             fetch.assert_called_once()
             self.assertEqual(len(requests), 1)
 
+    def test_saved_pick_displays_readable_title_without_changing_bookmark(self):
+        from recommendations import parse_cards
+        app = self.app
+        api = app.recommendations
+        card = parse_cards(json.dumps([dict(title="星の港", year=2015, format="tv", kind="anime",
+                                            synopsis="Synopsis", why="Original reason")]))[0]
+        card.update(tmdbRef="tv:42", genres=["Drama"])
+        api._finish(dict(prompt="Test", cards=[card]))
+        api.setSaved(card["key"], True)
+        app.tmdb._token = lambda: "test"
+        app.tmdb._fetch_details = lambda *args: dict(name="Star Port")
+        app.navigate("backlog")
+        self.wait_for(lambda: any(i.property("text") == "Star Port" for i in walk(self.window.contentItem())))
+        self.assertEqual(api.backlogKeys, [card["key"]])
+        self.assertEqual(api.backlog[0]["title"], "星の港")
+
     def test_recommendation_artwork_for_older_cards_and_offline_cache(self):
         from unittest.mock import patch
         from PySide6.QtGui import QImage

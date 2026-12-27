@@ -54,6 +54,16 @@ def genre_names(values):
                 break
     return list(names.values())
 
+_EAST_ASIAN_SCRIPT = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]")
+
+def _prefer_translation(card, alternate):
+    if (_EAST_ASIAN_SCRIPT.search(card["title"]) and isinstance(alternate, str)
+            and alternate.strip() and len(alternate) <= 180 and alternate.isprintable()
+            and not _EAST_ASIAN_SCRIPT.search(alternate)):
+        # Keep the original alias for matching and the existing key for votes and bookmarks.
+        card["originalTitle"] = card["title"]
+        card["title"] = alternate.strip()
+
 def parse_cards(raw: str) -> list[Pick]:
     try:
         values = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```"))
@@ -80,6 +90,7 @@ def parse_cards(raw: str) -> list[Pick]:
             Pick(key=key, title=title, year=item["year"], kind=item["kind"], genres=genre_names(item.get("genres")),
                  originalTitle=original.strip()[:180] if isinstance(original, str) else "", format=item["format"],
                  synopsis=item["synopsis"], why=item["why"], poster="", rating="", url=""))
+        _prefer_translation(cards[-1], original)
         if len(cards) == 5:
             break
     if not cards:
@@ -158,6 +169,8 @@ def enrich(card, tmdb):
             return
         if not candidate or epoch != tmdb.cache_epoch:
             return
+        if card.get("tmdbRef"):
+            _prefer_translation(card, candidate.get("title") or candidate.get("name"))
         card["url"] = f"https://www.themoviedb.org/{category}/{number}"
         if candidate.get("vote_average"):
             card["rating"] = f"★ {float(candidate['vote_average']):.1f}"
@@ -338,11 +351,16 @@ class PickDetails:
                     if cached.get("genres"):
                         card["genres"] = genre_names(cached["genres"])
                         needs_genres = False
-                reason = enrich(card, tmdb) if online and (not card.get("poster") or needs_genres) else ""
+                _prefer_translation(card, card.get("originalTitle"))
+                needs_title = bool(_EAST_ASIAN_SCRIPT.search(card["title"]) and card.get("why"))
+                lookup = online and (not card.get("poster") or needs_genres or needs_title)
+                reason = enrich(card, tmdb) if lookup else ""
                 result = {
                     field_name: card[field_name]
                     for field_name in ("rating", "url", "tmdbRef", "genres") if card.get(field_name)
                 }
+                if card["title"] != source["title"]:
+                    result["title"] = card["title"]
                 result["needsToken"] = reason == "token"
                 result["posterUrl"] = tmdb.pick_poster(card.get("poster", ""), card.get("tmdbRef", ""), epoch, online)
                 if online and not result["posterUrl"] and not retrying and (

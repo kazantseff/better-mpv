@@ -98,6 +98,11 @@ a shared name or ID can still slip through. You may get fewer than five suggesti
 If none remain, the app keeps your draft and previous results without another generation.
 Saving a pick leaves the current list and past conversations intact.
 
+For Japanese works the app requests English titles or romanizations. If a pick
+still uses Japanese script, the card can use an alternate name or a verified TMDB
+translation. This also works when reopening saved picks. Without a readable
+alternative the original name stays visible.
+
 Visible recommendations retry a temporary TMDB lookup or poster download failure once
 after two seconds. This does not send another ChatGPT request. When TMDB is unavailable
 or the release is ambiguous, the title stays visible in place of the poster.

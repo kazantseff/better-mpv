@@ -85,6 +85,8 @@ distinct recommendations. Each object has title (international search title), ye
 release year), original_title (in its original language), kind (movie, series or anime),
 format (movie or tv), genres (an array of one to three short genre names in the requested
 language), synopsis and why (short, personal, spoiler-free sentences in the requested language).
+Use full names in explanations. For Japanese works, use the English release title or a
+faithful romanization in title and prose. Keep Japanese script only in original_title.
 When category is present it is mandatory, including on follow-ups. Every kind must match it.
 movie means non-anime films (format movie), series means non-anime TV shows (format tv),
 and anime includes anime films and anime series. Keep these separate even if preferences,
