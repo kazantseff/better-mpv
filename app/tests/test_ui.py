@@ -1491,11 +1491,16 @@ class WindowTests(unittest.TestCase):
         from unittest.mock import patch
         from urllib.parse import parse_qs, urlsplit
 
-        def query():
-            url = urlsplit(open_url.call_args.args[0])
-            self.assertEqual((url.scheme, url.netloc, url.path),
-                             ("https", "thepiratebay.org", "/search.php"))
-            return parse_qs(url.query)
+        def check_toolbar(query):
+            for button, host, path, key in (
+                ("tracker-search", "thepiratebay.org", "/search.php", "q"),
+                ("rutracker-search", "rutracker.org", "/forum/tracker.php", "nm"),
+            ):
+                self.click(self.find("objectName", button))
+                url = urlsplit(open_url.call_args.args[0])
+                self.assertEqual((url.scheme, url.netloc, url.path), ("https", host, path))
+                self.assertEqual(parse_qs(url.query), {key: [query]} if query else {})
+                self.assertFalse(url.fragment)
 
         with patch("desktop.navigation.open_url", return_value=True) as open_url:
             app = self.app
@@ -1503,21 +1508,68 @@ class WindowTests(unittest.TestCase):
             app.setSearch("Сигнал & #7")
             QTest.qWait(50)
             open_url.assert_not_called()
-            self.click(self.find("objectName", "tracker-search"))
-            self.assertEqual(query(), {"q": ["Сигнал & #7"]})
+            check_toolbar("Сигнал & #7")
             app.clearSearch()
             app.openShow(app.latestCard["id"])
             QTest.qWait(60)
-            self.click(self.find("objectName", "tracker-search"))
-            self.assertEqual(query(), {"q": [app.latestCard["displayTitle"]]})
+            check_toolbar(app.latestCard["displayTitle"])
             app.navigate("player")
             QTest.qWait(50)
-            self.click(self.find("objectName", "tracker-search"))
-            self.assertEqual(query(), {"q": [app.playerPanel["current"]["showTitle"]]})
+            check_toolbar(app.playerPanel["current"]["showTitle"])
             app.navigate("settings")
-            self.click(self.find("objectName", "tracker-search"))
-            self.assertEqual(query(), {})
-            self.assertEqual(open_url.call_count, 4)
+            check_toolbar("")
+            self.assertEqual(open_url.call_count, 8)
+
+    def test_rutracker_empty_results_and_title_menu(self):
+        from unittest.mock import patch
+        from urllib.parse import urlencode
+
+        app = self.app
+        base = "https://rutracker.org/forum/tracker.php"
+        title = ("Длинное название вымышленного сериала " * 4).strip()
+
+        self.assertEqual(app.saveEntry("", "series", title, 0, 0), "")
+        show_id = next(k for k, card in app.components.catalog.cards.items() if card["displayTitle"] == title)
+
+        def check_action(label, query=""):
+            button = next(i for i in walk(self.window.contentItem())
+                          if i.property("text") == label and i.property("glyph") == "open_in_new"
+                          and i.objectName() != "rutracker-search")
+            self.click(button)
+            open_url.assert_called_once_with(base + ("?" + urlencode({"nm": query}) if query else ""))
+            open_url.reset_mock()
+
+        with patch("desktop.navigation.open_url", return_value=True) as open_url:
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                app.navigate("movie")
+                QTest.qWait(60)
+                check_action("RuTracker")
+                app.setSearch(title)
+                QTest.qWait(60)
+                check_action("Искать на RuTracker", title)
+                app.clearSearch()
+                app.navigate("series")
+                QTest.qWait(60)
+                pirate = self.find("objectName", "tracker-search")
+                ru = self.find("objectName", "rutracker-search")
+                self.assertLessEqual(pirate.x() + pirate.width(), ru.x())
+                self.assertLessEqual(ru.x() + ru.width(), ru.parentItem().width())
+                app.openShow(show_id)
+                QTest.qWait(60)
+                self.click(self.find("objectName", "show-more"))
+                check_action("RuTracker", title)
+
+    def test_tracker_rejects_unknown_sites_and_keeps_paths_local(self):
+        from unittest.mock import patch
+
+        with patch("desktop.navigation.open_url", return_value=True) as open_url:
+            self.assertFalse(self.app.openTrackerSearch("unknown", "Sample"))
+            open_url.assert_not_called()
+            for query in ("https://example.invalid/video", r"C:\Media\Sample.mkv", "/media/sample"):
+                self.app.openTrackerSearch("rutracker", query)
+                open_url.assert_called_once_with("https://rutracker.org/forum/tracker.php")
+                open_url.reset_mock()
 
     def test_storage_confirmation_and_permanent_delete(self):
         app = self.app

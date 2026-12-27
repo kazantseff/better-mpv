@@ -18,24 +18,21 @@ Item {
             return String(app.playerPanel.current.showTitle || app.playerPanel.current.episodeTitle || '')
         return ''
     }
-    readonly property string trackerHintText: trackerQueryText.length > 0
-        ? T.t('Искать «') + trackerQueryText + T.t('» на The Pirate Bay')
-        : T.t('Открыть поиск на The Pirate Bay')
 
-    function openTracker() {
+    function openTracker(tracker) {
         if (app.search.trim().length > 0) {
-            app.openTrackerSearch(app.search)
+            app.openTrackerSearch(tracker, app.search)
             return
         }
         if (app.page === 'show' && app.selectedOverview && app.selectedOverview.id) {
-            app.openTrackerForShow(app.selectedOverview.id)
+            app.openTrackerForShow(tracker, app.selectedOverview.id)
             return
         }
         if (app.page === 'player' && app.playerPanel && app.playerPanel.current) {
-            app.openTrackerForCurrent()
+            app.openTrackerForCurrent(tracker)
             return
         }
-        app.openTrackerSearch('')
+        app.openTrackerSearch(tracker, '')
     }
 
     Rectangle {
@@ -51,7 +48,7 @@ Item {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -8
-        spacing: root.width < 950 ? 7 : 12
+        spacing: root.width < 1120 ? 7 : 12
 
         IconButton {
             visible: app.page === 'show'
@@ -113,7 +110,7 @@ Item {
 
         UiButton {
             visible: ['library', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
-            glyph: 'folder_open'
+            glyph: root.width < 890 ? '' : 'folder_open'
             text: T.t('Папки библиотеки')
             implicitHeight: 42
             onClicked: root.foldersRequested()
@@ -122,6 +119,9 @@ Item {
         // Search the entire library
         Rectangle {
             id: searchBox
+            Layout.fillWidth: true
+            Layout.minimumWidth: 140
+            Layout.maximumWidth: Layout.preferredWidth
             Layout.preferredWidth: Math.min(278, Math.max(170, root.width * 0.23))
             Layout.preferredHeight: 42
             Layout.alignment: Qt.AlignVCenter
@@ -154,7 +154,7 @@ Item {
                     bottomPadding: 0
                     background: Item {}
                     color: T.ink
-                    placeholderText: T.t('Поиск по библиотеке')
+                    placeholderText: searchBox.width < 190 ? T.t('Поиск') : T.t('Поиск по библиотеке')
                     placeholderTextColor: T.muted
                     font.family: T.family
                     font.pixelSize: 14
@@ -184,17 +184,16 @@ Item {
             }
         }
 
-        UiButton {
+        TrackerButton {
             objectName: 'tracker-search'
-            implicitWidth: text ? 162 : 42
-            implicitHeight: 42
-            text: root.width >= 1050 ? 'The Pirate Bay' : ''
-            Accessible.name: root.trackerHintText
-            ToolTip.visible: hovered
-            ToolTip.delay: 400
-            ToolTip.text: root.trackerHintText
-            glyph: 'open_in_new'
-            onClicked: root.openTracker()
+            site: 'The Pirate Bay'
+            compactName: 'TPB'
+            onClicked: root.openTracker('piratebay')
+        }
+        TrackerButton {
+            objectName: 'rutracker-search'
+            site: 'RuTracker'
+            onClicked: root.openTracker('rutracker')
         }
         IconButton {
             spinning: app.refreshBusy
@@ -211,6 +210,18 @@ Item {
             ink: T.accent
             onClicked: app.setTheme(dark ? 'light' : 'dark')
         }
+    }
+
+    component TrackerButton: IconButton {
+        required property string site
+        property string compactName: site
+        readonly property bool compact: root.width < 1050
+        text: compact ? compactName : site
+        glyph: compact ? '' : 'open_in_new'
+        implicitWidth: Math.ceil(contentItem.implicitWidth) + 28
+        hint: root.trackerQueryText.length > 0
+            ? T.t('Искать «%2» на %1').arg(site).arg(root.trackerQueryText)
+            : T.t('Открыть поиск на %1').arg(site)
     }
 
     Connections {

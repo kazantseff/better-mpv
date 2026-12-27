@@ -223,10 +223,14 @@ Column {
             title: T.t('Ничего не найдено')
             text: T.t('По запросу «') + app.search.trim() + T.t('» ничего не найдено.')
             actions: [
-                { label: T.t('Искать на The Pirate Bay'), glyph: 'open_in_new', primary: true, action: 'tracker' },
+                { label: T.t('Искать на The Pirate Bay'), glyph: 'open_in_new', primary: true, action: 'piratebay' },
+                { label: T.t('Искать на RuTracker'), glyph: 'open_in_new', action: 'rutracker' },
                 { label: T.t('Сбросить поиск'), glyph: 'close', action: 'clear' }
             ]
-            onActionTriggered: function (action) { if (action === 'tracker') app.openTrackerSearch(app.search); else if (action === 'clear') app.clearSearch() }
+            onActionTriggered: function (action) {
+                if (action === 'clear') app.clearSearch()
+                else app.openTrackerSearch(action, app.search)
+            }
         }
 
         EmptyState {
@@ -239,12 +243,13 @@ Column {
             actions: [
                 { label: T.t('Выбрать папки'), glyph: 'folder_open', primary: true, action: 'folders' },
                 { label: T.t('Пересканировать'), glyph: 'refresh', action: 'rescan' },
-                { label: 'The Pirate Bay', glyph: 'open_in_new', action: 'tracker' }
+                { label: 'The Pirate Bay', glyph: 'open_in_new', action: 'piratebay' },
+                { label: 'RuTracker', glyph: 'open_in_new', action: 'rutracker' }
             ]
             onActionTriggered: function (action) {
                 if (action === 'rescan') app.rescan()
-                else if (action === 'tracker') app.openTrackerSearch('')
                 else if (action === 'folders') libraryPage.foldersRequested()
+                else app.openTrackerSearch(action, '')
             }
         }
     }

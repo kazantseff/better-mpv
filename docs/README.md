@@ -116,7 +116,7 @@ Turning off TMDB downloads cancels queued metadata work. Requests already sent m
 
 After adding episodes, reopen the show to fetch stills and ratings for newly available episodes without waiting for the season cache to expire.
 
-**The Pirate Bay.** Click the external link in the toolbar or on a title to open a search in your browser. The query or selected title goes to the site only on click. The app does not download torrents.
+**The Pirate Bay and RuTracker.** Click either site in the toolbar to search in your browser. The toolbar uses your search text first, then the open title or current playback on the player page. On smaller windows, **TPB** stands for The Pirate Bay. Both sites also appear in a title’s **…** menu, in an empty library and when a search has no results. Only the site you click receives the query. The app does not download torrents.
 
 **Video tools.** The included `night_next.lua` handles the next-episode countdown. The repository does not include a personal mpv configuration.
 

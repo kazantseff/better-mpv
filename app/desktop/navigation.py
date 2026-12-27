@@ -230,26 +230,32 @@ class NavigationController:
             self.window.events.toast.emit(tr("Не удалось открыть браузер"), "error")
         return bool(opened)
 
-    def open_tracker_search(self, query: str) -> bool:
+    def open_tracker_search(self, tracker: str, query: str) -> bool:
         """Open a search for the query or the search form when empty."""
-        return self.open_tracker_url(tracker_search_url(query))
+        if tracker not in TRACKERS:
+            return False
+        url, parameter = TRACKERS[tracker]
+        if text := clean_query(query):
+            url += "?" + urlencode({parameter: text})
+        return self.open_tracker_url(url)
 
-    def open_tracker_for_show(self, show_id: str) -> bool:
+    def open_tracker_for_show(self, tracker: str, show_id: str) -> bool:
         """Search for the resolved movie, series or anime title."""
         view = self.state.catalog.cards.get(str(show_id or ""))
         query = (view.get("displayTitle") or view.get("originalTitle") or view.get("folder")) if view else ""
-        return self.open_tracker_search(str(query or ""))
+        return self.open_tracker_search(tracker, str(query or ""))
 
-    def open_tracker_for_current(self) -> bool:
+    def open_tracker_for_current(self, tracker: str) -> bool:
         current = self.state.session.view.get("current")
         if not current:
-            return self.open_tracker_search("")
+            return self.open_tracker_search(tracker, "")
         if (key := current.get("showId")) and key in self.state.catalog.cards:
-            return self.open_tracker_for_show(key)
+            return self.open_tracker_for_show(tracker, key)
         show, episode = current.get("showTitle"), current.get("episodeTitle")
         if current.get("inLibrary"):
-            return self.open_tracker_search(show or episode or "")
-        return self.open_tracker_search("" if "://" in str(current.get("path")) else episode or show or "")
+            return self.open_tracker_search(tracker, show or episode or "")
+        query = "" if "://" in str(current.get("path")) else episode or show or ""
+        return self.open_tracker_search(tracker, query)
 
     def reveal_episode(self, path):
         key = normalize_key(path)
@@ -257,7 +263,10 @@ class NavigationController:
         self.window.events.selected_show_changed.emit()
         self.now_playing.refresh()
 
-TRACKER_SEARCH_URL = "https://thepiratebay.org/search.php"
+TRACKERS = {
+    "piratebay": ("https://thepiratebay.org/search.php", "q"),
+    "rutracker": ("https://rutracker.org/forum/tracker.php", "nm"),
+}
 MAX_QUERY_LENGTH = 200
 
 def clean_query(value: object) -> str:
@@ -266,13 +275,6 @@ def clean_query(value: object) -> str:
     if "://" in text or "\\" in text or text.startswith("/"):
         return ""
     return " ".join(text.split())[:MAX_QUERY_LENGTH].strip()
-
-def tracker_search_url(query: object = "") -> str:
-    """Build a search URL or open the search form for an empty query."""
-    text = clean_query(query)
-    if not text:
-        return TRACKER_SEARCH_URL
-    return TRACKER_SEARCH_URL + "?" + urlencode({"q": text})
 
 def open_url(url: str) -> bool:
     """Open the link in the default browser."""

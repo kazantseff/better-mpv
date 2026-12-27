@@ -192,10 +192,11 @@ class ControlBridge(QObject):
     goBack = action("goBack", lambda app: app.navigation.go_back)
     setSearch = action("setSearch", lambda app: app.navigation.set_search, str)
     clearSearch = action("clearSearch", lambda app: app.navigation.clear_search)
-    openTrackerSearch = action("openTrackerSearch", lambda app: app.navigation.open_tracker_search, str, result=bool)
-    openTrackerForShow = action("openTrackerForShow", lambda app: app.navigation.open_tracker_for_show, str,
+    openTrackerSearch = action("openTrackerSearch", lambda app: app.navigation.open_tracker_search, str, str,
+                               result=bool)
+    openTrackerForShow = action("openTrackerForShow", lambda app: app.navigation.open_tracker_for_show, str, str,
                                 result=bool)
-    openTrackerForCurrent = action("openTrackerForCurrent", lambda app: app.navigation.open_tracker_for_current,
+    openTrackerForCurrent = action("openTrackerForCurrent", lambda app: app.navigation.open_tracker_for_current, str,
                                    result=bool)
     manualRefresh = action("manualRefresh", lambda app: app.scans.manual_refresh)
     rescan = action("rescan", lambda app: app.scans.rescan)
