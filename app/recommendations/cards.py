@@ -157,7 +157,7 @@ def enrich(card, tmdb):
         ref = card.get("tmdbRef", "")
         if ref and re.fullmatch(category + r":[1-9]\d*", ref):
             number = int(ref.split(":")[1])
-            candidate = tmdb._fetch_details(number, token, category)
+            candidate = tmdb._fetch_details(number, token, category, report_errors=True)
         elif card.get("year"):
             candidate, exact = _pick_match(card, tmdb, token, epoch)
             if not candidate:
@@ -178,7 +178,7 @@ def enrich(card, tmdb):
         genres = genre_names(candidate.get("genres"))
         if not ref and (not path or not genres):
             try:
-                details = tmdb._fetch_details(number, token, category)
+                details = tmdb._fetch_details(number, token, category, report_errors=True)
             except ProviderError:
                 if not path:
                     raise

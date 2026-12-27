@@ -229,7 +229,7 @@ class PlanTests(unittest.TestCase):
         hit = dict(name="Tide", first_air_date="2015-03-04", poster_path="/x.jpg", id=11)
         with patch("recommendations.cards.http_json", return_value={"results": [hit]}):
             enrich(card, provider)
-        provider._fetch_details.assert_called_once_with(11, "test", "tv")
+        provider._fetch_details.assert_called_once_with(11, "test", "tv", report_errors=True)
         self.assertEqual(card["genres"], ["Драма", "Мультфильм"])
         self.assertEqual(card["genreLocale"], "ru-RU")
         self.assertTrue(card["poster"].endswith("/x.jpg"))
@@ -274,6 +274,22 @@ class PlanTests(unittest.TestCase):
         with patch("recommendations.cards.http_json", return_value={"results": [hit]}):
             enrich(card, provider)
         self.assertEqual((card["title"], card["originalTitle"], card["key"]), ("Star Port", "星の港", key))
+
+    def test_saved_release_reports_transient_detail_failure_only_for_recommendations(self):
+        from tmdb import MetadataService, ProviderError
+
+        provider = MetadataService({"control_dir": str(self.plan.store.path.parent), "language": "en"})
+        provider._token = lambda: "test"
+        card = dict(kind="series", title="Sunrise", year=2015, format="tv", tmdbRef="tv:42")
+        with patch.object(provider.lookup, "request", side_effect=ProviderError("HTTP 503")):
+            self.assertIsNone(provider.lookup.fetch_details(42, "test"))
+            self.assertEqual(enrich(card, provider), "temporary")
+        with patch.object(provider.lookup, "request", side_effect=ProviderError("HTTP 401")) as fetch:
+            self.assertEqual(enrich(card, provider), "token")
+            fetch.assert_called_once()
+        with patch.object(provider.lookup, "request", return_value={"id": 42, "poster_path": "/sun.jpg"}):
+            enrich(card, provider)
+        self.assertTrue(card["poster"].endswith("/sun.jpg"))
 
     def test_poster_search_survives_temporary_errors_and_keeps_good_artwork(self):
         from tmdb import ProviderError

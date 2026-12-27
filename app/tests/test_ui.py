@@ -310,7 +310,7 @@ class WindowTests(unittest.TestCase):
         api._finish(dict(prompt="Test", cards=[card]))
         api.setSaved(card["key"], True)
         app.tmdb._token = lambda: "test"
-        app.tmdb._fetch_details = lambda *args: dict(name="Star Port")
+        app.tmdb._fetch_details = lambda *args, **kwargs: dict(name="Star Port")
         app.navigate("backlog")
         self.wait_for(lambda: any(i.property("text") == "Star Port" for i in walk(self.window.contentItem())))
         self.assertEqual(api.backlogKeys, [card["key"]])
@@ -334,7 +334,7 @@ class WindowTests(unittest.TestCase):
             image = QImage(112, 168, QImage.Format_RGB32)
             image.fill(0xff126e80)
             return image.save(str(destination))
-        app.tmdb._fetch_details = lambda *args: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
+        app.tmdb._fetch_details = lambda *args, **kwargs: dict(genres=[dict(name="Драма"), dict(name="Детектив")])
         with patch("recommendations.cards.http_json", return_value={"results": [hit]}), \
                 patch("tmdb._download_file", side_effect=download) as fetch:
             app.navigate("backlog")

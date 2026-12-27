@@ -107,7 +107,8 @@ still uses Japanese script, the card can use an alternate name or a verified TMD
 translation. This also works when reopening saved picks. Without a readable
 alternative the original name stays visible.
 
-Visible recommendations retry a temporary TMDB lookup or poster download failure once
+Visible recommendations, including saved picks with a known TMDB ID, retry a temporary
+TMDB lookup or poster download failure once
 after two seconds. This does not send another ChatGPT request. When TMDB is unavailable
 or the release is ambiguous, the title stays visible in place of the poster.
 
