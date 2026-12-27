@@ -82,6 +82,13 @@ Run `setup.bat --install` for dependencies, a Desktop shortcut and the bundled s
 
 ### What should I watch?
 
+Opening **What should I watch?** from Movies, TV shows or Anime limits new picks and
+follow-ups to that category. Anime includes films and series. Library and Backlog
+allow all three. Switching categories clears the active conversation and draft.
+Taste preferences and saved conversations stay available across categories. To resume
+a mixed list, open it from Library. The app filters the category and format returned
+by ChatGPT, so a misclassified title can still slip through.
+
 New recommendations and follow-ups exclude releases already in your library or Backlog,
 including unwatched, in-progress, fileless and missing entries. Matching runs locally
 after metadata lookup, even with history sharing off. Matching IDs take priority.

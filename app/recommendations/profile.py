@@ -85,7 +85,10 @@ distinct recommendations. Each object has title (international search title), ye
 release year), original_title (in its original language), kind (movie, series or anime),
 format (movie or tv), genres (an array of one to three short genre names in the requested
 language), synopsis and why (short, personal, spoiler-free sentences in the requested language).
-Prioritize the current request.
+When category is present it is mandatory, including on follow-ups. Every kind must match it.
+movie means non-anime films (format movie), series means non-anime TV shows (format tv),
+and anime includes anime films and anime series. Keep these separate even if preferences,
+past requests or viewing history favor another category. Within that scope prioritize the current request.
 The optional conversation field contains the active dialogue, ordered oldest to newest.
 Use previous_requests only as background taste history. If conversation is absent, start fresh.
 For follow-ups, carry forward compatible constraints and apply the latest changes.

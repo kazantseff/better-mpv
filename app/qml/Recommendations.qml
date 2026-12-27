@@ -17,8 +17,15 @@ Popup {
     readonly property var stateData: api.state
     readonly property bool idle: stateData.busy === ''
     readonly property bool followingUp: !!api.lastPrompt
+    function openFor(page) {
+        if (api.setCategory(page)) {
+            prompt.clear()
+            editing = false
+        }
+        open()
+    }
     function review(text) {
-        api.newConversation()
+        if (!api.setCategory('')) api.newConversation()
         editing = false
         prompt.text = text
         prompt.cursorPosition = 0
@@ -110,7 +117,8 @@ Popup {
                     elide: Text.ElideRight
                 }
                 UiButton {
-                    visible: root.stateData.signed
+                    visible: root.stateData.signed && (!root.api.category ||
+                             !!root.stateData.requestPicks[past.requestIndex]?.every(p => p.kind === root.api.category))
                     enabled: root.idle
                     text: T.t('Продолжить подборку')
                     glyph: 'chat'
@@ -273,6 +281,7 @@ Popup {
                 case 'storage': return T.t('Не удалось прочитать или сохранить локальный профиль.')
                 case 'changed': return T.t('История запросов изменилась. Проверьте подборку и повторите запрос.')
                 case 'repeated': return T.t('Все варианты уже были в подборке. Попробуйте уточнить запрос.')
+                case 'category': return T.t('Нет вариантов в этой категории. Попробуйте уточнить запрос.')
                 case 'no_fresh': return T.t('Новых вариантов нет. Уже добавленные и повторные рекомендации скрыты. Уточните запрос.')
                 case 'setup': return T.t('Запустите setup.bat для установки зависимостей.')
                 case 'invalid':
@@ -486,6 +495,16 @@ Popup {
                     enabled: root.idle
                     font.family: T.family
                 }
+                Text {
+                    objectName: 'recommendation-category'
+                    visible: !!root.api.category
+                    text: root.api.category === 'movie' ? T.t('Фильмы') :
+                          root.api.category === 'series' ? T.t('Сериалы') : T.t('Аниме')
+                    color: T.accent
+                    font.family: T.family
+                    font.pixelSize: 14
+                    font.bold: true
+                }
                 Copy {
                     text: root.api.lastPrompt
                     color: T.ink2
@@ -550,13 +569,13 @@ Popup {
                     spacing: 10
                     UiIcon { glyph: 'auto_awesome'; color: T.accent; size: 40; Layout.alignment: Qt.AlignHCenter }
                     Copy {
-                        text: ask.spinning ? T.t('Подбираем варианты…') : T.t('Пять рекомендаций для вас')
+                        text: ask.spinning ? T.t('Подбираем варианты…') : T.t('Рекомендации для вас')
                         color: T.ink
                         font.bold: true
                         font.pixelSize: 21
                         horizontalAlignment: Text.AlignHCenter
                     }
-                    Copy { text: T.t('Опишите настроение, жанр или любимый фильм. Здесь появятся фильмы, сериалы и аниме с объяснением выбора.'); horizontalAlignment: Text.AlignHCenter }
+                    Copy { text: T.t('Опишите настроение, жанр или любимую историю. Для каждого варианта мы объясним выбор.'); horizontalAlignment: Text.AlignHCenter }
                 }
             }
             ListView {

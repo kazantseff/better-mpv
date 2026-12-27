@@ -188,7 +188,7 @@ ApplicationWindow {
         TopBar {
             id: bar
             onFoldersRequested: win.openLibraryFolders()
-            onRecommendationsRequested: picks.open()
+            onRecommendationsRequested: picks.openFor(app.page)
             Layout.fillWidth: true
             Layout.preferredHeight: win.height < 760 ? 96 : 112
         }
@@ -390,7 +390,7 @@ ApplicationWindow {
     Component { id: settingsPage; SettingsPage {} }
     Component { id: storage; StoragePage {} }
     Component { id: calendarPage; ReleaseCalendar {} }
-    Component { id: backlog; BacklogPage { onDiscover: picks.open() } }
+    Component { id: backlog; BacklogPage { onDiscover: picks.openFor('') } }
     Component { id: history; HistoryPage {} }
     Component { id: stats; ScrollingPage { page: Component { Statistics {} } } }
     Component { id: home; ScrollingPage { page: Component { ContinuePage { onFoldersRequested: win.openLibraryFolders() } } } }

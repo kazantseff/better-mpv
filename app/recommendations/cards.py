@@ -233,6 +233,7 @@ class RecommendationJob:
     prompt: str = ""
     registration: int | None = None
     language: str = ""
+    category: str = ""
     conversation_id: int = 0
     turns: tuple[tuple[str, list[Pick]], ...] = ()
     views: dict[str, ShowView] | None = None
@@ -253,11 +254,18 @@ class RecommendationWorker:
         if job.action not in ("ask", "preview"):
             return self.plan.run(job.action, self.cancel)
         data = request_data(self.profile.read(), job.prompt, job.language, job.turns, self.journal, job.views)
+        if job.category:
+            data["category"] = job.category
         if job.action == "preview":
             return {"preview": json.dumps(data, ensure_ascii=False, indent=2)}
         payload = dict(model=job.model, instructions=INSTRUCTIONS,
                        input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))])
         cards = parse_cards(self.plan.run(job.action, self.cancel, payload))
+        if job.category:
+            media = {"movie": "movie", "series": "tv"}.get(job.category)
+            cards = [c for c in cards if c["kind"] == job.category and (not media or c["format"] == media)]
+            if not cards:
+                raise Failure("category")
         shown = {card["key"] for _, picks in job.turns for card in picks}
         cards = [card for card in cards if card["key"] not in shown]
         if not cards:

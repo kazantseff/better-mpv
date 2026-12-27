@@ -277,7 +277,7 @@ class WindowTests(unittest.TestCase):
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(50)
-            self.find('text', 'Five picks for you')
+            self.find('text', 'Picks for you')
         self.find('objectName', 'recommendation-prompt').setProperty('text', 'Something new')
         hit = dict(id=14, name=title, first_air_date='2012-01-01', poster_path='/sky.jpg',
                    vote_average=8, genres=[dict(name='Adventure')])
@@ -441,6 +441,70 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(api.profile.read()["feedback"], [])
         self.assertEqual(api.profile.read()["requests"], ["А", "Б"])
 
+    def test_recommendations_follow_category_and_library_stays_global(self):
+        from chatgpt import PRESETS
+        app = self.app
+        api = app.recommendations
+        api.plan.store.save(dict(client_id="sample", tokens={"test": True}))
+        api.setHistory(False)
+        requests, previews = [], []
+        api.previewReady.connect(previews.append)
+        title = "Необыкновенно длинное название вымышленного произведения " * 2
+        kinds = [("anime", "tv"), ("anime", "movie"), ("movie", "movie"), ("series", "tv")]
+
+        def fake(action, cancel, payload=None):
+            if action == "models":
+                return dict(client="sample", models=list(PRESETS))
+            requests.append(json.loads(payload["input"][0]["content"]))
+            choices = kinds if requests[-1]["request"] != "Other" else [("anime", "tv"), ("movie", "tv")]
+            return json.dumps([dict(title=title + str(len(requests)) + str(i), year=2015,
+                                    kind=k, format=f, synopsis="Сюжет", why="Причина")
+                               for i, (k, f) in enumerate(choices)])
+
+        api.plan.run = fake
+        for page in ("anime", "movie", "series", "library"):
+            app.navigate(page)
+            QTest.qWait(60)
+            self.click(self.find("objectName", "recommendations-open"))
+            self.wait_for(lambda: not api.state["busy"])
+            prompt = self.find("objectName", "recommendation-prompt")
+            self.assertFalse(prompt.property("text") or api.lastPrompt or api.results)
+            category = "" if page == "library" else page
+            self.assertEqual(api.category, category)
+            for width, height in ((1020, 700), (1400, 900)):
+                self.window.resize(width, height)
+                QTest.qWait(40)
+                self.find("text", "Рекомендации для вас")
+                if category:
+                    self.find("objectName", "recommendation-category")
+            api.preview("Start", False)
+            self.wait_for(lambda: not api.state["busy"])
+            prompt.setProperty("text", "Start")
+            self.click(self.find("text", "Подобрать"))
+            self.wait_for(lambda: not api.state["busy"])
+            self.assertEqual(json.loads(previews[-1]), requests[-1])
+            self.assertEqual(requests[-1].get("category", ""), category)
+            self.assertNotIn("conversation", requests[-1])
+            expected = [pair for pair in kinds if not category or pair[0] == category]
+            self.assertEqual([(c["kind"], c["format"]) for c in api.results], expected)
+            for width, height in ((1400, 900), (1020, 700)):
+                self.window.resize(width, height)
+                QTest.qWait(50)
+                label = self.find("text", api.results[0]["title"])
+                self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
+            if page == "movie":
+                api.continueRequest(0)
+                self.assertEqual(api.results[0]["kind"], "movie")
+                api.ask("Other", False)
+                self.wait_for(lambda: not api.state["busy"])
+                self.assertEqual(requests[-1]["category"], page)
+                self.assertEqual(requests[-1]["conversation"][0]["picks"][0]["kind"], "movie")
+                self.assertEqual(api.state["error"], "category")
+                self.assertEqual(api.results[0]["kind"], "movie")
+            prompt.setProperty("text", "Unsent")
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            QTest.qWait(50)
+
     def test_new_picks_exclude_current_library_and_backlog_without_sharing(self):
         from chatgpt import PRESETS
 
@@ -521,7 +585,7 @@ class WindowTests(unittest.TestCase):
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
             QTest.qWait(50)
-            self.find("text", "Пять рекомендаций для вас")
+            self.find("text", "Рекомендации для вас")
         send("Кино про путешествия")
         self.assertNotIn("conversation", requests[0])
         self.assertEqual(prompt.property("text"), "")
