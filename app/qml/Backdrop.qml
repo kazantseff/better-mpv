@@ -12,9 +12,11 @@ Item {
 
     Image {
         id: still
+        objectName: 'backdrop-image'
         anchors.fill: parent
         source: scene.visible ? scene.artwork : ''
-        sourceSize.width: 1920
+        // Decode in buckets to avoid reloading on every resize. Allow a 4K target on HiDPI screens.
+        sourceSize.width: Math.min(3840, Math.max(1920, Math.ceil(width * Screen.devicePixelRatio / 512) * 512))
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         opacity: status === Image.Ready ? 1 : 0
@@ -28,7 +30,7 @@ Item {
         width: parent.width * 0.36
         height: parent.height * 0.86
         source: scene.visible && scene.posterOnly ? scene.poster : ''
-        sourceSize.width: 640
+        sourceSize.width: Math.min(1600, Math.max(780, Math.ceil(width * Screen.devicePixelRatio / 256) * 256))
         fillMode: Image.PreserveAspectFit
         asynchronous: true
     }

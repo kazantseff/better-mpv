@@ -191,7 +191,7 @@ def enrich(card, tmdb):
         if genres:
             card.update(genres=genres, genreLocale=tmdb.locale)
         if re.fullmatch(r"/[\w-]+\.\w+", path):
-            card["poster"] = IMAGE_BASE + "/w342" + path
+            card["poster"] = IMAGE_BASE + "/original" + path
     except ProviderError as exc:
         if str(exc) in ("HTTP 401", "HTTP 403"):
             return "token"

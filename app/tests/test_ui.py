@@ -465,7 +465,7 @@ class WindowTests(unittest.TestCase):
             poster = self.find("objectName", "pick-poster-0")
             self.wait_for(lambda: poster.property("path").startswith("file:") and not poster.property("typographic"))
             fetch.assert_called_once()
-            self.assertEqual(fetch.call_args.args[0], IMAGE_BASE + "/w342/art.jpg")
+            self.assertEqual(fetch.call_args.args[0], IMAGE_BASE + "/original/art.jpg")
             self.assertEqual(api.backlog[0]["why"], "Original reason")
             self.assertIn("Драма, Детектив", self.find("objectName", "pick-info-0").property("text"))
             self.assertFalse(app.tmdb.pick_poster("file:///ignored", "", app.tmdb.cache_epoch, True))
@@ -1516,6 +1516,26 @@ class WindowTests(unittest.TestCase):
                 self.assertGreaterEqual(pos.y(), 0)
                 self.assertLessEqual(pos.x() + item.width(), width)
                 self.assertLessEqual(pos.y() + item.height(), height)
+
+    def test_backdrop_decode_size_follows_wide_window(self):
+        from PySide6.QtGui import QImage
+
+        app = self.app
+        image = QImage(3840, 2160, QImage.Format_RGB32)
+        image.fill(0xff304060)
+        wide = Path(self.first).parent / "wide.jpg"
+        self.assertTrue(image.save(str(wide)))
+        app.tmdb.backdrop_file = lambda show: wide
+        app.components.scans.reload(True, True)
+        app.navigate("continue")
+        for width in (1020, 2560, 4100):
+            self.window.resize(width, 700)
+            QTest.qWait(45)
+            still = self.find("objectName", "backdrop-image")
+            target = min(3840, max(1920, int(still.width() * self.window.devicePixelRatio())))
+            self.wait_for(lambda: still.property("sourceSize").width() >= target)
+            self.assertLessEqual(still.property("sourceSize").width(), 3840)
+            self.assertEqual(still.property("source").toLocalFile().replace("/", os.sep), str(wide))
 
     def test_home_feature_and_resume_row_fit_and_follow_progress(self):
         app = self.app

@@ -14,6 +14,12 @@ from config import parse_float, parse_int
 from metadata import CachedMetadata, EpisodeRating, _clean_title, episode_release, normalize_title, ongoing_series
 from metadata.providers import CACHE_TTL
 
+ARTWORK_VERSION = 2  # Original-size posters and backdrops have their own cache filenames.
+
+def needs_artwork_upgrade(entry: Mapping[str, Any]) -> bool:
+    return (entry.get("artwork_version") != ARTWORK_VERSION and bool(entry.get("tmdb_id"))
+            and bool(entry.get("poster_file") or entry.get("backdrop_file")))
+
 def needs_series_upgrade(entry: Mapping[str, Any]) -> bool:
     if entry.get("status") in ("Ended", "Canceled"):
         return False
@@ -128,7 +134,7 @@ class MetadataCache:
         if not isinstance(entry, dict):
             return True
         updated = parse_float(entry.get("updated"), 0.0)
-        if needs_series_upgrade(entry):
+        if needs_series_upgrade(entry) or needs_artwork_upgrade(entry):
             return True
         ttl = 24 * 3600 if entry.get("ongoing") is True else CACHE_TTL
         if not 0 <= now - updated <= ttl or entry.get("image_retry"):

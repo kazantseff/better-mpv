@@ -183,6 +183,8 @@ In **Настройки → Данные**, enable **Загружать данн
 
 If a title lookup or artwork download fails, automatic folder scans retry it after five minutes. Click **Refresh data** to retry immediately. Refresh keeps up-to-date matches and posters.
 
+BetterMPV requests original-size title posters and backdrops. With TMDB downloads enabled, the next scan upgrades older cached artwork in the background. Use **Refresh data** to start a pass immediately. There is no need to clear the cache. Saved picks upgrade when opened. Original artwork can take more bandwidth and disk space. If the original is unavailable or exceeds the 12 MiB download limit, BetterMPV keeps a cached copy or requests a smaller version. Source resolution varies by title.
+
 Turning off TMDB downloads cancels queued metadata work. Requests already sent may finish, but their results are discarded. Previously cached data stays available.
 
 **Episodes.** Open a show to load episode titles, stills and ratings. TMDB supplies the pictures and localized titles. An optional `OMDB_API_KEY` in the same file or environment enables IMDb ratings through OMDb. Missing ratings fall back to TMDB when available. Offline viewing uses cached data. Movies and anime matched to a film skip TV season lookups.

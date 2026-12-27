@@ -169,7 +169,7 @@ class BacklogController:
                 card["rating"] = f"★ {score:.1f}"
             path = search_result.get("posterPath", "")
             if re.fullmatch(r"/[\w-]+\.\w+", path):
-                card["poster"] = IMAGE_BASE + "/w342" + path
+                card["poster"] = IMAGE_BASE + "/original" + path
 
         def add(saved):
             if key in saved or (ref and any(saved_card.get("tmdbRef") == ref for saved_card in saved.values())):
