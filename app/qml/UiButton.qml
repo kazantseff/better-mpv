@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic
 Button {
     id: ctl
     property string glyph: ''
+    property bool iconOnly: false
     property bool primary: false
     property bool spinning: false
     property bool flatStyle: false
@@ -28,14 +29,13 @@ Button {
         radius: ctl.rounding
         border.width: ctl.visualFocus ? 2 : 1
         border.color: ctl.visualFocus ? (ctl.primary || ctl.checked ? T.accentBorder : T.accent)
-                : ctl.primary ? T.transparent : ctl.checked ? T.selectedBorder
-                : ctl.flatStyle ? T.transparent : ctl.hovered ? T.accent : T.line
+                : ctl.primary ? T.transparent : ctl.checked ? T.accent
+                : ctl.flatStyle ? T.transparent : ctl.hovered ? T.accent : T.transparent
         color: {
             if (ctl.down) return ctl.primary || ctl.checked ? T.accentHover : T.raised
-            if (ctl.primary) return ctl.hovered ? T.accentHover : T.accent
-            if (ctl.checked) return ctl.hovered ? T.accentHover : T.selected
+            if (ctl.primary || ctl.checked) return ctl.hovered ? T.accentHover : T.accent
             if (ctl.hovered) return T.hover
-            return ctl.flatStyle ? T.transparent : T.panel
+            return ctl.flatStyle ? T.transparent : T.panelAlt
         }
         Behavior on color { ColorAnimation { duration: T.speed } }
     }
@@ -67,7 +67,7 @@ Button {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
-                visible: ctl.text !== ''
+                visible: !ctl.iconOnly && ctl.text !== ''
                 width: Math.min(implicitWidth, line.budget)
                 elide: Text.ElideRight
                 textFormat: Text.PlainText

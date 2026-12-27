@@ -16,34 +16,26 @@ Item {
     readonly property bool showFolders: app.page === 'continue' && illustrated && folders.length > 0
     readonly property real footerHeight: showFolders ? 88 : 0
     readonly property real coverHeight: height - footerHeight
-    readonly property real inset: Math.min(42, Math.round(width * 0.032))
+    readonly property bool home: app.page === 'continue'
+    readonly property real inset: home ? Window.window.sideGap : 24
+    readonly property int header: home ? Window.window.headerHeight : 0
     readonly property real copyWidth: Math.max(344, Math.min(585, width * 0.46))
-    implicitHeight: Math.max(360, Window.height - (app.page === 'continue' ? 154 : app.page === 'player' ? 258 : 218),
-                             words.height + footerHeight + 48)
+    implicitHeight: Math.max(360, Window.height - (home ? 28 : app.page === 'player' ? 300 : 240),
+                             words.height + footerHeight + header + 48)
 
-    Item {
+    Backdrop {
         visible: root.illustrated
         width: parent.width
         height: root.coverHeight
-        Image {
-            id: art
-            anchors.right: parent.right
-            width: parent.width - root.copyWidth - root.inset
-            height: parent.height
-            fillMode: Image.PreserveAspectCrop
-            clip: true
-            asynchronous: true
-            source: root.illustrated && root.visible ? T.artwork : ''
-        }
-        FilmEdge { anchors.right: art.left; height: parent.height }
+        header: root.home
     }
 
     Column {
         id: words
         readonly property int alignment: root.illustrated ? Text.AlignLeft : Text.AlignHCenter
         width: root.illustrated ? root.copyWidth - root.inset : Math.min(root.width, 660)
-        x: root.illustrated ? 0 : (root.width - width) / 2
-        y: Math.max(0, (root.coverHeight - height) / 2)
+        x: root.illustrated ? root.inset : (root.width - width) / 2
+        y: root.header + Math.max(0, (root.coverHeight - root.header - height) / 2)
         spacing: app.page === "player" && Window.height < 760 ? 12 : 20
         UiIcon {
             visible: !root.illustrated
@@ -57,19 +49,18 @@ Item {
             textFormat: Text.PlainText
             horizontalAlignment: words.alignment
             text: root.title
-            color: root.illustrated ? T.accent : T.ink
-            font.family: T.display
-            font.capitalization: Font.AllUppercase
-            font.pixelSize: root.illustrated ? Math.min(82, width * 0.148) : 45
+            color: T.ink
+            font.family: T.family
+            font.pixelSize: root.illustrated ? Math.min(72, width * 0.135) : 45
             lineHeightMode: Text.FixedHeight
             lineHeight: Math.round(font.pixelSize * 1.12)
             bottomPadding: font.pixelSize * 0.08
-            font.weight: Font.Bold
+            font.weight: Font.ExtraBold
             font.letterSpacing: -1.6
             wrapMode: Text.Wrap
         }
         Text {
-            width: Math.min(parent.width, 440)
+            width: Math.min(parent.width, 420)
             x: root.illustrated ? 0 : (parent.width - width) / 2
             horizontalAlignment: words.alignment
             text: root.text
@@ -119,14 +110,16 @@ Item {
     Rectangle {
         visible: root.showFolders
         y: root.coverHeight + 12
-        width: root.width
+        x: root.inset
+        width: root.width - 2 * root.inset
         height: 1
         color: T.line
     }
     RowLayout {
         visible: root.showFolders
         anchors.bottom: parent.bottom
-        width: parent.width
+        x: root.inset
+        width: parent.width - 2 * root.inset
         spacing: 14
         Repeater {
             model: root.folders.slice(0, root.width < 950 ? 2 : 3)

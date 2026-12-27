@@ -946,38 +946,38 @@ class WindowTests(unittest.TestCase):
         self.app.navigate("library")
         self.app.setSearch("Sample 01")
         toggle = self.find("objectName", "theme-toggle")
-        self.assertEqual(toggle.property("glyph"), "dark_mode")
-        self.click(toggle)
-        self.assertEqual(self.app.themeId, "dark")
         self.assertEqual(toggle.property("glyph"), "light_mode")
+        self.click(toggle)
+        self.assertEqual(self.app.themeId, "light")
+        self.assertEqual(toggle.property("glyph"), "dark_mode")
         self.assertEqual(self.app.page, "library")
         self.assertEqual(self.app.search, "Sample 01")
         self.app.clearSearch()
         self.click(self.find("section", "settings"))
         self.click(self.find("text", "Оформление"))
-        self.assertTrue(self.find("objectName", "theme-dark").property("active"))
-        self.click(toggle)
         self.assertTrue(self.find("objectName", "theme-light").property("active"))
+        self.click(toggle)
+        self.assertTrue(self.find("objectName", "theme-dark").property("active"))
         self.assertEqual(self.commands, [])
 
     def test_theme_picker_updates_live_and_persists(self):
         app = self.app
-        self.assertEqual(app.themeId, "light")
+        self.assertEqual(app.themeId, "dark")
         original = self.window.color()
         self.click(self.find("section", "settings"))
         self.click(self.find("text", "Оформление"))
-        self.click(self.find("objectName", "theme-dark"))
-        self.assertEqual(app.themeId, "dark")
-        self.assertLess(self.window.color().lightness(), original.lightness())
-        self.assertTrue(self.find("objectName", "theme-dark").property("active"))
+        self.click(self.find("objectName", "theme-light"))
+        self.assertEqual(app.themeId, "light")
+        self.assertGreater(self.window.color().lightness(), original.lightness())
+        self.assertTrue(self.find("objectName", "theme-light").property("active"))
         app.setTheme("unknown")
-        self.assertEqual(app.themeId, "dark")
+        self.assertEqual(app.themeId, "light")
         other = ControlBridge(app.settings["config_dir"], app.settings["state_dir"],
                               logger=logging.getLogger("test"))
-        self.assertEqual(other.themeId, "dark")
-        self.click(self.find("objectName", "theme-light"))
+        self.assertEqual(other.themeId, "light")
+        self.click(self.find("objectName", "theme-dark"))
         self.assertEqual(self.window.color(), original)
-        self.assertEqual(app.themeId, "light")
+        self.assertEqual(app.themeId, "dark")
         self.assertEqual(self.commands, [])
 
     def test_settings_toggles_and_subtitle_preview(self):
@@ -1493,16 +1493,22 @@ class WindowTests(unittest.TestCase):
             self.window.resize(width, height)
             QTest.qWait(60)
             entries = [item for item in walk(self.window.contentItem()) if item.property("section")]
-            self.assertEqual(len(entries), 13)
-            self.assertEqual([item.property("section") for item in entries[:6]],
-                             ["continue", "movie", "series", "anime", "backlog", "calendar"])
-            self.assertNotIn("recent", [item.property("section") for item in entries])
-            bottom = 0
-            for entry in entries:
-                pos = entry.mapToScene(QPointF())
-                self.assertGreaterEqual(pos.y(), bottom)
-                bottom = pos.y() + entry.height()
-            self.assertLessEqual(bottom, height)
+            tabs = ["continue", "movie", "series", "anime", "backlog", "library"]
+            rail = ["calendar", "history", "stats", "player", "storage", "status", "settings"]
+            self.assertCountEqual([item.property("section") for item in entries], tabs + rail)
+            for sections in (tabs, rail):
+                edge = 0
+                for section in sections:
+                    item = self.find("section", section)
+                    pos = item.mapToScene(QPointF())
+                    if sections is tabs:
+                        self.assertGreaterEqual(pos.x(), edge)
+                        edge = pos.x() + item.width()
+                        self.assertLessEqual(edge, self.find("objectName", "search-box").mapToScene(QPointF()).x())
+                    else:
+                        self.assertGreaterEqual(pos.y(), edge)
+                        edge = pos.y() + item.height()
+                        self.assertLessEqual(edge, height)
             for text in ("Открыть библиотеку", "Выбрать папки", "Папки библиотеки"):
                 item = self.find("text", text)
                 pos = item.mapToScene(QPointF())
@@ -1510,6 +1516,41 @@ class WindowTests(unittest.TestCase):
                 self.assertGreaterEqual(pos.y(), 0)
                 self.assertLessEqual(pos.x() + item.width(), width)
                 self.assertLessEqual(pos.y() + item.height(), height)
+
+    def test_home_feature_and_resume_row_fit_and_follow_progress(self):
+        app = self.app
+        title = "Необыкновенно длинное название вымышленного сериала " * 4
+        app.tmdb.cached = lambda show: dict(title=title, overview=title * 3, year=2025, rating=8.2,
+                                            genres=["Приключения", "Фантастика"])
+        source = Path(app.settings["resume_state_file"])
+        entries = {str(i): dict(path=str(Path(self.first).parents[1] / f"Sample {i:02}" / "S01E01.mkv"),
+                                position=60, duration=900, updated=1000 - i) for i in range(6)}
+        source.write_text(json.dumps({"entries": entries}), encoding="utf-8")
+        app.components.scans.reload(True, True)
+        app.navigate("continue")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(70)
+            self.assertEqual(self.find("objectName", "hero-title").property("text"), title)
+            play = self.find("objectName", "hero-play")
+            details = self.find("objectName", "hero-details")
+            self.assertGreaterEqual(play.mapToScene(QPointF()).y(), self.window.property("headerHeight"))
+            self.assertLessEqual(play.mapToScene(QPointF()).x() + play.width(), details.mapToScene(QPointF()).x())
+            self.assertLessEqual(details.mapToScene(QPointF()).y() + details.height(), height)
+            cards = [item for item in walk(self.window.contentItem()) if item.objectName() == "resume-image"]
+            self.assertEqual(len(cards), 3)
+            for card in cards:
+                pos = card.mapToScene(QPointF())
+                self.assertGreaterEqual(pos.y(), details.mapToScene(QPointF()).y() + details.height())
+                self.assertLessEqual(pos.x() + card.width(), width)
+        self.click(self.find("objectName", "hero-details"))
+        self.assertEqual(app.selectedOverview["id"], app.latestCard["id"])
+        app.goBack()
+        source.write_text('{"entries":{}}', encoding="utf-8")
+        app.components.scans.reload(True, True)
+        QTest.qWait(60)
+        self.find("title", "Пока нечего продолжить")
+        self.assertFalse(any(i.objectName() == "resume-image" for i in walk(self.window.contentItem())))
 
     def test_equal_length_search_and_reset(self):
         self.app.setSearch("Sample 01")
@@ -1966,6 +2007,7 @@ class WindowTests(unittest.TestCase):
                 ("tracker-search", "thepiratebay.org", "/search.php", "q"),
                 ("rutracker-search", "rutracker.org", "/forum/tracker.php", "nm"),
             ):
+                self.click(self.find("objectName", "tracker-menu"))
                 self.click(self.find("objectName", button))
                 url = urlsplit(open_url.call_args.args[0])
                 self.assertEqual((url.scheme, url.netloc, url.path), ("https", host, path))
@@ -2021,10 +2063,12 @@ class WindowTests(unittest.TestCase):
                 app.clearSearch()
                 app.navigate("series")
                 QTest.qWait(60)
+                self.click(self.find("objectName", "tracker-menu"))
                 pirate = self.find("objectName", "tracker-search")
                 ru = self.find("objectName", "rutracker-search")
-                self.assertLessEqual(pirate.x() + pirate.width(), ru.x())
+                self.assertLessEqual(pirate.y() + pirate.height(), ru.y())
                 self.assertLessEqual(ru.x() + ru.width(), ru.parentItem().width())
+                QTest.keyClick(self.window, Qt.Key_Escape)
                 app.openShow(show_id)
                 QTest.qWait(60)
                 self.click(self.find("objectName", "show-more"))

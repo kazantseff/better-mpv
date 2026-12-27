@@ -15,6 +15,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 68
         Layout.preferredWidth: field === 'collection' ? 164 : 122
+        Layout.maximumWidth: field === 'collection' ? 204 : 160
         implicitHeight: 39
         checked: !!app.filters[field]
         rightPadding: bar.width >= 950 ? 20 : 0
@@ -68,6 +69,7 @@ RowLayout {
     Facet { field: 'year'; caption: T.t('Год'); choices: app.facets.year || [] }
     Facet { field: 'rating'; caption: T.t('Рейтинг'); choices: ['5+','6+','7+','8+','9+'] }
     Facet { field: 'collection'; caption: T.t('Коллекция'); choices: Object.keys(app.collections).sort() }
+    Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
     IconButton { visible: app.features.collections; glyph: 'collections_bookmark'; hint: T.t('Управление коллекциями'); onClicked: groups.open() }
     Collections { id: groups }
     IconButton {

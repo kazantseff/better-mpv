@@ -8,7 +8,7 @@ Rectangle {
     readonly property var pr: show && show.progress ? show.progress : ({})
     readonly property string title: show ? String(show.displayTitle || show.folder || '') : ''
     readonly property string artPath: show ? String(show.backdropUrl || show.posterUrl || '') : ''
-    readonly property real artHeight: Math.min(236, Math.max(120, width * 0.54))
+    readonly property real artHeight: Math.min(236, Math.max(120, width * 0.49))
 
     function shortLeft() {
         let pr = root.pr
@@ -20,10 +20,9 @@ Rectangle {
         return String(pr.remainingLabel || '')
     }
 
-    implicitHeight: artHeight + 88
+    implicitHeight: artHeight + 68
     radius: T.radiusLg
-    color: T.panel
-    border.color: artMouse.containsMouse ? T.accent : T.line
+    color: T.transparent
 
     Poster {
         id: art
@@ -35,11 +34,13 @@ Rectangle {
         title: root.title
         hue: Number(root.show.hue || 0)
         imageRadius: T.radiusLg
+        frameColor: T.bg
     }
 
     // Click the image to resume.
     MouseArea {
         id: artMouse
+        objectName: 'resume-image'
         anchors.fill: art
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
@@ -48,6 +49,7 @@ Rectangle {
 
     Rectangle {
         anchors.fill: art
+        radius: art.imageRadius
         color: T.veil
         opacity: artMouse.containsMouse ? 0.5 : 0
         Behavior on opacity { NumberAnimation { duration: T.speed } }
@@ -64,9 +66,9 @@ Rectangle {
         anchors.left: art.left
         anchors.right: art.right
         anchors.bottom: art.bottom
-        anchors.leftMargin: 1
-        anchors.rightMargin: 1
-        anchors.bottomMargin: 1
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        anchors.bottomMargin: 10
         fraction: Number(root.pr.percentBar || 0) / 100.0
         fillColor: root.pr.barGreen ? T.green : T.accent
     }
@@ -75,10 +77,11 @@ Rectangle {
         anchors.right: art.right
         anchors.bottom: art.bottom
         anchors.rightMargin: 12
-        anchors.bottomMargin: 14
-        visible: root.show && root.show.id
+        anchors.bottomMargin: 22
+        visible: !!root.show?.id && !!text
         text: root.shortLeft()
-        ink: T.ink
+        bg: Qt.alpha(T.film, 0.85)
+        ink: 'white'
     }
 
     RowLayout {
@@ -86,8 +89,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: art.bottom
         anchors.bottom: parent.bottom
-        anchors.leftMargin: 16
-        anchors.rightMargin: 10
+        anchors.leftMargin: 0
+        anchors.rightMargin: 0
         anchors.topMargin: 9
         anchors.bottomMargin: 8
         spacing: 8

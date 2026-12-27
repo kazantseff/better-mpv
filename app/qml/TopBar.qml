@@ -8,7 +8,8 @@ Item {
     signal recommendationsRequested()
     readonly property bool searchFocused: searchField.activeFocus
 
-    implicitHeight: 96
+    readonly property bool narrow: width < 1110
+    implicitHeight: 84
     readonly property string trackerQueryText: {
         let query = app.search.trim()
         if (query.length > 0) return query
@@ -35,97 +36,69 @@ Item {
         app.openTrackerSearch(tracker, '')
     }
 
-    Rectangle {
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
-        width: parent.width
-        height: 1
-        color: T.ink
+    component Tab: Button {
+        id: tab
+        required property string section
+        property int count: -1
+        readonly property bool chosen: app.navSection === section
+        visible: section === 'continue' ? app.features.continuePage : app.features[section] !== false
+        implicitHeight: 44
+        padding: 0
+        hoverEnabled: true
+        Accessible.selected: chosen
+        Accessible.name: text + (count >= 0 ? ' (' + count + ')' : '')
+        ToolTip.visible: hovered && count >= 0
+        ToolTip.delay: 600
+        ToolTip.text: section === 'continue' && app.page === 'continue' ? app.headerSubtitle : Accessible.name
+        onClicked: app.navigate(section)
+        contentItem: Text {
+            text: tab.text
+            color: tab.chosen || tab.hovered ? T.ink : T.ink2
+            verticalAlignment: Text.AlignVCenter
+            font.family: T.family
+            font.pixelSize: root.narrow ? 14 : 16
+            font.weight: tab.chosen ? Font.ExtraBold : Font.DemiBold
+            Behavior on color { ColorAnimation { duration: T.speed } }
+        }
+        background: Rectangle {
+            color: T.transparent
+            border.color: tab.visualFocus ? T.accent : T.transparent
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                width: 24; height: 3; radius: 2
+                color: T.accent
+                opacity: tab.chosen ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: T.speed } }
+            }
+        }
     }
 
     RowLayout {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: -8
-        spacing: root.width < 1120 ? 7 : 12
-
-        IconButton {
-            visible: app.page === 'show'
-            glyph: 'arrow_back'
-            hint: T.t('Назад')
-            flatStyle: true
-            onClicked: app.goBack()
+        anchors.fill: parent
+        spacing: root.narrow ? 4 : 10
+        Row {
+            spacing: root.narrow ? 17 : 30
+            Tab { section: 'continue'; text: T.t('Главная'); count: app.counts.continue }
+            Tab { section: 'movie'; text: T.t('Фильмы'); count: app.counts.movie }
+            Tab { section: 'series'; text: T.t('Сериалы'); count: app.counts.series }
+            Tab { section: 'anime'; text: T.t('Аниме'); count: app.counts.anime }
+            Tab { section: 'backlog'; text: T.t('На потом'); count: app.recommendations.backlogKeys.length }
+            Tab { section: 'library'; text: T.t('Вся библиотека'); count: app.counts.all }
         }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 120
-            spacing: 2
-
-            Text {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                text: app.page === 'library' && app.search.trim().length > 0 ? T.t('Поиск') : app.headerTitle
-                color: T.ink
-                font.family: T.display
-                font.capitalization: Font.AllUppercase
-                font.pixelSize: root.width < 980 ? 30 : 35
-                fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: 25
-                font.weight: Font.Bold
-                font.letterSpacing: -0.8
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-            Text {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                text: app.headerSubtitle
-                color: T.muted
-                font.family: T.mono
-                font.pixelSize: 13
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-        }
-
-        IconButton {
-            objectName: 'entry-add'
-            visible: ['library', 'movie', 'series', 'anime', 'continue'].includes(app.page)
-            glyph: 'add'
-            hint: T.t('Добавить без файла')
-            primary: true
-            onClicked: entry.begin(app.page, app.search.trim())
-        }
-        LibraryEntry { id: entry }
-
-        IconButton {
-            objectName: 'recommendations-open'
-            glyph: 'auto_awesome'
-            ink: T.accent
-            hint: T.t('Что посмотреть?')
-            onClicked: root.recommendationsRequested()
-        }
-
-        UiButton {
-            visible: ['library', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
-            glyph: root.width < 890 ? '' : 'folder_open'
-            text: T.t('Папки библиотеки')
-            implicitHeight: 42
-            onClicked: root.foldersRequested()
-        }
+        Item { Layout.fillWidth: true; Layout.minimumWidth: 12 }
 
         // Search the entire library
         Rectangle {
             id: searchBox
+            objectName: 'search-box'
             Layout.fillWidth: true
-            Layout.minimumWidth: 140
+            Layout.minimumWidth: 160
             Layout.maximumWidth: Layout.preferredWidth
-            Layout.preferredWidth: Math.min(278, Math.max(170, root.width * 0.23))
+            Layout.preferredWidth: root.narrow ? 190 : 276
             Layout.preferredHeight: 42
             Layout.alignment: Qt.AlignVCenter
-            radius: T.radius
+            radius: height / 2
             color: T.panel
             border.width: 1
             border.color: searchField.activeFocus ? T.accent : T.line
@@ -133,7 +106,7 @@ Item {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 12
+                anchors.leftMargin: 16
                 anchors.rightMargin: 4
                 spacing: 6
 
@@ -154,7 +127,7 @@ Item {
                     bottomPadding: 0
                     background: Item {}
                     color: T.ink
-                    placeholderText: searchBox.width < 190 ? T.t('Поиск') : T.t('Поиск по библиотеке')
+                    placeholderText: searchBox.width < 252 ? T.t('Поиск') : T.t('Поиск по библиотеке')
                     placeholderTextColor: T.muted
                     font.family: T.family
                     font.pixelSize: 14
@@ -181,47 +154,79 @@ Item {
                     flatStyle: true
                     onClicked: app.clearSearch()
                 }
+                Rectangle { width: 1; height: 18; color: T.line }
+                IconButton {
+                    objectName: 'tracker-menu'
+                    glyph: 'open_in_new'
+                    flatStyle: true
+                    implicitWidth: 36; implicitHeight: 34
+                    ink: T.muted
+                    hint: T.t('Поиск на сайтах')
+                    onClicked: trackers.open()
+                    Popup {
+                        id: trackers
+                        y: parent.height + 8
+                        x: parent.width - width
+                        width: 204; padding: 6
+                        focus: true
+                        background: Rectangle { radius: T.radiusLg; color: T.panel; border.color: T.line }
+                        contentItem: ColumnLayout {
+                            spacing: 2
+                            TrackerButton {
+                                objectName: 'tracker-search'
+                                text: 'The Pirate Bay'
+                                onClicked: { trackers.close(); root.openTracker('piratebay') }
+                            }
+                            TrackerButton {
+                                objectName: 'rutracker-search'
+                                text: 'RuTracker'
+                                onClicked: { trackers.close(); root.openTracker('rutracker') }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        TrackerButton {
-            objectName: 'tracker-search'
-            site: 'The Pirate Bay'
-            compactName: 'TPB'
-            onClicked: root.openTracker('piratebay')
-        }
-        TrackerButton {
-            objectName: 'rutracker-search'
-            site: 'RuTracker'
-            onClicked: root.openTracker('rutracker')
-        }
         IconButton {
-            spinning: app.refreshBusy
-            glyph: app.refreshBusy ? 'autorenew' : 'refresh'
-            hint: app.refreshBusy ? T.t('Обновляю…') : T.t('Обновить данные')
-            enabled: !app.refreshBusy
-            onClicked: app.manualRefresh()
+            objectName: 'entry-add'
+            visible: ['library', 'movie', 'series', 'anime', 'continue'].includes(app.page)
+            glyph: 'add'
+            hint: T.t('Добавить без файла')
+            flatStyle: true
+            onClicked: entry.begin(app.page, app.search.trim())
         }
+        LibraryEntry { id: entry }
+
         IconButton {
-            objectName: 'theme-toggle'
-            readonly property bool dark: app.themeId === 'dark'
-            glyph: dark ? 'light_mode' : 'dark_mode'
-            hint: dark ? T.t('Включить светлую тему') : T.t('Включить тёмную тему')
+            objectName: 'recommendations-open'
+            flatStyle: true
+            glyph: 'auto_awesome'
             ink: T.accent
-            onClicked: app.setTheme(dark ? 'light' : 'dark')
+            hint: T.t('Что посмотреть?')
+            onClicked: root.recommendationsRequested()
+        }
+
+        IconButton {
+            iconOnly: true
+            flatStyle: true
+            hint: text
+            visible: ['library', 'movie', 'series', 'anime', 'status', 'continue'].includes(app.page)
+            glyph: 'folder_open'
+            text: T.t('Папки библиотеки')
+            implicitHeight: 42
+            onClicked: root.foldersRequested()
         }
     }
 
     component TrackerButton: IconButton {
-        required property string site
-        property string compactName: site
-        readonly property bool compact: root.width < 1050
-        text: compact ? compactName : site
-        glyph: compact ? '' : 'open_in_new'
-        implicitWidth: Math.ceil(contentItem.implicitWidth) + 28
+        Layout.fillWidth: true
+        flatStyle: true
+        alignStart: true
+        glyph: 'open_in_new'
         hint: root.trackerQueryText.length > 0
-            ? T.t('Искать «%2» на %1').arg(site).arg(root.trackerQueryText)
-            : T.t('Открыть поиск на %1').arg(site)
+            ? T.t('Искать «%2» на %1').arg(text).arg(root.trackerQueryText)
+            : T.t('Открыть поиск на %1').arg(text)
     }
 
     Connections {

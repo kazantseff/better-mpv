@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic
 
 Rectangle {
     id: root
@@ -9,12 +10,11 @@ Rectangle {
 
     readonly property var pr: show && show.progress ? show.progress : null
     readonly property string title: show ? String(show.displayTitle || show.folder || '') : ''
-    readonly property string bgPath: show ? String(show.backdropUrl || show.posterUrl || '') : ''
-    readonly property string posterPath: show ? String(show.posterUrl || '') : ''
-    readonly property bool hasStill: !!(show && show.backdropUrl)
-    readonly property bool compact: width < 960
-    readonly property int inset: compact ? 20 : 32
-    readonly property int copyWidth: Math.round(width * (compact ? 0.57 : 0.52))
+    readonly property bool home: !detail && !preview
+    readonly property bool compact: width < 1100 || Window.height < 760
+    readonly property int inset: home ? Window.window.sideGap : 16
+    readonly property int header: home ? Window.window.headerHeight : 0
+    readonly property int copyWidth: Math.min(700, width * (compact ? 0.58 : 0.52))
 
     function cap(text) {
         var s = String(text || '')
@@ -31,50 +31,16 @@ Rectangle {
         return String(show.kindLabel || T.t('Сериал'))
     }
 
-    readonly property int baseHeight: detail && show && show.kind !== 'movie' ? 338 :
-        Math.max(360, Math.min(preview || detail || app.counts.continue === 1 ? 570 : 410, width * 0.47))
+    readonly property int baseHeight: home ? Math.round(Window.height * (app.counts.continue > 1 ? 0.60 : 0.86))
+                                           : preview ? Math.min(540, width * 0.47) : 320
+    color: T.bg
+    implicitHeight: Math.max(baseHeight, header + contentCol.implicitHeight + (compact ? 28 : 64))
 
-    color: T.panel
-    implicitHeight: Math.max(baseHeight, contentCol.implicitHeight + 2 * inset)
-    border.color: pointer.containsMouse ? T.accent : T.line
-
-    Item {
-        anchors.right: parent.right
-        width: parent.width - root.copyWidth
-        height: parent.height
-        clip: true
-        Rectangle { anchors.fill: parent; color: T.film }
-        Image {
-            id: still
-            anchors.fill: parent
-            source: root.bgPath
-            sourceSize.width: 1280
-            fillMode: root.hasStill ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-            asynchronous: true
-            visible: status === Image.Ready
-        }
-        Image {
-            anchors.fill: parent
-            source: root.visible && (!root.bgPath || still.status === Image.Error) ? T.artwork : ''
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-        }
-        FilmEdge { height: parent.height }
-        Rectangle {
-            visible: root.hasStill && !!root.posterPath
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: root.inset
-            width: Math.min(174, Math.round(parent.height * 0.36))
-            height: Math.round(width * 1.5)
-            color: T.bg
-            Poster {
-                anchors.fill: parent
-                anchors.margins: 5
-                path: root.posterPath
-                title: root.title
-            }
-        }
+    Backdrop {
+        anchors.fill: parent
+        artwork: root.show?.backdropUrl || ''
+        poster: root.show?.posterUrl || ''
+        header: root.home
     }
 
     MouseArea {
@@ -89,26 +55,26 @@ Rectangle {
     ColumnLayout {
         id: contentCol
         x: root.inset
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(1, root.copyWidth - 2 * root.inset)
+        y: Math.round(root.header + (root.height - root.header - height) / 2)
+        width: root.copyWidth - root.inset
         spacing: 0
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
-            Rectangle {
-                width: 9; height: 9
-                rotation: 45; color: T.accent
+            spacing: 8
+            UiIcon {
+                glyph: root.home ? 'play_circle' : root.show?.kind === 'movie' ? 'movie' : 'tv'
+                size: 19
+                color: T.accent
             }
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                text: root.kickerText().toUpperCase()
+                text: root.home ? T.t('Продолжить просмотр') : root.kickerText()
                 color: T.accent
-                font.family: T.mono
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.4
+                font.family: T.family
+                font.pixelSize: 14
+                font.weight: Font.Bold
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
@@ -117,77 +83,93 @@ Rectangle {
         Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            Layout.topMargin: 10
+            Layout.topMargin: 6
             text: root.title
-            fontSizeMode: Text.Fit
-            minimumPixelSize: root.compact ? 29 : 36
+            id: headline
+            objectName: 'hero-title'
+            readonly property int displaySize: root.home ? (root.compact ? 48 : 68) : 44
+            TextMetrics {
+                id: titleMeasure
+                text: root.title
+                font.family: T.family
+                font.pixelSize: headline.displaySize
+                font.weight: Font.ExtraBold
+            }
             color: T.ink
-            font.family: T.display
-            font.pixelSize: root.compact ? 38 : Math.min(62, root.width * 0.047)
-            font.capitalization: Font.AllUppercase
-            font.weight: Font.Bold
-            font.letterSpacing: -1.0
-            lineHeightMode: Text.FixedHeight
-            lineHeight: Math.round(font.pixelSize * 1.14)
-            bottomPadding: 6
+            font.family: T.family
+            font.pixelSize: Math.max(root.compact ? 30 : 36, Math.floor(displaySize *
+                Math.min(1, width * 1.8 / Math.max(1, titleMeasure.advanceWidth))))
+            font.weight: Font.ExtraBold
+            font.letterSpacing: root.home ? -1.5 : -1
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
+            HoverHandler { id: titleHover }
+            ToolTip.visible: truncated && titleHover.hovered
+            ToolTip.text: text
         }
 
         Flow {
             Layout.fillWidth: true
-            Layout.topMargin: 14
-            spacing: 8
+            Layout.topMargin: 6
+            spacing: 18
 
-            Tag {
+            component Fact: Tag {
+                bg: T.transparent
+                padding: 0
+                textSize: root.compact ? 13 : 14
+                ink: T.ink2
+            }
+
+            Fact {
+                visible: root.home
+                text: root.kickerText()
+            }
+            Fact {
                 objectName: 'full-watches'
                 visible: root.detail && !!root.show?.playCount
                 text: T.t('Полных просмотров') + ' · ' + (root.show?.playCount || 0)
                 ink: T.green
             }
-            Tag {
+            Fact {
                 visible: root.preview && !!root.show?.personalRating
                 text: T.t('Моя оценка') + ' ' + (root.show?.personalRating || 0) + '/10'
                 ink: T.green
             }
-            Tag {
+            Fact {
                 width: Math.min(implicitWidth, parent.width)
                 visible: !!root.show?.missing
                 text: T.t('Нет на диске')
             }
-            Tag {
+            Fact {
                 width: Math.min(implicitWidth, parent.width)
                 visible: !!(root.show && root.show.hasRating)
                 glyph: 'star'
                 text: root.show ? String(root.show.ratingText || '') : ''
-                ink: T.accent
+                ink: T.gold
             }
-            Tag {
+            Fact {
                 width: Math.min(implicitWidth, parent.width)
                 visible: !!(root.show && root.show.hasYear)
                 text: root.show ? String(root.show.yearText || '') : ''
-                ink: T.ink
             }
-            Tag {
+            Fact {
                 width: Math.min(implicitWidth, parent.width)
                 visible: !!(root.show && root.show.genresText && root.show.genresText.length > 0)
                 text: root.show ? String(root.show.genresText || '') : ''
-                ink: T.ink
             }
-            Tag {
+            Fact {
                 width: Math.min(implicitWidth, parent.width)
                 visible: !!root.show && !root.show.fileless && root.show.kind !== "movie" && (root.preview || !root.show.genresText)
                 text: root.show ? String(root.show.episodeCountText || '') : ''
-                ink: T.ink
             }
         }
 
         Text {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            Layout.maximumWidth: 610
-            Layout.topMargin: 14
+            Layout.maximumWidth: root.width * 0.40
+            Layout.topMargin: 10
             visible: text.length > 0
             text: {
                 if (!root.show) return ''
@@ -198,10 +180,10 @@ Rectangle {
             }
             color: T.ink2
             font.family: T.family
-            font.pixelSize: root.compact ? 14 : 15
-            lineHeight: 1.28
+            font.pixelSize: root.compact ? 14 : 16
+            lineHeight: 1.23
             wrapMode: Text.Wrap
-            maximumLineCount: root.detail || root.preview ? 4 : 3
+            maximumLineCount: root.detail || root.preview ? 4 : root.compact ? 2 : 3
             elide: Text.ElideRight
         }
 
@@ -209,7 +191,7 @@ Rectangle {
             visible: root.pr !== null || !!root.show?.releaseLabel
             Layout.fillWidth: true
             Layout.maximumWidth: Math.min(456, root.width * 0.45)
-            Layout.topMargin: 15
+            Layout.topMargin: 16
             spacing: 7
 
             RowLayout {
@@ -250,6 +232,9 @@ Rectangle {
             spacing: 10
 
             UiButton {
+                objectName: 'hero-play'
+                implicitHeight: root.compact ? 44 : 50
+                implicitWidth: Math.ceil(contentItem.implicitWidth) + 40
                 width: Math.min(implicitWidth, parent.width)
                 visible: !root.preview && !root.show?.missing && !root.show?.fileless
                 primary: true
@@ -258,8 +243,11 @@ Rectangle {
                 enabled: !!(root.show && (root.pr ? root.pr.primaryPath : root.show.primaryPath))
                 onClicked: app.playShow(root.show.id)
             }
-            UiButton {
-                width: Math.min(implicitWidth, parent.width)
+            IconButton {
+                iconOnly: true
+                implicitHeight: root.compact ? 44 : 50
+                implicitWidth: implicitHeight
+                hint: text
                 visible: !root.preview && !!(root.pr && root.pr.showNext)
                 glyph: 'skip_next'
                 text: root.width >= 970 && root.pr && root.pr.nextLabel ? T.t('Следующая серия · ') + root.pr.nextLabel : T.t('Следующая серия')
@@ -267,6 +255,7 @@ Rectangle {
             }
             UiButton {
                 width: Math.min(implicitWidth, parent.width)
+                implicitHeight: root.compact ? 44 : 50
                 visible: root.detail && (app.features.resume || !root.pr || root.pr.resumeKind !== 'continue') && !!(root.show && root.show.restartLabel && root.show.restartLabel.length > 0)
                 glyph: 'restart_alt'
                 text: root.show ? String(root.show.restartLabel || '') : ''
@@ -274,6 +263,8 @@ Rectangle {
             }
             UiButton {
                 width: Math.min(implicitWidth, parent.width)
+                implicitHeight: root.compact ? 44 : 50
+                objectName: 'hero-details'
                 visible: !root.detail
                 primary: root.preview
                 glyph: root.preview ? 'arrow_forward' : 'info'

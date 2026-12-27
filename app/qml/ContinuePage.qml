@@ -60,8 +60,9 @@ ColumnLayout {
     ColumnLayout {
         visible: page.otherCount > 0
         Layout.fillWidth: true
-        Layout.topMargin: 24
-        spacing: 14
+        Layout.leftMargin: Window.window.sideGap
+        Layout.rightMargin: Window.window.sideGap
+        spacing: 12
 
         RowLayout {
             Layout.fillWidth: true
@@ -71,9 +72,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: T.t('Ещё смотрите')
                 color: T.ink
-                font.family: T.display
-                font.capitalization: Font.AllUppercase
-                font.pixelSize: 26
+                font.family: T.family
+                font.pixelSize: 23
                 font.weight: Font.Bold
                 font.letterSpacing: -0.4
             }
@@ -106,7 +106,7 @@ ColumnLayout {
                     required property int index
                     show: page.cardAt(page.offset + 1 + index, page.revision)
                     // Cap the width of each card on large displays.
-                    width: Math.max(220, (page.width - 36) / 3)
+                    width: Math.max(220, (cardsRow.width - 2 * cardsRow.spacing) / 3)
                 }
             }
         }
