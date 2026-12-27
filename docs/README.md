@@ -15,7 +15,7 @@ The language also controls BetterMPV playback messages and TMDB metadata request
 1. Install [Python 3.12 for Windows](https://www.python.org/downloads/windows/) with the Python launcher and [mpv](https://mpv.io/installation/).
 2. [Download the source ZIP](https://github.com/kazantseff/better-mpv/archive/refs/heads/main.zip) and extract it, or clone the repository if you plan to contribute.
 3. If mpv is outside PATH, create `mpv.local` beside `start.bat` with the full path to `mpv.exe` on one line, without quotes. Git ignores this file. The launchers also respect `BETTER_MPV_MPV_EXE` and `MPV_EXE` if already set.
-4. Double-click **setup.bat**. It creates a local `.venv` and installs the pinned Python dependencies. Choose **Y** for mpv integration or **N** for the standalone library. Run setup again after moving the checkout or updating the scripts.
+4. Double-click **setup.bat**. It creates a local `.venv`, installs the pinned Python dependencies and downloads the optional Anime4K and ArtCNN shaders from GitHub. Choose **Y** for mpv integration or **N** for the standalone library. Both choices include shader setup. Run setup again after moving the checkout or updating the scripts.
 5. Open **start.bat**. Select **Папки библиотеки** and add your video folders. Choose **Фильмы** for movies, **Сериалы** for shows or **Аниме** for anime. Give each series its own subfolder.
 
 Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
@@ -28,7 +28,9 @@ Use the speed button on the playback bar for 0.5× to 3× playback. Enter a cust
 
 ### Picture
 
-Open the sliders icon beside playback speed in the player or fullscreen. With mpv's **gpu-next** or **gpu** video output, choose one shader for the current video. The menu stays open for comparisons. **Original** removes BetterMPV's shader and keeps any shaders you configured yourself. No installation or edits to mpv.conf are required.
+Open the sliders icon beside playback speed in the player or fullscreen. With mpv's **gpu-next** or **gpu** video output, choose one shader for the current video. The menu stays open for comparisons. **Original** removes BetterMPV's shader and keeps any shaders you configured yourself. No edits to mpv.conf are required.
+
+**Upgrading from bundled shaders?** Run `setup.bat --ci` once after updating. It installs missing shaders without changing mpv integration and skips files that already match. If a download fails, playback, debanding and other installed shaders still work. Saved choices stay intact. Run setup again when online to retry. Playback never downloads shaders.
 
 For each title in **Anime**, BetterMPV remembers your shader and debanding choices separately across episodes, seasons and restarts. Select **Original** to stop using a shader for that anime, or switch off **Debanding** to keep it off. A setting you haven't changed follows mpv's defaults. For movies, TV and files outside the library, changes apply only to the current file.
 
@@ -37,7 +39,7 @@ For each title in **Anime**, BetterMPV remembers your shader and debanding choic
 
 **Debanding** smooths stripes in skies and shadows. Toggle it independently with any preset, including Original. It uses mpv's configured strength.
 
-The [bundled shaders](../app/shaders/README.md) include their MIT licenses. To check rendering with temporary test clips on Windows, run `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe` with ffmpeg on PATH.
+See [shader sources and licenses](../app/shaders/README.md). After setup, check rendering with temporary test clips on Windows by running `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe` with ffmpeg on PATH.
 
 ### Shows and releases
 

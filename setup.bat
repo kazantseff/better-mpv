@@ -28,6 +28,8 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -B -c "import sys; sys.path.insert(0, 'app'); from player import resolve_mpv_exe; import os,shutil,sys; p=resolve_mpv_exe(); sys.exit(not (os.path.isfile(p) or shutil.which(p)))" >nul 2>&1
 if errorlevel 1 echo For playback, put the full path to mpv.exe in mpv.local next to start.bat.
+".venv\Scripts\python.exe" -B app\shader_assets.py
+if errorlevel 1 echo Warning: Optional shader setup failed. Run setup.bat again to retry.
 if /i "%~1"=="--ci" goto ready
 if /i "%~1"=="--install" goto integrate
 echo Optional integration installs mpv scripts, background history, intro lookup and a desktop shortcut.

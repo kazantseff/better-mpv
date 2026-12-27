@@ -70,7 +70,7 @@ class PlayerCommands:
         elif action in SIMPLE_COMMANDS:
             ipc.command(list(SIMPLE_COMMANDS[action]))
         elif action == "shader":
-            set_shader(ipc, params["name"])
+            set_shader(ipc, params["name"], restore=params.get("restore", False))
         elif action == "deband":
             enabled = ipc.get_property("deband")
             if not isinstance(enabled, bool):

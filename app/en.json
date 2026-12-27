@@ -10,7 +10,7 @@
   "ArtCNN ждёт увеличения более чем в 1,3 раза по обеим осям. Попробуйте полный экран.": "ArtCNN needs more than 1.3× enlargement on both axes. Try fullscreen.",
   "Неизвестный шейдер": "Unknown shader",
   "Не удалось прочитать список шейдеров mpv": "Could not read the mpv shader list",
-  "Файл шейдера не найден": "Shader file missing",
+  "Шейдер недоступен. Запустите setup.bat ещё раз.": "Shader unavailable. Run setup.bat again.",
   "Для загрузки постеров нужен токен TMDB.": "A TMDB token is required to download posters.",
   "Уже в библиотеке: {}": "Found in your library: {}",
   "Перенесено из списка на потом в библиотеку: {}": "Moved from Backlog to your library: {}",
