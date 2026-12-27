@@ -1556,6 +1556,23 @@ class WindowTests(unittest.TestCase):
             self.assertLessEqual(still.property("sourceSize").width(), 3840)
             self.assertEqual(still.property("source").toLocalFile().replace("/", os.sep), str(wide))
 
+    def test_backdrop_keeps_native_pixels_for_smaller_and_full_hd_sources(self):
+        from PySide6.QtGui import QImage
+
+        app = self.app
+        app.navigate("continue")
+        for width in (1280, 1920, 2048):
+            image = QImage(width, width * 9 // 16, QImage.Format_RGB32)
+            image.fill(0xff304060)
+            file = Path(self.first).parent / f"wide-{width}.jpg"
+            self.assertTrue(image.save(str(file)))
+            app.tmdb.backdrop_file = lambda show, path=file: path
+            app.components.scans.reload(True, True)
+            QTest.qWait(60)
+            still = self.find("objectName", "backdrop-image")
+            self.assertEqual(still.property("sourceSize").width(), width)
+            self.wait_for(lambda: still.implicitWidth() == width)
+
     def test_idle_player_uses_resume_art_then_poster_then_scalable_mark(self):
         from PySide6.QtGui import QImage
 
@@ -1583,6 +1600,7 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(60)
         self.assertEqual(poster.property("source"), QUrl(app.latestCard["posterUrl"]))
         self.assertTrue(poster.property("source").isLocalFile())
+        self.assertEqual(poster.property("sourceSize").width(), 300)
         del files["poster"]
         app.components.scans.reload(True, True)
         for width, height in ((1020, 700), (1400, 900)):

@@ -8,6 +8,7 @@ from functools import partial
 from typing import Any, Concatenate, ParamSpec, TypeVar
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtGui import QImageReader
 
 from config import APP_VERSION
 from desktop import QSTRING_LIST, QVARIANT_LIST, QVARIANT_MAP, WindowEvents
@@ -172,6 +173,13 @@ class ControlBridge(QObject):
     saveLibraryFolders = action("saveLibraryFolders", lambda app: app.folders.save_library_folders, QVARIANT_LIST,
                                 result=str)
     introEntry = action("introEntry", lambda app: app.status_page.intro_entry, int, result=QVARIANT_MAP)
+
+    @Slot(QUrl, result=int)
+    def artworkWidth(self, source: QUrl) -> int:
+        # Only the visible banner needs the local image header. Qt still decodes asynchronously.
+        if not source.isLocalFile():
+            return 0
+        return max(0, QImageReader(source.toLocalFile()).size().width())
 
     @Slot(object, object, str)
     def _on_scan_finished(self, reasons: set[str], result: Any, error: str) -> None:
