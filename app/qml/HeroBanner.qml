@@ -206,7 +206,7 @@ Rectangle {
         }
 
         ColumnLayout {
-            visible: root.pr !== null
+            visible: root.pr !== null || !!root.show?.releaseLabel
             Layout.fillWidth: true
             Layout.maximumWidth: Math.min(456, root.width * 0.45)
             Layout.topMargin: 15
@@ -235,7 +235,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: text.length > 0
-                text: root.pr ? String(root.pr.caption || '') : ''
+                text: root.pr ? String(root.pr.caption || '') : (root.show?.releaseLabel || '')
                 color: T.muted
                 font.family: T.family
                 font.pixelSize: 13

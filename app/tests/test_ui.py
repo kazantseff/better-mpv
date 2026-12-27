@@ -264,6 +264,57 @@ class WindowTests(unittest.TestCase):
             for key in list(app.components.catalog.cards):
                 app.removeEntry(key)
 
+    def test_manual_series_release_labels_preserve_watch_status_and_scores(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        app = self.app
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        app.navigate("library")
+        title = "Необыкновенно длинное название вымышленного приключения " * 2
+        self.assertFalse(app.saveEntry("", "series", title + "А", 3, 8, "tv:41"))
+        self.assertFalse(app.saveEntry("", "anime", title + "Б", 0, 0, "tv:42"))
+        cache = app.tmdb.cache
+        upcoming = dict(season_number=2, episode_number=1, air_date="2098-04-15")
+        with cache.disk_lock, cache.lock:
+            for show in app.components.catalog.shows.values():
+                key = cache.cache_key(show)
+                cache.data["shows"][key] = dict(year=2035, episodes=12, status="Returning Series", rating=7.6,
+                                                next_episode_to_air=upcoming if show["kind"] == "series" else None)
+                cache.publish_locked(key)
+        app.components.scans.poll_updates()
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.setFilter("status", "")
+            QTest.qWait(70)
+            for status, release in (("Просмотрено", "Серия · 15.04.2098"), ("Не просмотрено", "Ждём продолжения")):
+                summary = self.find("text", "2035 · Без файла · " + status)
+                label = self.find("text", release)
+                self.assertFalse(summary.property("truncated"))
+                self.assertFalse(label.property("truncated"))
+                self.assertGreaterEqual(label.y(), summary.y() + summary.height())
+                self.assertLessEqual(label.y() + label.height(), label.parentItem().parentItem().height())
+            self.find("text", "8/10")
+            app.setFilter("status", "Просмотрено")
+            QTest.qWait(60)
+            self.assertEqual(app.librarySize, 1)
+            self.find("text", "Серия · 15.04.2098")
+            card = app.libraryCard(0)
+            self.assertTrue(card["watched"])
+            self.assertEqual((card["playCount"], card["personalRating"], card["rating"]), (3, 8, 7.6))
+            self.assertIsNone(card["progress"])
+            self.assertFalse(app.continueShows)
+            app.openShow(card["id"])
+            QTest.qWait(60)
+            self.find("text", "Серия · 15.04.2098")
+            self.find("text", "Полных просмотров · 3")
+            app.goBack()
+        app.setFilter("status", "")
+        app.setLanguage("en")
+        QTest.qWait(70)
+        for text in ("2035 · No file · Watched", "Episode · 15.04.2098", "Awaiting new episodes"):
+            self.assertFalse(self.find("text", text).property("truncated"))
+
     def test_fileless_library_editor_and_rating(self):
         app = self.app
         app.settings["library_roots"] = []

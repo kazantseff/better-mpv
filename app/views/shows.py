@@ -150,7 +150,16 @@ def _later_episode_aired(show: LibraryShow, meta: CachedMetadata, today: str) ->
     aired = last["season_number"], last["episode_number"]
     return (aired[0] == season and aired[1] > episode) or aired == (season + 1, 1)
 
+def _upcoming_label(meta: CachedMetadata, today: str) -> str:
+    upcoming = meta.get("next_episode_to_air")
+    if upcoming and upcoming["air_date"] >= today:
+        return tr("Серия · {}").format(date.fromisoformat(upcoming["air_date"]).strftime("%d.%m.%Y"))
+    return tr("Ждём продолжения")
+
 def _series_progress(show: LibraryShow, meta: CachedMetadata, total: int) -> tuple[bool, str]:
+    if show.get("fileless"):
+        # A manual watch count has no episode number to compare with the last broadcast.
+        return False, _upcoming_label(meta, date.today().isoformat()) if meta.get("ongoing") else ""
     local = show.get("episode_count") or len(show.get("episodes") or [])
     progress = show.get("progress")
     if not progress or progress["resume_kind"] != "restart":
@@ -164,10 +173,7 @@ def _series_progress(show: LibraryShow, meta: CachedMetadata, total: int) -> tup
         if total > available and total > progress["finished_count"]:
             return True, tr("Доступно {} из {} серий").format(available, total)
         return False, ""
-    upcoming = meta.get("next_episode_to_air")
-    if upcoming and upcoming["air_date"] >= today:
-        return True, tr("Серия · {}").format(date.fromisoformat(upcoming["air_date"]).strftime("%d.%m.%Y"))
-    return True, tr("Ждём продолжения")
+    return True, _upcoming_label(meta, today)
 
 def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetadataView:
     movie = show.get("kind") == "movie"
@@ -195,7 +201,7 @@ def _show_metadata(show: LibraryShow, tmdb: MetadataReader | None) -> ShowMetada
     ref = show.get("tmdb_ref") or ""
     if not ref and meta.get("tmdb_id"):
         ref = ("movie:" if movie else "tv:") + str(meta["tmdb_id"])
-    series = not movie and not show.get("fileless") and not ref.startswith("movie:")
+    series = not movie and not ref.startswith("movie:")
     total = (meta.get("episodes") or 0) if series else 0
     more, release = _series_progress(show, meta, total) if series else (False, "")
     return ShowMetadataView(catalogRef=ref, displayTitle=display_title, originalTitle=original_title, overview=overview,

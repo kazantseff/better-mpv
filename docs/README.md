@@ -83,6 +83,8 @@ Use **+** in the top bar to add a movie, TV show or anime by title without a vid
 
 Posters for titles without files show the release year alongside **No file** and the watch status. When metadata is unavailable, the library uses a year saved in parentheses at the end of the title. Unknown years are omitted.
 
+Manually added TV shows and episodic anime also show the next air date or **Awaiting new episodes** while TMDB lists them as ongoing. This appears on the poster card and title page, whether you marked the title watched or unwatched. Your watch count, status and rating stay intact. The app needs individual episode records to tell which releases are new to you or count episodes on disk.
+
 When files arrive, a scan combines a manual entry with its playable match in the same category. This also resolves existing duplicates. The library uses the TMDB release ID first, then an exact normalized title or translation when an ID is missing and known years agree. Ambiguous matches stay separate. Use **Fix match** on the playable title and **Edit entry** on the manual one to select the same release.
 
 The playable card keeps the latest personal rating, collections and release follows. The saved watch count applies once to the files present at the match. A watched entry marks those episodes complete while preserving existing resume positions and explicit resets. Later episodes start unwatched. No playback time or history sessions are added.
