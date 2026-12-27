@@ -1900,6 +1900,36 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(50)
         self.find("objectName", "card-details")
 
+    def test_rate_library_cards_without_changing_watch_status(self):
+        app = self.app
+        app.navigate("library")
+        QTest.qWait(60)
+        card = app.libraryCard(0)
+        self.open_card_menu(card)
+        self.click(self.find("objectName", "score-7"))
+        self.assertEqual(app.components.catalog.cards[card["id"]]["personalRating"], 7)
+        app.settings["library_roots"] = []
+        app.components.scans.reload(True)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            for kind in ("movie", "series", "anime"):
+                app.navigate(kind)
+                self.assertFalse(app.saveEntry("", kind, "Длинное название " * 8 + kind, 0, 0))
+                QTest.qWait(60)
+                key = app.libraryCard(0)["id"]
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "score-9"))
+                self.assertEqual(app.libraryCard(0)["personalRating"], 9)
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "card-edit"))
+                self.click(self.find("objectName", "entry-save"))
+                self.assertEqual(app.libraryCard(0)["personalRating"], 9)
+                self.assertFalse(app.libraryCard(0)["watched"] or app.libraryCard(0)["playCount"])
+                self.open_card_menu(app.libraryCard(0))
+                self.click(self.find("objectName", "clear-rating"))
+                self.assertFalse(app.libraryCard(0)["personalRating"])
+                app.removeEntry(key)
+
     def test_manual_card_menu_edit_and_confirm_removal(self):
         app = self.app
         app.settings["library_roots"] = []

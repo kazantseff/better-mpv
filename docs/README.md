@@ -60,7 +60,7 @@ and its score. Multi-selection and missing-file cleanup still apply only to miss
 
 With TMDB enabled and a token configured, the add and edit dialog searches TMDB after you pause for 350 ms with at least two characters. Partial titles and spelling variants may be sent to TMDB. Click a match, press Tab for the first match, or use ↑ and ↓ followed by Enter. Check the year and format, especially for remakes and anime films. Save to remember the exact TMDB release. Editing the text or changing category clears that selection. You can also save manually without selecting a match. When localized metadata is available, the title and artwork follow the interface language. The saved text remains searchable and available in the editor.
 
-Use the × beside the stars to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
+Right-click a library card and pick a star to rate it from 1 to 10. Even for a manually added title, rating it leaves the watch count unchanged. Editing an existing entry keeps the score independent of its watched status. Use the × beside the stars to clear a rating. Personal scores are saved in the local viewing database, independently of TMDB scores, playback progress and recommendation feedback.
 
 If you delete individual episodes, they stay in their seasons with a **Not on disk** badge. You can play the remaining episodes. Storage lists only files still on disk. Restore a movie or episode at its original path and rescan to make it playable again.
 

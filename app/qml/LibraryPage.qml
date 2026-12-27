@@ -74,6 +74,16 @@ Column {
         contentItem: ColumnLayout {
             spacing: 2
             Keys.onDeletePressed: actions.remove()
+            RatingStars {
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                compact: true
+                score: actions.target.personalRating || 0
+                onPicked: value => {
+                    actions.close()
+                    app.rateTitle(actions.target.id, value)
+                }
+            }
             UiButton {
                 id: details
                 objectName: 'card-details'

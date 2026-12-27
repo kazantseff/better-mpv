@@ -5,73 +5,12 @@ import QtQuick.Layouts
 RowLayout {
     id: actions
     required property var show
-    readonly property int score: show.personalRating || 0
     readonly property bool following: app.following.includes(show.id)
-    property int preview: 0
     spacing: 8
 
-    RowLayout {
-        visible: !actions.show.fileless || !!actions.show.watched
-        spacing: 0
-        Text {
-            Layout.rightMargin: 12
-            text: T.t('Моя оценка')
-            color: T.ink2
-            font.family: T.family
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-        }
-        Repeater {
-            model: 10
-            Button {
-                id: star
-                required property int index
-                readonly property int value: index + 1
-                readonly property bool filled: value <= (actions.preview || actions.score)
-                objectName: 'score-' + value
-                Accessible.name: T.t('Моя оценка') + ' ' + value + '/10'
-                Accessible.checked: value === actions.score
-                Layout.preferredWidth: 24
-                Layout.preferredHeight: 40
-                hoverEnabled: true
-                padding: 0
-                onHoveredChanged: {
-                    if (hovered) actions.preview = value
-                    else if (actions.preview === value) actions.preview = 0
-                }
-                onClicked: app.rateTitle(actions.show.id, value)
-                background: Rectangle {
-                    radius: T.radius
-                    color: T.transparent
-                    border.color: star.visualFocus ? T.accent : T.transparent
-                }
-                contentItem: UiIcon {
-                    glyph: star.filled ? 'star' : 'star_border'
-                    color: star.filled ? T.gold : T.muted
-                    size: 21
-                    scale: star.hovered ? 1.15 : 1
-                    Behavior on scale { NumberAnimation { duration: T.speed } }
-                }
-            }
-        }
-        Text {
-            Layout.leftMargin: 9
-            Layout.preferredWidth: 43
-            text: (actions.preview || actions.score || '–') + '/10'
-            color: actions.preview || actions.score ? T.ink : T.muted
-            font.family: T.mono
-            font.pixelSize: 15
-        }
-        IconButton {
-            objectName: 'clear-rating'
-            visible: actions.score > 0
-            implicitWidth: 32
-            glyph: 'close'
-            hint: T.t('Убрать оценку')
-            ink: T.muted
-            flatStyle: true
-            onClicked: app.rateTitle(actions.show.id, 0)
-        }
+    RatingStars {
+        score: actions.show.personalRating || 0
+        onPicked: value => app.rateTitle(actions.show.id, value)
     }
 
     Item { Layout.fillWidth: true }
