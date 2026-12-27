@@ -1702,15 +1702,31 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.app.librarySize, 18)
         self.assertTrue(self.find("reuseItems", True).property("atYBeginning"))
 
-    def test_search_heading_only_on_results(self):
-        self.app.setSearch("Sample 01")
-        QTest.qWait(30)
-        self.find("text", "Поиск")
-        self.click(self.find("title", "Sample 01"))
-        self.assertFalse(any(i.property("text") == "Поиск" for i in walk(self.window.contentItem())))
-        self.app.goBack()
-        self.assertEqual(self.app.search, "Sample 01")
-        self.find("text", "Поиск")
+    def test_search_focuses_on_matches_and_restores_filters(self):
+        app = self.app
+        app.navigate("library")
+        app.setFilter("status", "В процессе")
+        self.assertEqual(app.librarySize, 1)
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            for query, count in (("Sample 1", 9), ("Sample 11", 1), ("No match", 0), ("Sample 01", 1)):
+                app.setSearch(query)
+                QTest.qWait(50)
+                self.assertEqual(app.librarySize, count)
+                self.assertFalse(any(i.property("field") or i.property("text") in ("Поиск", app.headerSubtitle)
+                                     for i in walk(self.window.contentItem())))
+            self.click(self.find("title", "Sample 01"))
+            self.assertEqual(app.selectedShow["folder"], "Sample 01")
+            app.goBack()
+            QTest.qWait(50)
+            self.assertEqual(app.search, "Sample 01")
+            self.find("title", "Sample 01")
+            app.clearSearch()
+            QTest.qWait(50)
+            self.find("field", "status")
+            self.find("text", app.headerSubtitle)
+            self.assertEqual(app.librarySize, 1)
+            self.assertEqual(app.libraryCard(0)["folder"], "Sample 00")
 
     def test_folder_scan_retries_failed_title_after_cooldown(self):
         from metadata.providers import RETRY_AFTER_FAILURE
@@ -2320,6 +2336,7 @@ class WindowTests(unittest.TestCase):
             self.click(self.find("objectName", "cancel-removal"))
             app.setSearch("планеты")
             QTest.qWait(60)
+            self.assertFalse(clear.isVisible())
             self.find("preview", True)
             self.find("text", "Нет на диске")
             app.openShow(key)

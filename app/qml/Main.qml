@@ -219,10 +219,10 @@ ApplicationWindow {
 
     RowLayout {
         id: heading
-        visible: !win.onHome
+        visible: !win.onHome && !(win.pageComponent === library && app.search.trim().length > 0)
         enabled: !app.playerBusy
         x: bar.x; y: bar.height
-        width: bar.width; height: win.height < 760 ? 50 : 64
+        width: bar.width; height: !visible ? 0 : win.height < 760 ? 50 : 64
         spacing: 14
         IconButton {
             visible: app.page === 'show'
@@ -235,7 +235,7 @@ ApplicationWindow {
             visible: app.page !== 'show'
             Layout.maximumWidth: heading.width * 0.62
             textFormat: Text.PlainText
-            text: app.page === 'library' && app.search.trim().length > 0 ? T.t('Поиск') : app.headerTitle
+            text: app.headerTitle
             color: T.ink
             font.family: T.family
             font.pixelSize: win.height < 760 ? 23 : 28

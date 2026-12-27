@@ -7,6 +7,7 @@ Column {
     id: libraryPage
     spacing: 20
     property var selected: []
+    readonly property bool searching: app.search.trim().length > 0
     readonly property bool selecting: selected.length > 0
 
     function includesTitle(key) {
@@ -23,7 +24,8 @@ Column {
 
     FilterBar {
         id: bar
-        visible: !libraryPage.selecting && (app.features.filters || app.features.collections || hasMissing)
+        visible: !libraryPage.searching && !libraryPage.selecting &&
+                 (app.features.filters || app.features.collections || hasMissing)
         width: parent.width
     }
     RowLayout {
@@ -200,7 +202,7 @@ Column {
         model: app.libraryRows
         currentIndex: single ? 0 : -1
         cellWidth: single ? width : Math.max(1, Math.floor(width / columns))
-        cellHeight: single && currentItem ? Math.max(1, currentItem.implicitHeight) : Math.ceil(cardWidth * 1.5) + 64 + gap
+        cellHeight: single && currentItem ? Math.max(1, currentItem.height) : Math.ceil(cardWidth * 1.5) + 64 + gap
         // Buffer a few complete rows during rapid page changes.
         cacheBuffer: 0
         displayMarginBeginning: Math.round(cellHeight * 0.6)
@@ -235,6 +237,7 @@ Column {
             HeroBanner {
                 required property var showCard
                 preview: true
+                height: libraryPage.searching ? Math.max(implicitHeight, root.height - root.bottomMargin) : implicitHeight
                 width: root.width
                 show: showCard || ({})
                 CardActions { card: parent.show }
@@ -259,7 +262,7 @@ Column {
             }
         }
 
-        readonly property bool filtered: Object.keys(app.filters).length > 0
+        readonly property bool filtered: !libraryPage.searching && Object.keys(app.filters).length > 0
         EmptyState {
             visible: !app.loading && !root.hasShows && root.filtered
             width: root.width; y: 0
@@ -271,7 +274,7 @@ Column {
         }
 
         EmptyState {
-            visible: !app.loading && !root.hasShows && !root.filtered && app.search.trim().length > 0
+            visible: !app.loading && !root.hasShows && libraryPage.searching
             width: root.width
             y: 0
             iconName: 'search'
@@ -289,7 +292,7 @@ Column {
         }
 
         EmptyState {
-            visible: !app.loading && !root.hasShows && !root.filtered && app.search.trim().length === 0
+            visible: !app.loading && !root.hasShows && !root.filtered && !libraryPage.searching
             width: root.width
             y: 0
             iconName: app.page === 'anime' ? 'auto_awesome' : 'video_library'

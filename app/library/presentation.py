@@ -134,12 +134,14 @@ class LibraryGrid:
                 return all(token in text for token in tokens)
 
             views = [card for card in views if matches(card)]
+        else:
+            views = self.filter_library(views)
 
         def library_order(card: ShowView) -> tuple[bool, str]:
             title = card["displayTitle"] or card["folder"]
             return _unavailable(card), title.casefold()
 
-        views = sorted(self.filter_library(views), key=library_order)
+        views = sorted(views, key=library_order)
         self.catalog.visible_cards = views
         self.catalog.rows.update_rows(views)
         self.events.library_shows_changed.emit()
