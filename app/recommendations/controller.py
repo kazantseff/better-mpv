@@ -41,6 +41,7 @@ class RecommendationState(TypedDict):
 class Recommendations(QObject):
     changed = Signal()
     resultsChanged = Signal()
+    discussionChanged = Signal()
     welcome = Signal()
     completed = Signal(object)
     previewReady = Signal(str)
@@ -98,6 +99,7 @@ class Recommendations(QObject):
                                           includeHistory=False, modelNames=[], modelIndex=-1, modelReady=False)
         self.cards: list[Pick] = []
         self._turns: list[tuple[str, list[Pick]]] = []
+        self._discussion: tuple[tuple[str, str], ...] = ()
         self._category = ""
         self._conversation_id = 0
         self.client = ""
@@ -131,10 +133,17 @@ class Recommendations(QObject):
     def lastPrompt(self):
         return self._turns[-1][0] if self._turns else ""
 
-    def _set_turns(self, turns):
+    @Property(QVARIANT_LIST, notify=discussionChanged)
+    def discussion(self):
+        return [dict(question=q, answer=a) for q, a in self._discussion]
+
+    def _set_turns(self, turns, unsaved_cards=None):
         self._conversation_id += 1
         self._turns = turns
-        self.cards = turns[-1][1] if turns else []
+        self.cards = turns[-1][1] if turns else unsaved_cards or []
+        if self._discussion:
+            self._discussion = ()
+            self.discussionChanged.emit()
         self.resultsChanged.emit()
 
     @Slot(str, result=bool)
@@ -349,7 +358,8 @@ class Recommendations(QObject):
         self.changed.emit()
         job = RecommendationJob(action=action, model=model, registration=registration, prompt=prompt,
                                 language=self.preferences.language_id, turns=tuple(self._turns),
-                                conversation_id=self._conversation_id, category=self._category,
+                                discussion=self._discussion, conversation_id=self._conversation_id,
+                                category=self._category,
                                 views=self.catalog.cards.copy() if history and action in ("ask", "preview") else None)
         threading.Thread(target=self.worker.run, args=(job, ), name="recommendation", daemon=True).start()
 
@@ -370,6 +380,14 @@ class Recommendations(QObject):
             self.models = result["models"]
         if result.get("error") in ("model", "unavailable"):
             self.models = []
+        if "answer" in result:
+            # Reload first so a removed request or account change invalidates a late reply.
+            self.load()
+            if self._turns and result["conversation_id"] == self._conversation_id:
+                exchange = (result["prompt"], result["answer"])
+                self._discussion = (self._discussion + (exchange, ))[-5:]
+                self.discussionChanged.emit()
+            return
         if "cards" in result:
             # Recheck the local collection even if sharing is off or a title was just saved.
             active = result.get("conversation_id", self._conversation_id) == self._conversation_id
@@ -388,9 +406,7 @@ class Recommendations(QObject):
                 self.status.update({"error": "storage"})
             if active and client == self.client:
                 if self.status["error"] == "storage":
-                    self._turns = []
-                    self.cards = cards
-                    self.resultsChanged.emit()
+                    self._set_turns([], unsaved_cards=cards)
                 else:
                     self._set_turns((self._turns + [turn])[-5:])
         elif action == "logout":

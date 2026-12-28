@@ -765,6 +765,105 @@ class WindowTests(unittest.TestCase):
         api.removeRequest(1)
         self.assertFalse(api.lastPrompt or api.results)
 
+    def test_questions_keep_the_list_and_share_only_the_active_discussion(self):
+        from chatgpt import PRESETS
+        api = self.app.recommendations
+        api.plan.store.save(dict(client_id="sample", tokens={"test": True}))
+        api.setHistory(False)
+        requests, previews = [], []
+        api.previewReady.connect(previews.append)
+        title = "Необыкновенно длинное название вымышленного фильма " * 3
+        answer = "<b>Второй вариант</b>\n" + "Описание без спойлеров. " * 50 + "Конец."
+
+        def fake(action, cancel, payload=None):
+            if action == "models":
+                return dict(client="sample", models=list(PRESETS))
+            requests.append(json.loads(payload["input"][0]["content"]))
+            if len(requests) in (1, 5):
+                return json.dumps([dict(title=title + str(len(requests)) + str(i), year=2015,
+                                        kind="movie", format="movie", synopsis="Сюжет", why="Причина")
+                                   for i in range(5)])
+            return json.dumps({"answer": {2: answer, 3: "", 4: "Да."}[len(requests)]})
+
+        api.plan.run = fake
+        self.app.navigate("movie")
+        QTest.qWait(60)
+        self.click(self.find("objectName", "recommendations-open"))
+        self.wait_for(lambda: api.state["modelReady"])
+        prompt = self.find("objectName", "recommendation-prompt")
+
+        def send(text):
+            prompt.setProperty("text", text)
+            self.click(self.find("text", "Уточнить" if api.lastPrompt else "Подобрать"))
+            self.wait_for(lambda: not api.state["busy"])
+            QTest.qWait(40)
+
+        send("Приключения")
+        original = api.results
+        results = self.find("objectName", "recommendation-results")
+        results.setProperty("contentY", 170)
+        send("Какой из них спокойнее?")
+        self.assertEqual(api.results, original)
+        self.assertEqual(results.property("contentY"), 170)
+        self.assertEqual(api.lastPrompt, "Приключения")
+        self.assertEqual(api.state["requests"], ["Приключения"])
+        self.assertNotIn("спойлеров", str(api.profile.read()))
+        self.assertEqual(prompt.property("text"), "")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            chat = self.find("objectName", "pick-discussion")
+            self.assertGreater(chat.height(), 90)
+            self.assertGreater(chat.property("contentHeight"), chat.height())
+            self.assertGreater(results.height(), 170)
+            label = self.find("text", answer)
+            self.assertLessEqual(label.property("paintedWidth"), label.width() + 1)
+            self.assertGreater(chat.mapToScene(QPointF()).y(), results.mapToScene(QPointF()).y() + results.height())
+        chat.setProperty("contentY", 60)
+        question = "А он смешной?"
+        api.preview(question, False)
+        self.wait_for(lambda: bool(previews))
+        send(question)
+        self.assertEqual(api.state["error"], "invalid")
+        self.assertEqual(chat.property("contentY"), 60)
+        self.assertEqual(prompt.property("text"), question)
+        self.assertEqual(api.results, original)
+        send(question)
+        self.assertEqual(requests[2], requests[3])
+        self.assertEqual(json.loads(previews[0]), requests[3])
+        self.assertNotIn("viewing", requests[3])
+        self.assertEqual(requests[3]["conversation"][-1]["discussion"],
+                         [dict(question="Какой из них спокойнее?", answer=answer)])
+        self.find("text", "Да.")
+        self.assertTrue(chat.property("atYBeginning"))
+        send("Можно ещё похожих?")
+        self.assertEqual(len(requests), 5)
+        self.assertEqual(requests[-1]["conversation"][-1]["discussion"][-1], dict(question=question, answer="Да."))
+        self.assertFalse(api.discussion)
+        self.assertEqual(api.state["requests"], ["Приключения", "Можно ещё похожих?"])
+        self.assertEqual(len(api.results), 5)
+        self.assertNotEqual(api.results, original)
+
+    def test_discussion_expires_and_late_answers_cannot_reopen_it(self):
+        from recommendations import parse_cards
+        api = self.app.recommendations
+        cards = parse_cards(json.dumps([dict(title="Synthetic", year=2012, kind="movie",
+                                             format="movie", synopsis="Story", why="Reason")]))
+        api._finish(dict(prompt="Start", cards=cards))
+        reply = dict(prompt="Question", answer="Answer", conversation_id=api._conversation_id)
+        for i in range(7):
+            api._finish(dict(reply, prompt=str(i)))
+        self.assertEqual([entry["question"] for entry in api.discussion], list("23456"))
+        api.newConversation()
+        self.assertFalse(api.discussion)
+        api.continueRequest(0)
+        api._finish(reply)
+        self.assertFalse(api.discussion)
+        api._finish(dict(reply, conversation_id=api._conversation_id))
+        self.assertTrue(api.discussion)
+        api.removeRequest(0)
+        self.assertFalse(api.discussion or api.results)
+
     def test_follow_up_context_expires_and_respects_profile_changes(self):
         from recommendations import parse_cards
         api = self.app.recommendations
