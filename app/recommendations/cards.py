@@ -64,11 +64,16 @@ def _prefer_translation(card, alternate):
         card["originalTitle"] = card["title"]
         card["title"] = alternate.strip()
 
-def parse_cards(raw: str) -> list[Pick]:
+def _decode_response(raw: str) -> Any:
     try:
-        values = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```"))
+        return json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```"))
     except ValueError:
         raise Failure("invalid") from None
+
+def parse_cards(raw: str) -> list[Pick]:
+    return _parse_cards(_decode_response(raw))
+
+def _parse_cards(values: Any) -> list[Pick]:
     cards: list[Pick] = []
     seen = set()
     for item in values if isinstance(values, list) else []:
@@ -249,6 +254,7 @@ class RecommendationJob:
     category: str = ""
     conversation_id: int = 0
     turns: tuple[tuple[str, list[Pick]], ...] = ()
+    discussion: tuple[tuple[str, str], ...] = ()
     views: dict[str, ShowView] | None = None
 
 @dataclass(slots=True, kw_only=True)
@@ -266,14 +272,21 @@ class RecommendationWorker:
             return self.plan.run(job.action, self.cancel, job.registration)
         if job.action not in ("ask", "preview"):
             return self.plan.run(job.action, self.cancel)
-        data = request_data(self.profile.read(), job.prompt, job.language, job.turns, self.journal, job.views)
+        data = request_data(self.profile.read(), job.prompt, job.language, job.turns, self.journal, job.views,
+                            job.discussion)
         if job.category:
             data["category"] = job.category
         if job.action == "preview":
             return {"preview": json.dumps(data, ensure_ascii=False, indent=2)}
         payload = dict(model=job.model, instructions=INSTRUCTIONS,
                        input=[dict(role="user", content=json.dumps(data, ensure_ascii=False))])
-        cards = parse_cards(self.plan.run(job.action, self.cancel, payload))
+        response = _decode_response(self.plan.run(job.action, self.cancel, payload))
+        if job.turns and isinstance(response, dict) and response.keys() == {"answer"}:
+            answer = response["answer"]
+            if not isinstance(answer, str) or not answer.strip() or len(answer) > 4000:
+                raise Failure("invalid")
+            return dict(answer=answer.strip(), prompt=job.prompt, conversation_id=job.conversation_id)
+        cards = _parse_cards(response)
         if job.category:
             media = {"movie": "movie", "series": "tv"}.get(job.category)
             cards = [c for c in cards if c["kind"] == job.category and (not media or c["format"] == media)]

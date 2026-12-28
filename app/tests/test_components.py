@@ -193,6 +193,31 @@ class SessionSamplerTests(unittest.TestCase):
 
 
 class RecommendationWorkerTests(unittest.TestCase):
+    def test_only_follow_ups_accept_a_single_bounded_answer(self):
+        import json
+        from threading import Event
+        from chatgpt import Failure
+        from recommendations.cards import RecommendationJob, RecommendationWorker, parse_cards
+
+        cards = parse_cards(json.dumps([dict(title="Synthetic", year=2018, kind="movie", format="movie",
+                                             synopsis="Story", why="Private explanation")]))
+        profile = Mock()
+        profile.read.return_value = {"requests": ["Start"], "request_picks": [cards]}
+        worker = RecommendationWorker(plan=Mock(), profile=profile, journal=Mock(), tmdb=Mock(),
+                                      cancel=Event(), logger=Mock(), completed=Mock())
+        job = RecommendationJob(action="ask", prompt="How long is it?", category="movie", conversation_id=3,
+                                turns=(("Start", cards),), discussion=(("Which?", "The first one."),))
+        worker.plan.run.return_value = '```json\n{"answer":"  About two hours.  "}\n```'
+        self.assertEqual(worker.execute(job), dict(answer="About two hours.", prompt=job.prompt, conversation_id=3))
+        worker.plan.run.assert_called_once()
+        worker.tmdb._token.assert_not_called()
+        with self.assertRaisesRegex(Failure, "invalid"):
+            worker.execute(RecommendationJob(action="ask", prompt="Start"))
+        for bad in ({"answer": "  "}, {"answer": []}, {"answer": "x" * 4001}, {"answer": "Yes", "picks": cards}):
+            worker.plan.run.return_value = json.dumps(bad)
+            with self.assertRaisesRegex(Failure, "invalid"):
+                worker.execute(job)
+
     def test_preview_and_submission_share_the_exact_allowlisted_payload(self):
         import json
         from threading import Event

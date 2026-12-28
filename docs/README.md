@@ -134,7 +134,7 @@ Taste preferences and saved conversations stay available across categories. To r
 a mixed list, open it from Library. The app filters the category and format returned
 by ChatGPT, so a misclassified title can still slip through.
 
-New recommendations and follow-ups exclude releases already in your library or Backlog,
+New picks, including replacements, exclude releases already in your library or Backlog,
 including unwatched, in-progress, fileless and missing entries. Matching runs locally
 after metadata lookup, even with history sharing off. Matching IDs take priority.
 Otherwise the app compares normalized titles and original names, format and year when
@@ -159,7 +159,11 @@ Run `setup.bat --ci` once after updating to install the new Windows dependencies
 
 Each request sends your description, interface language and taste profile to OpenAI. **Include viewing history** also sends up to 80 recent titles, available genres, viewing time or progress and aggregate genre counts, plus the 100 newest fileless entries and up to 150 most recently rated library titles. Personal scores carry the most weight among taste signals. Unwatched saves indicate interest. Turn off this checkbox to exclude library data, including scores and fileless entries. BetterMPV remembers that choice. Review your titles before sharing, since local names can appear when metadata is missing. Library paths and episode files are excluded. With TMDB downloads enabled and a token configured, BetterMPV searches TMDB for suggested titles to add posters, genres, ratings and links. Cards show up to three genres alongside the release year. When provider genres are unavailable, new picks can use genre names returned by ChatGPT. Posters load through the local image cache. Opening a previous request or Backlog card retries missing artwork. An exact title with a one-year release difference can supply artwork without overriding the library match. Suggestions and explanations are AI-generated and can be inaccurate.
 
-After the first picks, type a follow-up like “something darker”, “I've seen these” or “more like the second one”. Numbers refer to the displayed order. Each follow-up sends up to five recent turns from this conversation, including their prompts and numbered titles, years, categories, formats and genres. This context is separate from **Include viewing history** and appears in **Preview data for ChatGPT**. Exact repeats are filtered, so a response may have fewer than five new picks. If all repeat, the previous list and your draft stay in place.
+Use **Follow up** to ask about the current picks or request new ones. ChatGPT decides how to respond in the same request. Try “Is the second one scary?” followed by “How long is it?” Answers appear below the cards, newest first. The list and your scroll position stay in place. If your intent is unclear, ChatGPT is asked to clarify.
+
+Try “more like the second one” or “something darker” for five new picks. Numbers refer to the displayed order. Filtering can leave fewer than five picks. If none are new, your list, discussion and draft stay in place.
+
+Each follow-up shares up to five recent recommendation lists with their prompts, numbered titles, years, categories, formats and genres, plus the last five questions and answers about the current list. **Preview data for ChatGPT** shows this context even when **Include viewing history** is off. BetterMPV keeps the discussion in memory only. Replacing the list, starting a new conversation or quitting the app clears it. **Requests** saves only prompts that produced picks.
 
 Choose **New conversation** to drop the active context and start fresh. **Find similar** also starts fresh. Both keep your taste profile and saved requests. To pick up from a saved list, open it under **Taste profile → Requests** and choose **Continue conversation**. That list and its prompt become the starting point.
 

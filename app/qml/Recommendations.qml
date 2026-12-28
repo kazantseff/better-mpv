@@ -70,6 +70,11 @@ Popup {
         }
     }
 
+    function clearPrompt() {
+        prompt.clear()
+        if (root.visible && !root.editing) prompt.forceActiveFocus()
+    }
+
     Connections {
         target: root.api
         function onWelcome() {
@@ -78,9 +83,12 @@ Popup {
         }
         function onResultsChanged() {
             results.positionViewAtBeginning()
-            if (root.api.lastPrompt) {
-                prompt.clear()
-                if (root.visible && !root.editing) prompt.forceActiveFocus()
+            if (root.api.lastPrompt) root.clearPrompt()
+        }
+        function onDiscussionChanged() {
+            if (root.api.discussion.length) {
+                discussion.positionViewAtBeginning()
+                root.clearPrompt()
             }
         }
         function onPreviewReady(data) {
@@ -560,7 +568,7 @@ Popup {
                             font.pixelSize: root.expanded ? 16 : 18
                             color: T.ink
                             placeholderTextColor: T.muted
-                            placeholderText: root.followingUp ? T.t('Уточните настроение или укажите номер варианта') :
+                            placeholderText: root.followingUp ? T.t('Спросите о варианте по номеру или попросите новую подборку') :
                                                                T.t('Настроение, жанр или любимый фильм…')
                             enabled: root.idle || root.stateData.busy === 'models'
                             onTextChanged: if (length > 1500) remove(1500, length)
@@ -608,7 +616,8 @@ Popup {
                         UiButton {
                             id: ask
                             visible: root.canAsk
-                            text: spinning ? T.t('Подбираем варианты…') : root.followingUp ? T.t('Уточнить') : T.t('Подобрать')
+                            text: spinning ? (root.followingUp ? T.t('Ждём ответ…') : T.t('Подбираем варианты…')) :
+                                             (root.followingUp ? T.t('Уточнить') : T.t('Подобрать'))
                             primary: true
                             spinning: root.stateData.busy === 'ask'
                             implicitWidth: Math.max(120, contentItem.implicitWidth + 32)
@@ -625,7 +634,7 @@ Popup {
                 lineHeight: 1.2
                 text: (history.checked ? T.t('В ChatGPT отправятся запрос, профиль вкусов, до 80 названий из истории, 100 записей без файла и 150 личных оценок.') :
                                          T.t('В ChatGPT отправятся запрос и профиль вкусов.')) +
-                      (root.followingUp ? ' ' + T.t('Уточнения также отправляют предыдущие варианты этой подборки.') : '')
+                      (root.followingUp ? ' ' + T.t('Уточнения также отправляют предыдущие подборки и обсуждение текущей.') : '')
             }
             ColumnLayout {
                 visible: !root.canAsk
@@ -663,6 +672,41 @@ Popup {
                 delegate: PickCard {
                     width: results.width - 16
                     onAddRequested: entry.beginPick(pick)
+                }
+            }
+            Rectangle {
+                visible: root.canAsk && discussion.count > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(root.height * 0.21, discussion.contentHeight + 24)
+                color: T.panel
+                radius: T.radiusLg
+                border.color: T.accentBorder
+                ListView {
+                    id: discussion
+                    objectName: 'pick-discussion'
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    clip: true
+                    spacing: 16
+                    model: root.api.discussion.slice().reverse()
+                    ScrollBar.vertical: ScrollBar {}
+                    delegate: Column {
+                        required property var modelData
+                        width: discussion.width - 16
+                        spacing: 4
+                        Copy {
+                            width: parent.width
+                            text: modelData.question
+                            color: T.accent
+                            font.bold: true
+                        }
+                        Copy {
+                            width: parent.width
+                            text: modelData.answer
+                            color: T.ink
+                            font.pixelSize: 15
+                        }
+                    }
                 }
             }
         }
