@@ -86,6 +86,10 @@ After updating, scan your library once while your files are still on disk. Bette
 
 Missing titles keep their category, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards.
 
+To move a finished download, open **Movies**, **TV shows** or **Anime** and click **Move folder to library** (the folder with an arrow beside **+**). If the category has several folders, choose a destination. From **Home** or **All media**, choose from all configured destinations. If the category has none, add a library folder first.
+
+Select one title folder in the picker and click **Move**. For a movie, choose the folder containing the video. For a show, choose the folder containing episodes or season subfolders. BetterMPV moves the entire folder, including subtitles and extras, then rescans. It never merges or replaces an existing folder. Across volumes it verifies the copy before removing originals. Moving files changes their paths in other apps, including download clients.
+
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
 In the library grid, a crossed-out folder in the lower-left corner of a poster marks a manually added title without a video. Hover over the icon for **No file**. The caption shows the release year and watch status. When metadata is unavailable, the library uses a year saved in parentheses at the end of the title. Unknown years are omitted.

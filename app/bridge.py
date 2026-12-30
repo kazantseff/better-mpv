@@ -124,6 +124,7 @@ class ControlBridge(QObject):
     version = Property(str, lambda self: APP_VERSION, constant=True)
     player = view(QVARIANT_MAP, lambda app: app.session.view, playerChanged)
     recommendations = Property(QObject, lambda self: self.components.recommendations, constant=True)
+    titleImport = Property(QObject, lambda self: self.components.title_import, constant=True)
     libraryRows = Property(QObject, lambda self: self.components.catalog.rows, constant=True)
     librarySize = view(int, lambda app: len(app.catalog.visible_cards), libraryShowsChanged)
     playableLibrarySize = view(int, lambda app: app.views.cards.playable_library_size, libraryShowsChanged)
