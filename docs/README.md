@@ -26,7 +26,9 @@ The language also controls BetterMPV playback messages and TMDB metadata request
 
 Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
 
-When the installed Intro Skip script has timestamps for an episode, **Skip intro** appears in the lower-right corner of the video during the opening. Click to jump to the end or keep watching. Recaps and credits have their own buttons when timestamps are available. The embedded player never starts a skip countdown. Run `setup.bat --install` after updating the scripts to refresh detection when seeking back into an intro.
+When the installed Intro Skip script has timestamps for an episode, **Skip intro** appears in the lower-right corner of the video during the opening. Click to jump to the end or keep watching. Recaps and credits have their own buttons when timestamps are available. The embedded player never starts a skip countdown.
+
+After you watch or skip the detected outro, **Next episode** appears in the same spot if another episode is available. Click it to move on immediately or keep watching for a post-credits scene. Autoplay still waits for the file to end. Run `setup.bat --install` after updating the scripts and restart BetterMPV to enable the new button.
 
 The player shows elapsed time to the left of the seek bar and time remaining to the right. Hover over the bar to see the timestamp at the pointer without seeking. Press **←** or **→** to seek using mpv’s key bindings, even while paused or immediately after closing playback controls. Press **↑** or **↓** to adjust the player volume in steps of five percentage points. The shortcuts work in the player, fullscreen and picture-in-picture. Open menus and text fields keep their own arrow keys.
 

@@ -34,6 +34,7 @@ class PlayerState(TypedDict):
     sleep_remaining: int
     intro_skip_active: bool
     intro_skip_kind: str
+    outro_end: float
     watch_time: bool
     playlist_pos: int
     playlist_count: int
@@ -55,7 +56,7 @@ def has_label(filters: Any, label: str) -> bool:
 SNAPSHOT_PROPERTIES = tuple("""sub-delay user-data/night-next path filename media-title idle-active time-pos duration
     speed volume track-list user-data/better_mpv/sleep_remaining playlist-pos playlist-count
     pid aid sid vid pause mute sub-visibility vf af user-data/better_mpv/sleep_active
-    user-data/better_mpv/intro_skip_active user-data/better_mpv/intro_skip_kind
+    user-data/better_mpv/intro_skip_active user-data/better_mpv/intro_skip_kind user-data/better_mpv/outro
     user-data/better_mpv/watch_time current-vo glsl-shaders deband width height osd-dimensions""".split())
 
 def read_snapshot(ipc: "MpvIpc", *, embedded: bool, process_id: int | None, level_label: str,
@@ -105,6 +106,8 @@ def _snapshot(props: dict[str, Any], *, running: bool, connected: bool, process_
     sleep_remaining = max(0, int(number(user_data("sleep_remaining"), 0.0)))
     skip_active = bool(user_data("intro_skip_active"))
     skip_kind = str(user_data("intro_skip_kind") or "")
+    outro = user_data("outro")
+    outro_end = number(outro.get("finish")) if isinstance(outro, dict) and outro.get("path") == path else 0.0
     return PlayerState(running=running, connected=connected, idle=idle, path=path, filename=text("filename"),
                        media_title=text("media-title"), position=position, duration=duration,
                        paused=bool(prop("pause")), speed=number(prop("speed"), 1.0),
@@ -115,6 +118,6 @@ def _snapshot(props: dict[str, Any], *, running: bool, connected: bool, process_
                        shader=current_shader(prop("glsl-shaders")), artcnnScale=artcnn_scale(props),
                        pictureSupported=text("current-vo") in ("gpu", "gpu-next") and number(prop("width")) > 0,
                        sleep_active=bool(user_data("sleep_active")), sleep_remaining=sleep_remaining,
-                       intro_skip_active=skip_active, intro_skip_kind=skip_kind,
+                       intro_skip_active=skip_active, intro_skip_kind=skip_kind, outro_end=outro_end,
                        watch_time=bool(user_data("watch_time")), playlist_pos=int(number(prop("playlist-pos"), -1)),
                        playlist_count=int(number(prop("playlist-count"))), pid=int(number(prop("pid"))) or process_id)

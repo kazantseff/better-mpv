@@ -410,6 +410,7 @@ mp.add_periodic_timer(0.2, tick)
 
 local function reset_session()
     session.generation = session.generation + 1
+    mp.set_property_native("user-data/better_mpv/outro", {})
     close_prompt(session.prompt ~= nil)
     publish_prompt()
     session.path = nil
@@ -451,12 +452,16 @@ local function on_helper_done(generation, path, success, result, error)
     end
 
     local intervals = {}
+    local outro_end = 0
     for _, item in ipairs(data.intervals) do
         if type(item) == "table" and type(item.kind) == "string" then
             local start_t = tonumber(item["start"])
             local end_t = tonumber(item["end"])
             if start_t and end_t and end_t > start_t then
                 intervals[#intervals + 1] = { kind = item.kind, ["start"] = start_t, ["end"] = end_t }
+                if item.kind == "ending" and start_t >= 0 then
+                    outro_end = math.max(outro_end, end_t)
+                end
             end
         end
     end
@@ -465,6 +470,10 @@ local function on_helper_done(generation, path, success, result, error)
     end)
 
     session.intervals = intervals
+    -- Keep the boundary available even after a skip closes the prompt or a seek bypasses it.
+    if MANUAL and SKIP_CATEGORIES.ending and outro_end > 0 then
+        mp.set_property_native("user-data/better_mpv/outro", { path = path, finish = outro_end })
+    end
     mp.msg.verbose(string.format("intro_skip: %d intervals", #intervals))
 end
 
