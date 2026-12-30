@@ -1,24 +1,20 @@
 """Identify releases from published cards without making provider requests."""
 
-import re
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 
-from metadata import normalize_title
+from metadata import normalize_title, release_title
 from views import ShowView
 
 def library_release(view, *, match_entry=False):
     """Resolve local aliases and release year for library and recommendation matching."""
     ref = view.get("catalogRef", "")
-    folder = normalize_title(view["folder"].replace("_", " "))
-    folder = re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web dl|webrip)\b", folder)[0].strip()
-    if match_entry and not view["fileless"] and view["kind"] != "movie":
-        folder = re.sub(r" (?:s|season |сезон )\d{1,2}$", "", folder)
-    match = re.fullmatch(r"(.+) ((?:18|19|20|21)\d\d)", folder)
-    year = view["year"] or (int(match[2]) if match else 0)
+    episodic = match_entry and not view["fileless"] and view["kind"] != "movie"
+    folder, released = release_title(view["folder"], episodic=episodic)
+    year = view["year"] or int(released or 0)
     aliases = {normalize_title(view["displayTitle"]), normalize_title(view["originalTitle"])}
     if not ref or (match_entry and not view["metaAvailable"]):
-        aliases.add(match[1] if match else folder)
+        aliases.add(normalize_title(folder))
     return ref, year, aliases - {""}
 
 def entry_matches(cards: Sequence[ShowView], *, allow_names: bool) -> dict[str, str]:

@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 
 from config import parse_float, parse_int
-from metadata import _clean_title, _suggestion_queries, has_cyrillic, normalize_title, title_score
+from metadata import _clean_title, _suggestion_queries, has_cyrillic, normalize_title, release_title, title_score
 from metadata.cache import MetadataCache
 from metadata.providers import TMDB_BASE, ProviderError
 
@@ -116,43 +116,66 @@ class TitleLookup:
         return [item for _, item in sorted(candidates.values(), key=lambda pair: -pair[0])[:5]]
 
     def search_show(self, folder: str, token: str, category="tv") -> int | None:
-        year = ""
-        if category == "movie":
-            title = folder.replace(".", " ").replace("_", " ")
-            match = re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", title)
-            if match and title[:match.start()].strip(" (["):
-                year = match.group()
-                title = title[:match.start()].strip(" ([")
-            folder = (re.split(r"\b(?:2160p|1080p|720p|4k|bluray|web-dl)\b", title, flags=re.I)[0].strip(" -[(")
-                      or folder)
+        title, year = release_title(folder, episodic=category == "tv")
+        normalized = normalize_title(title)
+        if not normalized:
+            return None
+        candidates: set[int] = set()
+        headers = {"Authorization": "Bearer " + token}
+        date_field = "release_date" if category == "movie" else "first_air_date"
         attempts = [self.cache.locale, "ru-RU" if self.cache.language == "en" else "en-US"]
         for language in attempts:
-            params = urllib.parse.urlencode({"query": folder, "language": language, "include_adult": "false"})
+            query = {"query": title, "language": language, "include_adult": "false"}
             if year:
-                params += "&primary_release_year=" + year
+                query["primary_release_year" if category == "movie" else "first_air_date_year"] = year
+            params = urllib.parse.urlencode(query)
             try:
-                data = self.request(f"{TMDB_BASE}/search/{category}?{params}", {"Authorization": "Bearer " + token},
+                data = self.request(f"{TMDB_BASE}/search/{category}?{params}", headers,
                                     timeout=self.cache.timeout)
             except ProviderError:
                 continue
             results = data.get("results") if isinstance(data, dict) else None
-            best: tuple[float, int] | None = None
+            scores = {}
             for item in results or []:
                 if not isinstance(item, dict):
                     continue
                 tmdb_id = parse_int(item.get("id"), 0)
                 if tmdb_id <= 0:
                     continue
+                if year and item.get(date_field) and str(item[date_field])[:4] != year:
+                    continue
+                candidates.add(tmdb_id)
                 names = [
                     str(item.get("name") or item.get("title") or ""),
                     str(item.get("original_name") or item.get("original_title") or "")
                 ]
-                score = title_score(folder, names)
-                if best is None or score > best[0]:
-                    best = (score, tmdb_id)
-            if best and best[0] >= 0.55:
-                return best[1]
-        return None
+                scores[tmdb_id] = title_score(title, names)
+            best = max(scores.values(), default=0)
+            if best >= 0.55:
+                winners = [key for key, score in scores.items() if score == best]
+                return winners[0] if len(winners) == 1 else None
+
+        return self._match_alternative(normalized, category, candidates, headers)
+
+    def _match_alternative(self, normalized: str, category: str, candidates: set[int],
+                           headers: dict[str, str]) -> int | None:
+        """Verify aliases omitted from search results, with at most three extra requests."""
+        if len(candidates) > 3:
+            return None
+        matches = []
+        field = "titles" if category == "movie" else "results"
+        for key in candidates:
+            try:
+                data = self.request(f"{TMDB_BASE}/{category}/{key}/alternative_titles", headers,
+                                    timeout=self.cache.timeout)
+            except ProviderError:
+                return None
+            if not isinstance(data, dict) or not isinstance(data.get(field), list):
+                return None
+            if any(isinstance(row, dict) and normalize_title(row.get("title")) == normalized
+                   for row in data[field]):
+                matches.append(key)
+        return matches[0] if len(matches) == 1 else None
 
     def series_id(self, show):
         if show.get("kind") == "movie" or show.get("tmdb_ref", "").startswith("movie:"):

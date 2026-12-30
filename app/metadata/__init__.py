@@ -125,6 +125,27 @@ def normalize_title(value: Any) -> str:
     text = re.sub(r"[^\w]+", " ", text, flags=re.UNICODE)
     return " ".join(text.split())
 
+_RELEASE_TAG = re.compile(
+    r"\b(?:(?:480|576|720|1080|1440|2160|4320)[pi]|4k|web[ -]?(?:dl|rip)|blu[ -]?ray|"
+    r"(?:bd|dvd)rip|hdtv|remux|[xh] ?26[45]|hevc)\b", re.I)
+_SEASON_SUFFIX = re.compile(r"[\s\[(-]+(?:s|season *|сезон *)\d{1,2}[\]) ]*$", re.I)
+_YEAR_SUFFIX = re.compile(r"[\s\[(]+((?:18|19|20|21)\d{2})[\]) ]*$")
+
+def release_title(folder: str, *, episodic: bool) -> tuple[str, str]:
+    """Extract the search title and release year without changing the library identity."""
+    title = " ".join(folder.replace(".", " ").replace("_", " ").split())
+    tag = _RELEASE_TAG.search(title)
+    if tag and (prefix := title[:tag.start()].rstrip(" -[(")):
+        # Only interpret a leading bracketed label as a release group alongside a technical tag.
+        title = re.sub(r"^\[[^]]+\] *", "", prefix) or prefix
+    if episodic:
+        title = _SEASON_SUFFIX.sub("", title) or title
+    year = ""
+    match = _YEAR_SUFFIX.search(title)
+    if match and match.start():
+        title, year = title[:match.start()], match[1]
+    return title or folder, year
+
 def _clean_title(value: Any) -> str:
     """Treat empty episode titles and N/A as missing."""
     if not isinstance(value, str):

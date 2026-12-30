@@ -468,6 +468,35 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.latestCard["primaryPath"], str(later))
         self.assertEqual(app.latestCard["playCount"], 0)
 
+    def test_downloaded_alias_merges_after_metadata_arrives(self):
+        app = self.app
+        self.assertFalse(app.saveEntry("", "anime", "A Distant Shore", 1, 8, "tv:71"))
+        manual = app.components.catalog.shows[app.libraryCard(0)["id"]]
+        folder = "Tooi Kishi [WEB-DL 1080p]"
+        video = self.add(folder)
+        self.assertFalse(app.saveLibraryFolders([dict(path=str(self.series), kind="anime")]))
+        self.assertEqual(app.librarySize, 2)
+        key = media.show_id_for(video.parent)
+        show = app.components.catalog.shows[key]
+        app.tmdb._token = lambda: "synthetic"
+
+        def request(url, *args, **kwargs):
+            if "/search/tv?" in url:
+                return dict(results=[dict(id=71, name="A Distant Shore", original_name="遠い岸")])
+            if "/alternative_titles" in url:
+                return dict(results=[dict(title="Tooi Kishi")])
+            return dict(id=71, name="A Distant Shore", original_name="遠い岸")
+
+        with patch("tmdb.http_json", side_effect=request):
+            self.assertIsNotNone(app.tmdb.ensure_show(manual))
+            self.assertIsNotNone(app.tmdb.ensure_show(show))
+            app.components.scans.refresh_views()
+        self.assertEqual(app.librarySize, 1)
+        card = app.libraryCard(0)
+        self.assertEqual((card["id"], card["tmdbRef"], card["personalRating"]), (key, "tv:71", 8))
+        self.assertEqual((card["folder"], card["displayTitle"]), (folder, "A Distant Shore"))
+        self.assertTrue(card["watched"] and video.is_file())
+
     def test_manual_movie_and_season_match_offline_without_overwriting_resume(self):
         app = self.app
         self.assertFalse(app.saveEntry("", "series", "Example Title", 1, 6))

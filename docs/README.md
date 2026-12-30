@@ -98,6 +98,8 @@ Manually added TV shows and episodic anime also show the next air date or **Awai
 
 When files arrive, a scan combines a manual entry with its playable match in the same category. This also resolves existing duplicates. The library uses the TMDB release ID first, then an exact normalized title or translation when an ID is missing and known years agree. Ambiguous matches stay separate. Use **Fix match** on the playable title and **Edit entry** on the manual one to select the same release.
 
+For movies, TV shows and anime, matching ignores common release tags such as **WEB-DL** and **1080p**. It also recognizes season suffixes on shows. When a search returns up to three candidates and their displayed names do not match, BetterMPV checks TMDB for a unique exact alternative title, including romanized names. Files and folders keep their original names.
+
 The playable card keeps the latest personal rating, collections and release follows. The saved watch count applies once to the files present at the match. A watched entry marks those episodes complete while preserving existing resume positions and explicit resets. Later episodes start unwatched. No playback time or history sessions are added.
 
 Right-click any library card for **Details**. For a manually added title, choose
