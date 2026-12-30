@@ -1,6 +1,7 @@
 """Intro detection, optional playback prompts and bounded provider reads."""
 import importlib.util
 import io
+import json
 import os
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from network_io import JSON_LIMIT
+from playback import read_snapshot
 from playback.commands import PlayerCommands, launch_arguments
 from playback.ipc import MpvIpc
 
@@ -30,7 +32,13 @@ class IntroProviderTests(unittest.TestCase):
             media = root / "S01E01.y4m"
             media.write_bytes(b"YUV4MPEG2 W16 H16 F25:1 Ip A1:1 C420jpeg\n" + (b"FRAME\n" + bytes(384)) * 500)
             provider = root / "timestamps.py"
-            provider.write_text("""print('{"ok":true,"intervals":[{"kind":"opening","start":1,"end":12}]}')""")
+            intervals = [
+                dict(kind="opening", start=1, end=12),
+                dict(kind="ending", start=14, end=17),
+                dict(kind="ending", start=12.5, end=13),
+            ]
+            response = json.dumps(dict(ok=True, intervals=intervals))
+            provider.write_text(f"print({response!r})")
             lua = script.parents[1] / "scripts" / "intro_skip.lua"
             pipe = r"\\.\pipe\intro-" + uuid.uuid4().hex
             # Use the embedded script options with null playback and no user configuration.
@@ -68,6 +76,15 @@ class IntroProviderTests(unittest.TestCase):
                     wait_for(active)
                     commands.dispatch(ipc, "skip_accept", {})
                     wait_for(lambda: active() is False and abs(ipc.get_property("time-pos") - 12) < 0.1)
+                    commands.dispatch(ipc, "seek", {"position": 15})
+                    wait_for(active)
+                    self.assertEqual(ipc.get_property("user-data/better_mpv/intro_skip_kind"), "ending")
+                    commands.dispatch(ipc, "skip_accept", {})
+                    wait_for(lambda: active() is False and abs(ipc.get_property("time-pos") - 17) < 0.1)
+                    state = read_snapshot(ipc, embedded=True, process_id=proc.pid, level_label="", night_label="")
+                    self.assertEqual(state["outro_end"], 17)
+                    ipc.command(["stop"])
+                    wait_for(lambda: not ipc.get_property("user-data/better_mpv/outro"))
                 finally:
                     ipc.close()
                     proc.terminate()

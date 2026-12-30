@@ -2276,6 +2276,43 @@ class WindowTests(unittest.TestCase):
         self.app.components.now_playing.sync()
         self.assertIsNone(self.window.property("videoSkip"))
 
+    def test_next_episode_offer_after_outro(self):
+        played = []
+        self.app.components.playback.start_play = lambda *args: played.append(args)
+        self.app.tmdb.cached = lambda show: {"title": "Очень длинное название сериала " * 8}
+        self.raw.update(embedded=True, position=780)
+        self.app.navigate("player")
+        QTest.qWait(60)
+
+        def update(**values):
+            self.raw.update(values)
+            self.app.components.now_playing.sync()
+            QTest.qWait(30)
+            return self.window.property("videoSkip")
+
+        self.assertIsNone(update(position=781))
+        self.assertIsNone(update(outro_end=780, position=779))
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            button = update(position=780)
+            self.assertEqual(button.property("text"), "Следующая серия")
+            slot = self.window.property("videoTarget")
+            self.assertTrue(slot.mapRectToScene(slot.boundingRect()).contains(
+                button.mapRectToScene(button.boundingRect())))
+            self.assertIsNone(update(position=779))
+        self.click(self.find("objectName", "video-fullscreen"))
+        button = update(intro_skip_active=True, intro_skip_kind="ending")
+        point = button.mapToScene(button.boundingRect().center()).toPoint()
+        QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        button = update(position=781, intro_skip_active=False, intro_skip_kind="")
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        self.assertFalse(played or self.commands)
+        self.assertEqual(button.property("text"), "Следующая серия")
+        self.click(button)
+        self.assertEqual([args[0] for args in played], [self.second])
+        self.assertTrue(self.window.property("cinema"))
+        self.assertIsNone(update(path=self.second))
+
     def test_skip_button_leaves_video_visible_at_all_four_corners(self):
         from video_host import overlay_region
 

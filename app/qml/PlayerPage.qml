@@ -179,20 +179,29 @@ ColumnLayout {
                     UiButton {
                         id: skipButton
                         objectName: 'skip-segment'
+                        readonly property string nextPath: !page.p.skipActive && page.p.outro_end > 0 &&
+                            page.clock.position >= page.p.outro_end ? page.p.nextPath : ''
+                        property string pressedPath: ''
                         parent: page.expanded ? page.host.videoStage : video
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         anchors.rightMargin: 16
                         // Keep the target stationary when moving the mouse wakes the controls.
                         anchors.bottomMargin: page.expanded ? page.host.transportDock.height + 40 : 20
-                        visible: page.playing && !!page.p.skipActive && page.cur.kind !== 'movie' &&
+                        visible: page.playing && (page.p.skipActive || nextPath !== '') && page.cur.kind !== 'movie' &&
                                  !!page.host?.videoTarget && !page.host.tool && !page.host.tracksOpen
                         implicitHeight: 36
                         // Keep the native cutout fixed during the press. The background still changes color.
                         scale: 1
                         glyph: 'skip_next'
-                        text: page.p.skipText || ''
-                        onClicked: app.skipAccept()
+                        text: nextPath ? T.t('Следующая серия') : (page.p.skipText || '')
+                        // A press on Skip credits must not change episodes if the outro ends before release.
+                        onPressed: pressedPath = nextPath
+                        onClicked: {
+                            if (pressedPath !== nextPath) return
+                            if (nextPath) app.playEpisode(nextPath, page.cur.showId, false)
+                            else app.skipAccept()
+                        }
                         // Paint beneath the rounded mask's edge where Qt and Windows
                         // round to different physical pixels at fractional display scales.
                         Rectangle {

@@ -105,6 +105,13 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(state["volume"], 0)
         self.assertEqual(len(state["tracks"]), 1)
 
+    def test_outro_boundary_only_applies_to_the_current_file(self):
+        values = {"path": "episode.mkv"}
+        self.ipc.get_properties = Mock(return_value=values)
+        for marker in (None, [], {"path": "previous.mkv", "finish": 98}, {"path": "episode.mkv", "finish": "nan"}):
+            values["user-data/better_mpv/outro"] = marker
+            self.assertEqual(self.player._query_state(self.ipc)["outro_end"], 0)
+
     def test_snapshot_uses_one_batch_and_filters_invalid_track_data(self):
         values = {"path": 10, "filename": False, "media-title": ["invalid"], "aid": 0,
                   "track-list": [None, {"type": "video"}, {"type": "audio", "lang": "en", "selected": 1}]}
