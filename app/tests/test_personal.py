@@ -357,9 +357,21 @@ class PersonalTests(unittest.TestCase):
         app.player_manager.extra_args = ["--volume=12"]
         self.assertEqual(volume_args()[-1], "--volume=12")
 
+    def test_old_intro_toggle_does_not_disable_embedded_prompt(self):
+        self.app.journal.save("features", {"intro": False, "tracks": False})
+        app = self.open()
+        self.assertNotIn("intro", app.features)
+        self.assertFalse(app.features["tracks"])
+        app.player_manager.video_handle = 42
+        args = app.player_manager._build_args("test", "test")
+        options = next(arg for arg in args if arg.startswith("--script-opts=")).split(",")
+        self.assertIn("intro_skip-enabled=yes", options)
+        self.assertIn("intro_skip-mode=prompt", options)
+        self.assertIn("intro_skip-show_osd=no", options)
+
     def test_settings_persist_and_disable_recording(self):
         app = self.app
-        for flag in ("online", "tracks", "record", "autoScan", "intro"):
+        for flag in ("online", "tracks", "record", "autoScan"):
             app.setFeature(flag, False)
         app.setRewind(10)
         app = self.open()
@@ -367,7 +379,6 @@ class PersonalTests(unittest.TestCase):
         self.assertEqual(app.components.preferences.resume_start(2),0)
         app.setFeature("resume", False)
         self.assertEqual(app.components.preferences.resume_start(24),0)
-        self.assertIn("intro_skip-enabled=no", " ".join(app.player_manager._build_args("test", "test")))
         self.assertFalse(app.features["tracks"])
         self.assertFalse(app.tmdb._downloads)
         new_file = Path(self.paths[0]).parent / "S03E01.mkv"

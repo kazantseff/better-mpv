@@ -395,7 +395,9 @@ ListView {
             Text {
                 textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignVCenter
-                text: (page.intro.modeLabel || '').replace('auto', T.t('Автоматически')).replace('prompt', T.t('По запросу'))
+                text: T.t('Отдельное окно mpv') + ' · ' + (page.intro.enabled
+                      ? (page.intro.modeLabel || '').replace('auto', T.t('Автоматически')).replace('prompt', T.t('По запросу'))
+                      : page.intro.enabledLabel || '')
                 color: T.muted
                 font.family: T.family
                 font.pixelSize: 13

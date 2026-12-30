@@ -201,8 +201,9 @@ def launch_arguments(exe: str, pipe: str, extra_args: list[str], settings: dict[
             continue
         if value:
             script_opts.append(value)
-    if "features" in settings:
-        script_opts.append("intro_skip-enabled=" + ("yes" if settings["features"]["intro"] else "no"))
+    if video_handle is not None:
+        # The embedded player owns the prompt. Standalone mpv keeps its script configuration.
+        script_opts.extend(("intro_skip-enabled=yes", "intro_skip-mode=prompt", "intro_skip-show_osd=no"))
     args = [
         exe, f"--input-ipc-server={pipe}", "--force-window=yes", "--idle=yes", "--resume-playback=no",
         "--script-opts=" + ",".join(script_opts)

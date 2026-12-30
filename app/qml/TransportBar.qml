@@ -135,6 +135,40 @@ RowLayout {
         enabled: Number(bar.panel.duration) > 0
         property bool dragging: false
         property string dragPath: ''
+        HoverHandler { id: seekHover }
+        Readout {
+            id: preview
+            objectName: 'seek-preview'
+            visible: seekHover.hovered && seekSlider.enabled && bar.playing &&
+                     !!bar.host && !bar.host.tool && !bar.host.tracksOpen
+            x: Math.round(seekHover.point.position.x - width / 2)
+            // Keep the entire label on the Qt side of the video boundary. A moving
+            // native window mask can reach the screen a frame before the text.
+            y: -12
+            height: 20
+            verticalAlignment: Text.AlignVCenter
+            leftPadding: 8
+            rightPadding: 8
+            color: T.panel
+            font.bold: true
+            text: {
+                if (!visible) return ''
+                if (seekSlider.dragging) return T.time(seekSlider.value)
+                // The handle's center travels between the two padded endpoints.
+                const handleWidth = seekSlider.handle.width
+                const offset = seekHover.point.position.x - seekSlider.leftPadding - handleWidth / 2
+                const span = Math.max(1, seekSlider.availableWidth - handleWidth)
+                const fraction = Math.max(0, Math.min(1, offset / span))
+                const target = seekSlider.valueAt(seekSlider.mirrored ? 1 - fraction : fraction)
+                return T.time(Math.min(target, seekSlider.to))
+            }
+            Rectangle {
+                z: -1
+                anchors.fill: parent
+                radius: 5
+                color: T.ink
+            }
+        }
         onPressedChanged: {
             if (pressed) {
                 dragPath = bar.current ? bar.current.path : ''

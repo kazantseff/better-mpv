@@ -7,6 +7,7 @@ ColumnLayout {
     readonly property var host: Window.window
     readonly property bool expanded: !!host && host.inStage
     readonly property Item videoSlot: video
+    readonly property Item videoSkip: skipButton.visible ? skipButton : null
     readonly property bool videoBlocked: subtitleEditor.visible
 
     readonly property var p: app.playerPanel
@@ -175,6 +176,34 @@ ColumnLayout {
                         Math.round(nowCol.width * 0.73), Math.max(580, (Window.height - 330) * 16 / 9))
                     Layout.preferredHeight: Math.round(Layout.preferredWidth * 9 / 16)
                     VideoGestures { anchors.fill: parent }
+                    UiButton {
+                        id: skipButton
+                        objectName: 'skip-segment'
+                        parent: page.expanded ? page.host.videoStage : video
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.rightMargin: 16
+                        // Keep the target stationary when moving the mouse wakes the controls.
+                        anchors.bottomMargin: page.expanded ? page.host.transportDock.height + 40 : 20
+                        visible: page.playing && !!page.p.skipActive && page.cur.kind !== 'movie' &&
+                                 !!page.host?.videoTarget && !page.host.tool && !page.host.tracksOpen
+                        implicitHeight: 36
+                        // Keep the native cutout fixed during the press. The background still changes color.
+                        scale: 1
+                        glyph: 'skip_next'
+                        text: page.p.skipText || ''
+                        onClicked: app.skipAccept()
+                        // Paint beneath the rounded mask's edge where Qt and Windows
+                        // round to different physical pixels at fractional display scales.
+                        Rectangle {
+                            parent: skipButton.background
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            z: -1
+                            radius: skipButton.rounding
+                            color: skipButton.background.color
+                        }
+                    }
                 }
                 Poster {
                     visible: !app.embeddedVideo && path.length > 0
@@ -342,51 +371,19 @@ ColumnLayout {
     }
 
     // ------------------------------------------------------------------
-    // Intro Skip
+    // External mpv may still have an automatic countdown.
     // ------------------------------------------------------------------
-    Rectangle {
-        visible: page.playing && app.features.intro && (!page.cur || page.cur.kind !== "movie")
-        Layout.fillWidth: true
-        implicitHeight: 56
-        radius: T.radius
-        color: page.p.skipActive ? T.tint : T.panel
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 12
-            spacing: 10
-
-            UiIcon {
-                glyph: 'skip_next'
-                size: 20
-                color: page.p.skipActive ? T.accent : T.muted
-            }
-            Text {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                text: page.p.skipActive
-                      ? 'Intro Skip · ' + (page.p.skipText || T.t('Найден фрагмент — пропустить?'))
-                      : T.t('Intro Skip · сейчас нет активного фрагмента')
-                color: page.p.skipActive ? T.ink : T.muted
-                font.family: T.family
-                font.pixelSize: 15
-                font.weight: page.p.skipActive ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-            UiButton {
-                visible: !!page.p.skipActive
-                primary: true
-                glyph: 'skip_next'
-                text: T.t('Пропустить')
-                onClicked: app.skipAccept()
-            }
-            UiButton {
-                visible: !!page.p.skipActive
-                text: T.t('Оставить')
-                onClicked: app.skipCancel()
-            }
+    RowLayout {
+        visible: page.playing && !app.embeddedVideo && !!page.p.skipActive
+        UiButton {
+            primary: true
+            glyph: 'skip_next'
+            text: page.p.skipText || ''
+            onClicked: app.skipAccept()
+        }
+        UiButton {
+            text: T.t('Оставить')
+            onClicked: app.skipCancel()
         }
     }
 

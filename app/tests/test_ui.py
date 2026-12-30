@@ -12,7 +12,7 @@ os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 if "WINDIR" in os.environ:
     os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["WINDIR"]) / "Fonts"))
 
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QUrl, qInstallMessageHandler
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QUrl, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -1094,6 +1094,7 @@ class WindowTests(unittest.TestCase):
     def test_settings_toggles_and_subtitle_preview(self):
         app = self.app
         self.click(self.find("section", "settings"))
+        self.assertFalse(any(i.property("key") == "intro" for i in walk(self.window.contentItem())))
         self.click(self.find("text", "Умное продолжение"))
         self.assertEqual(app.rewindSeconds, 0)
         self.click(self.find("text", "10 с"))
@@ -2234,6 +2235,131 @@ class WindowTests(unittest.TestCase):
         release.set()
         self.wait_for(lambda: not self.app.components.commands.active)
         self.assertEqual(self.commands, [("next_episode", {}), ("volume", {"value": 70})])
+
+    def test_optional_skip_button_over_embedded_video_and_fullscreen(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        self.assertIsNone(self.window.property("videoSkip"))
+        self.raw.update(intro_skip_active=True, intro_skip_kind="opening")
+        self.app.components.now_playing.sync()
+        button = self.find("objectName", "skip-segment")
+        self.assertEqual(button.property("text"), "Пропустить заставку")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            slot = self.find("objectName", "videoSlot")
+            bounds = button.mapRectToScene(button.boundingRect())
+            area = slot.mapRectToScene(slot.boundingRect())
+            self.assertTrue(area.contains(bounds))
+            self.assertLess(area.right() - bounds.right(), 30)
+            self.assertLess(area.bottom() - bounds.bottom(), 30)
+            slider = self.find("to", 900)
+            QTest.mouseMove(self.window, slider.mapToScene(QPointF(slider.width() - 1, 16)).toPoint())
+            preview = self.find("objectName", "seek-preview")
+            self.assertFalse(bounds.intersects(preview.mapRectToScene(QRectF(0, 0, preview.width(), preview.height()))))
+            self.assertEqual(self.window.property("videoSkip"), button)
+        self.raw.update(intro_skip_active=False, intro_skip_kind="")
+        self.app.components.now_playing.sync()
+        self.assertFalse(button.isVisible())
+        self.assertFalse(self.commands)
+        self.click(self.find("objectName", "video-fullscreen"))
+        self.raw.update(intro_skip_active=True, intro_skip_kind="ending")
+        self.app.components.now_playing.sync()
+        self.window.setProperty("controlsShown", False)
+        QTest.qWait(40)
+        self.assertTrue(button.isVisible())
+        self.assertEqual(button.property("text"), "Пропустить титры")
+        self.click(button)
+        self.assertEqual(self.commands, [("skip_accept", {})])
+        self.raw.update(default_state())
+        self.app.components.now_playing.sync()
+        self.assertIsNone(self.window.property("videoSkip"))
+
+    def test_skip_button_leaves_video_visible_at_all_four_corners(self):
+        from video_host import overlay_region
+
+        self.raw.update(embedded=True, intro_skip_active=True, intro_skip_kind="ending")
+        self.app.navigate("player")
+        QTest.qWait(50)
+        button = self.window.property("videoSkip")
+        bounds = button.mapRectToScene(button.boundingRect()).toRect()
+        radius = button.property("rounding")
+        for scale in (1.0, 1.25, 1.5, 2.0):
+            hole = overlay_region(bounds, radius, scale)
+            self.assertEqual(hole.boundingRect(), bounds)
+            self.assertTrue(hole.contains(bounds.center()))
+            for corner in (bounds.topLeft(), bounds.topRight(), bounds.bottomLeft(), bounds.bottomRight()):
+                self.assertFalse(hole.contains(corner))
+        QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, bounds.center())
+        QTest.qWait(130)
+        self.assertTrue(button.property("down"))
+        self.assertEqual(button.mapRectToScene(button.boundingRect()).toRect(), bounds)
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, bounds.center())
+        self.assertEqual(self.commands, [("skip_accept", {})])
+
+    def test_seek_preview_follows_pointer_without_seeking(self):
+        self.raw.update(embedded=True, duration=7500, position=1200, paused=True)
+        self.app.navigate("player")
+        QTest.qWait(40)
+        slider = self.find("to", 7500)
+
+        def hover(x):
+            point = slider.mapToScene(QPointF(x, slider.height() / 2)).toPoint()
+            QTest.mouseMove(self.window, point)
+            preview = self.find("objectName", "seek-preview")
+            self.assertIsNone(self.window.property("videoOverlay"))
+            bounds = preview.mapRectToScene(QRectF(0, 0, preview.width(), preview.height()))
+            clip = self.window.property("videoClip")
+            target = self.window.property("videoTarget")
+            video = target.mapRectToScene(target.boundingRect()).intersected(clip.mapRectToScene(clip.boundingRect()))
+            self.assertGreater(bounds.top(), video.bottom())
+            self.assertAlmostEqual(bounds.center().x(), point.x(), delta=1)
+            self.assertLess(bounds.bottom(), point.y())
+            self.assertEqual(slider.property("value"), 1200)
+            self.assertFalse(self.commands)
+            return point, preview.property("text")
+
+        self.assertEqual(hover(1)[1], "0:00")
+        self.assertEqual(hover(slider.width() - 1)[1], "2:05:00")
+        preview = self.find("objectName", "seek-preview")
+        QTest.mouseMove(self.window, slider.mapToScene(QPointF(0, -5)).toPoint())
+        self.assertFalse(preview.isVisible())
+
+        def sweep():
+            for fraction in (0.25, 0.55, 0.88, 0.69, 0.36, 0.12):
+                hover(slider.width() * fraction)
+
+        sweep()
+        self.click(self.find("objectName", "video-pip"))
+        sweep()
+        self.click(self.find("objectName", "video-pip"))
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        self.click(self.find("objectName", "video-fullscreen"))
+        sweep()
+        point, timestamp = hover(slider.width() * 0.73)
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        self.assertEqual([name for name, _ in self.commands], ["seek"])
+        minutes, seconds = divmod(int(self.commands[0][1]["position"]), 60)
+        self.assertEqual(timestamp, f"{minutes // 60}:{minutes % 60:02}:{seconds:02}")
+
+    def test_seek_preview_updates_for_changed_and_unknown_duration(self):
+        self.raw.update(embedded=True, paused=True)
+        self.app.navigate("player")
+        QTest.qWait(40)
+        slider = self.find("to", 900)
+        point = slider.mapToScene(QPointF(slider.width() - 1, slider.height() / 2)).toPoint()
+        QTest.mouseMove(self.window, point)
+        preview = self.find("objectName", "seek-preview")
+        self.assertEqual(preview.property("text"), "15:00")
+        self.raw.update(duration=3599.96)
+        self.app.components.now_playing.sync()
+        self.assertEqual(preview.property("text"), "59:59")
+        self.raw.update(duration=0)
+        self.app.components.now_playing.sync()
+        self.assertFalse(preview.isVisible())
+        self.assertIsNone(self.window.property("videoOverlay"))
+        self.assertFalse(self.commands)
 
     def test_seek_commits_once_on_release(self):
         self.app.navigate("player")
