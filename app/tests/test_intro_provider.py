@@ -1,12 +1,20 @@
-"""Standalone mpv helper uses the same bounded reads as the desktop app."""
+"""Intro detection, optional playback prompts and bounded provider reads."""
 import importlib.util
 import io
+import os
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
 from network_io import JSON_LIMIT
+from playback.commands import PlayerCommands, launch_arguments
+from playback.ipc import MpvIpc
 
 script = Path(__file__).resolve().parents[2] / "mpv/intro_skip/intro_skip_helper.py"
 spec = importlib.util.spec_from_file_location("intro_skip_helper", script)
@@ -15,6 +23,55 @@ spec.loader.exec_module(helper)
 
 
 class IntroProviderTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("BETTER_MPV_MPV_EXE"), "requires Windows mpv")
+    def test_embedded_prompt_waits_for_acceptance_and_returns_after_seek(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "S01E01.y4m"
+            media.write_bytes(b"YUV4MPEG2 W16 H16 F25:1 Ip A1:1 C420jpeg\n" + (b"FRAME\n" + bytes(384)) * 500)
+            provider = root / "timestamps.py"
+            provider.write_text("""print('{"ok":true,"intervals":[{"kind":"opening","start":1,"end":12}]}')""")
+            lua = script.parents[1] / "scripts" / "intro_skip.lua"
+            pipe = r"\\.\pipe\intro-" + uuid.uuid4().hex
+            # Use the embedded script options with null playback and no user configuration.
+            args = launch_arguments(os.environ["BETTER_MPV_MPV_EXE"], pipe, [
+                "--no-config", "--no-load-scripts", "--vo=null", "--force-window=no", "--ao=null", "--pause",
+                f"--script={lua}", f"--script-opts=intro_skip-python_exe={sys.executable},intro_skip-helper_path={provider}",
+                str(media),
+            ], {}, video_handle=1)
+            ipc = MpvIpc(pipe)
+            commands = PlayerCommands({})
+
+            def wait_for(condition):
+                deadline = time.monotonic() + 6
+                while not condition():
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.05)
+
+            def active():
+                return ipc.get_property("user-data/better_mpv/intro_skip_active")
+
+            with subprocess.Popen(args, cwd=root, creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+                try:
+                    ipc.connect(6)
+                    wait_for(lambda: ipc.get_property("duration") == 20)
+                    commands.dispatch(ipc, "seek", {"position": 2})
+                    wait_for(active)
+                    commands.dispatch(ipc, "pause", {"paused": False})
+                    wait_for(lambda: ipc.get_property("time-pos") >= 5)
+                    commands.dispatch(ipc, "pause", {"paused": True})
+                    self.assertLess(ipc.get_property("time-pos"), 12)
+                    self.assertTrue(active())
+                    commands.dispatch(ipc, "seek", {"position": 0})
+                    wait_for(lambda: active() is False)
+                    commands.dispatch(ipc, "seek", {"position": 3})
+                    wait_for(active)
+                    commands.dispatch(ipc, "skip_accept", {})
+                    wait_for(lambda: active() is False and abs(ipc.get_property("time-pos") - 12) < 0.1)
+                finally:
+                    ipc.close()
+                    proc.terminate()
+
     def test_limit_is_enforced_before_decoding(self):
         self.assertEqual(helper.JSON_LIMIT, JSON_LIMIT)
         with patch.object(helper, "JSON_LIMIT", 4), patch("urllib.request.urlopen") as fetch:

@@ -1,4 +1,4 @@
--- Skip openings, recaps and credits automatically.
+-- Offer openings, recaps and credits in BetterMPV. Standalone mpv can also count down.
 --
 -- Request timestamps through intro_skip_helper.py.
 -- Series use TheIntroDB with a TMDB ID.
@@ -85,6 +85,7 @@ local function parse_categories()
 end
 
 local SKIP_CATEGORIES = parse_categories()
+local MANUAL = tostring(options.mode):lower() == "prompt"
 
 local function normalize_path(path)
     return (tostring(path or ""):gsub("\\", "/"):lower())
@@ -232,12 +233,22 @@ local function close_prompt(clear_osd)
     session.last_osd_second = nil
     clear_prompt_bindings()
     publish_prompt()
-    if clear_osd then
+    if clear_osd and options.show_osd then
         mp.osd_message("", 0)
     end
 end
 
+local function inside(interval, pos)
+    return pos ~= nil and pos >= interval["start"] and pos < interval["end"]
+end
+
 local function skip_interval(interval, index)
+    -- A seek can leave the interval between a desktop snapshot and a click.
+    if MANUAL and not inside(interval, get_number("time-pos", nil)) then
+        session.consumed[index] = nil
+        close_prompt(true)
+        return
+    end
     local duration = get_number("duration", 0) or 0
     local target = tonumber(interval["end"]) or 0
     if duration > 0 and target >= duration then
@@ -267,7 +278,7 @@ end
 
 local function start_prompt(index, interval, now)
     session.consumed[index] = true
-    local auto = tostring(options.mode):lower() ~= "prompt"
+    local auto = not MANUAL
     local countdown_ms = math.max(300, tonumber(options.countdown_ms) or 2000)
     session.prompt = {
         index = index,
@@ -314,9 +325,16 @@ local function update_prompt(now, paused)
         return
     end
 
-    local pos = get_number("time-pos", 0) or 0
+    local pos = get_number("time-pos", nil)
     local interval = prompt.interval
-    if pos >= (tonumber(interval["end"]) or 0) - 0.15 then
+    if MANUAL then
+        if not inside(interval, pos) then
+            session.consumed[prompt.index] = nil
+            close_prompt(true)
+        end
+        return
+    end
+    if pos and pos >= interval["end"] - 0.15 then
         close_prompt(true)
         return
     end
@@ -358,10 +376,10 @@ local function tick()
 
     if session.prompt then
         update_prompt(now, paused)
-        return
+        if session.prompt then return end
     end
 
-    if paused or #session.intervals == 0 then
+    if (paused and not MANUAL) or #session.intervals == 0 then
         return
     end
 
@@ -371,10 +389,12 @@ local function tick()
     end
 
     for index, interval in ipairs(session.intervals) do
+        if MANUAL and not inside(interval, pos) then
+            session.consumed[index] = nil
+        end
         if not session.consumed[index] and SKIP_CATEGORIES[interval.kind] then
-            local start_t = tonumber(interval["start"]) or 0
-            local end_t = tonumber(interval["end"]) or 0
-            if pos >= start_t - 0.35 and pos < end_t - 0.8 then
+            if (MANUAL and inside(interval, pos)) or
+                (not MANUAL and pos >= interval["start"] - 0.35 and pos < interval["end"] - 0.8) then
                 start_prompt(index, interval, now)
                 break
             end
@@ -486,6 +506,7 @@ local function fetch_intervals(generation, path, info)
     end
 end
 
+mp.register_event("end-file", reset_session)
 mp.register_event("file-loaded", function()
     reset_session()
 

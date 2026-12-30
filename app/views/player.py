@@ -7,7 +7,7 @@ from media import PlaybackLink
 from metadata import CachedMetadata, MetadataReader
 from playback import PlayerState
 from views import CurrentFileView, NextEpisodeView, PlayerDisplay, PlayerView, TrackView
-from views.formatting import fmt_time, hue_for, initials, kind_label, lang_label, local_file_url
+from views.formatting import fmt_time, hue_for, initials, lang_label, local_file_url
 from views.shows import EMPTY_EPISODE, category_label, episode_fields, episode_title
 
 def _track_view(track: dict[str, Any], index: int) -> TrackView:
@@ -38,6 +38,11 @@ def with_position(view: PlayerView, value: Any) -> PlayerView:
     updated["remainingText"] = f"−{fmt_time(remaining)}"
     return updated
 
+SKIP_LABELS = {
+    "opening": "Пропустить заставку", "recap": "Пропустить повтор", "ending": "Пропустить титры",
+    "preview": "Пропустить анонс"
+}
+
 def _player_controls(raw: PlayerState) -> PlayerView:
     running = bool(raw.get("running"))
     idle = bool(raw.get("idle"))
@@ -55,7 +60,7 @@ def _player_controls(raw: PlayerState) -> PlayerView:
     volume = max(0.0, float(raw.get("volume") or 0.0))
     volume_int = int(round(volume))
     skip_kind = str(raw.get("intro_skip_kind") or "")
-    skip_text = tr("Найден фрагмент: {} — пропустить?").format(kind_label(skip_kind)) if skip_active else ""
+    skip_text = tr(SKIP_LABELS.get(skip_kind, "Пропустить")) if skip_active else ""
     subs_selected = any(track["selected"] for track in subtitle_tracks)
     controls = PlayerDisplay(
         playerState="playing" if playing else ("idle" if running else "stopped"), hasCurrent=playing, current=None,

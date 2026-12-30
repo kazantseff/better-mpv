@@ -28,7 +28,7 @@ class VideoHost(QObject):
         enable.argtypes = [wintypes.HWND, wintypes.BOOL]
         enable.restype = wintypes.BOOL
         enable(self.handle, False)
-        self._last: tuple[QRect, QRect, QRect | None, float] | None = None
+        self._last: tuple[QRect, QRect, tuple[QRect, ...], float] | None = None
         window.afterAnimating.connect(self.sync)
 
     def _hide_controls(self):
@@ -71,9 +71,10 @@ class VideoHost(QObject):
             self.surface.hide()
             self._last = None
             return
-        overlay = win.property("videoOverlay")
-        cutout = overlay.mapRectToScene(overlay.boundingRect()).toAlignedRect() if overlay else None
-        geometry = (rect, visible, cutout, win.devicePixelRatio())
+        overlays = (win.property("videoOverlay"), win.property("videoSkip"))
+        cutouts = tuple(item.mapRectToScene(item.boundingRect()).toAlignedRect() for item in overlays if item)
+        scale = win.devicePixelRatio()
+        geometry = (rect, visible, cutouts, scale)
         if geometry == self._last:
             return
         self._last = geometry
@@ -81,8 +82,11 @@ class VideoHost(QObject):
             self.surface.setGeometry(rect)
         # Native children ignore Flickable clipping. Crop, never rescale, at
         # the viewport edge and underneath the fullscreen transport controls.
-        region = QRegion() if visible == rect else QRegion(visible.translated(-rect.topLeft()))
-        if cutout:
-            region = QRegion(visible).subtracted(QRegion(cutout)).translated(-rect.topLeft())
-        self.surface.setMask(region)
+        region = QRegion() if visible == rect and not cutouts else QRegion(visible)
+        for cutout in cutouts:
+            # At fractional DPI, Windows rounds the child origin and its local mask separately.
+            if not scale.is_integer():
+                cutout = cutout.adjusted(-1, -1, 1, 1)
+            region = region.subtracted(QRegion(cutout))
+        self.surface.setMask(region.translated(-rect.topLeft()))
         self.surface.show()

@@ -70,6 +70,8 @@ ApplicationWindow {
     property bool controlsShown: true
     property bool tracksOpen: false
     readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : (pages.item?.seekPreview ?? null)
+    readonly property Item videoSkip: pages.item?.videoSkip ?? null
+    readonly property Item videoStage: stage
     readonly property bool live: app.page === 'player' && app.embeddedVideo
     readonly property Item videoTarget: !live || app.playerBusy || folders.visible || picks.visible ||
         !pages.item || pages.item.videoBlocked ? null : mini ? unobscured : cinema ? stage : (pages.item.videoSlot ?? null)
@@ -260,6 +262,7 @@ ApplicationWindow {
         required property Component page
         readonly property Item videoSlot: content.item?.videoSlot ?? null
         readonly property Item seekPreview: content.item?.seekPreview ?? null
+        readonly property Item videoSkip: content.item?.videoSkip ?? null
         readonly property bool videoBlocked: !!content.item?.videoBlocked
         clip: true
         contentWidth: width

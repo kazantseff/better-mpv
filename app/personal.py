@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import i18n
-from config import parse_bool
 from desktop import CatalogState, ViewState, WindowContext, WindowEvents
 from i18n import tr
 from journal import Journal
@@ -35,10 +34,10 @@ class Preferences:
         self.defaults = dict(series=True, anime=True, autoScan=True, tracks=True, record=True, progress=True,
                              online=True, spoilers=False, filters=True, collections=True, marks=True, movie=True,
                              recent=True, history=True, stats=True, storage=True, resume=True, levels=False,
-                             custom=bool(self.options.get("sub_style")),
-                             intro=parse_bool(self.settings["intro"].get("enabled"), True), blur=True, night=True,
-                             sleep=True, continuePage=True, shortcuts=True)
+                             custom=bool(self.options.get("sub_style")), blur=True, night=True, sleep=True,
+                             continuePage=True, shortcuts=True)
         self.settings["features"] = self.defaults | self.options.get("features", {})
+        self.settings["features"].pop("intro", None)
 
     @property
     def options(self) -> dict[str, Any]:
@@ -175,8 +174,6 @@ class SettingsController:
         if key == "levels":
             self.state.session.level_path = ""
             self.styles.sync_levels(self.state.session.raw)
-        if key == "intro" and self.state.session.raw.get("running"):
-            self.window.events.toast.emit(tr("Настройка вступит в силу после перезапуска mpv"), "info")
 
     def set_language(self, code):
         if code not in ("ru", "en") or code == self.preferences.language_id:
