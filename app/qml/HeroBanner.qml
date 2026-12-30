@@ -15,7 +15,8 @@ Rectangle {
     readonly property bool compact: width < 1100 || Window.height < 760
     readonly property int inset: home ? Window.window.sideGap : 16
     readonly property int header: home ? Window.window.headerHeight : 0
-    readonly property int copyWidth: Math.min(700, width * (compact ? 0.58 : 0.52))
+    readonly property bool frameArt: detail && !!show?.backdropUrl
+    readonly property int copyWidth: Math.min(700, width * (frameArt ? 0.48 : compact ? 0.58 : 0.52))
 
     function cap(text) {
         var s = String(text || '')
@@ -33,7 +34,8 @@ Rectangle {
     }
 
     readonly property int baseHeight: home ? Math.round(Window.height * (hasShelf ? 0.60 : 0.86))
-                                           : preview ? Math.min(540, width * 0.47) : 320
+                                           : preview ? Math.min(540, width * 0.47)
+                                           : frameArt ? Math.max(320, Math.min(width * 0.375, Window.height * 0.52)) : 320
     color: T.bg
     implicitHeight: Math.max(baseHeight, header + contentCol.implicitHeight + (compact ? 28 : 64))
 
@@ -42,6 +44,7 @@ Rectangle {
         artwork: root.show?.backdropUrl || ''
         poster: root.show?.posterUrl || ''
         header: root.home
+        frameArt: root.frameArt
     }
 
     MouseArea {

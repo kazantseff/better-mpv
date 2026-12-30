@@ -7,19 +7,24 @@ Item {
     property url artwork
     property url poster
     property bool header: false
+    property bool frameArt: false
     readonly property bool posterOnly: !artwork.toString() || still.status === Image.Error
     clip: true
 
     Image {
         id: still
         objectName: 'backdrop-image'
-        anchors.fill: parent
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        width: scene.frameArt ? parent.width * 2 / 3 : parent.width
+        height: parent.height
         source: scene.visible ? scene.artwork : ''
         // Keep native pixels until final display. Bound large decodes in steps during resize.
         readonly property int nativeWidth: app.artworkWidth(source)
         readonly property int budget: Math.max(2048, Math.ceil(width * Screen.devicePixelRatio / 512) * 512)
         sourceSize.width: Math.min(nativeWidth || 3840, budget, 3840)
-        fillMode: Image.PreserveAspectCrop
+        fillMode: scene.frameArt ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+        horizontalAlignment: scene.frameArt ? Image.AlignRight : Image.AlignHCenter
         asynchronous: true
         opacity: status === Image.Ready ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: T.speedSlow } }
@@ -50,7 +55,35 @@ Item {
         sourceSize.width: Math.ceil(width * Screen.devicePixelRatio / 128) * 128
         asynchronous: true
     }
+    // Fade only the edges of the actual picture, even on very wide windows.
+    Item {
+        visible: scene.frameArt && !scene.posterOnly
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        width: still.paintedWidth
+        height: still.paintedHeight
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: T.bg }
+                GradientStop { position: 0.12; color: Qt.alpha(T.bg, 0.94) }
+                GradientStop { position: 0.22; color: Qt.alpha(T.bg, 0.73) }
+                GradientStop { position: 0.36; color: Qt.alpha(T.bg, 0) }
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: T.bg }
+                GradientStop { position: 0.09; color: Qt.alpha(T.bg, 0) }
+                GradientStop { position: 0.84; color: Qt.alpha(T.bg, 0) }
+                GradientStop { position: 1; color: T.bg }
+            }
+        }
+    }
     Rectangle {
+        visible: !scene.frameArt || scene.posterOnly
         anchors.fill: parent
         gradient: Gradient {
             orientation: Gradient.Horizontal
@@ -61,6 +94,7 @@ Item {
         }
     }
     Rectangle {
+        visible: !scene.frameArt || scene.posterOnly
         anchors.fill: parent
         gradient: Gradient {
             GradientStop { position: 0; color: Qt.alpha(T.bg, scene.header ? 0.94 : 1) }
