@@ -11,7 +11,8 @@ RowLayout {
     readonly property bool mini: !!host && host.mini
     readonly property bool expanded: !!host && host.cinema
     readonly property var current: panel.current
-    readonly property Item seekPreview: preview.visible ? preview : null
+    // Text.boundingRect() excludes the padding that must also stay above native video.
+    readonly property Item seekPreview: preview.visible ? previewBackground : null
     spacing: 2
 
     component TransportButton: IconButton {
@@ -161,6 +162,7 @@ RowLayout {
                 return T.time(Math.min(target, seekSlider.to))
             }
             Rectangle {
+                id: previewBackground
                 z: -1
                 anchors.fill: parent
                 radius: 5
