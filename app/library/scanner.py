@@ -17,6 +17,7 @@ _EXTRA_WORD_RE = re.compile(r"(?<![^\W_])(?:ncop|nced|creditless|textless|clean[
                             r"|trailer|teaser|preview|pv|cm|menu)\d*(?![^\W_])")
 _SEASON_S_RE = re.compile(r"^(?:season[\s_-]*\d+|s\d{1,2})$", re.IGNORECASE)
 _CYRILLIC_SEASON_RE = re.compile(r"сезон", re.IGNORECASE)
+_DASH_EPISODE = r"\s-\s(\d+)\s*(?=[.(\[]|$)"
 
 def file_basename(path: Any) -> str:
     text = str(path or "")
@@ -72,6 +73,16 @@ def episode_folders(path: Any) -> tuple[str, str, str]:
     folder = file_basename(parent)
     return (parent, split_dir(parent), folder) if is_season_dir_name(folder) else (parent, parent, "")
 
+def _numbered_release_season(folder: str, prefix: str) -> int | None:
+    # In "Title 2 - 01", the 2 may belong to the title itself.
+    match = re.fullmatch(r"(.+)\s+(\d{1,2})", prefix.strip())
+    if not match:
+        return None
+    title = re.sub(r"(?:\s*\[[^\[\]]*\])+$", "", folder.strip())
+    if match[1].rstrip().casefold() == title.casefold():
+        return int(match[2]) or None
+    return None
+
 def parse_episode_info(path: Any) -> dict[str, Any]:
     parent, show_dir, season_folder = episode_folders(path)
     show = show_dir or parent
@@ -86,13 +97,14 @@ def parse_episode_info(path: Any) -> dict[str, Any]:
         episode = _ordinal(match[2]) or None
 
     if not episode:
-        patterns = (r"(?:^|[\s._\-])ep?(\d+)", r"\s-\s(\d+)\s*(?=[.(\[]|$)", r"[\s_\-](\d{2,3})\s*[\(\[]",
-                    r"\[(\d{1,3})\]")
+        patterns = (r"(?:^|[\s._\-])ep?(\d+)", _DASH_EPISODE, r"[\s_\-](\d{2,3})\s*[\(\[]", r"\[(\d{1,3})\]")
         for pattern in patterns:
             found = re.search(pattern, name)
             if found:
                 episode = _ordinal(found[1]) or None
                 if episode:
+                    if pattern == _DASH_EPISODE and not season_folder and not match:
+                        season = _numbered_release_season(file_basename(show), name[:found.start()])
                     break
     return dict(dir=parent, show_dir=show, season_dir=parent, title=file_basename(show), season=season, episode=episode)
 
