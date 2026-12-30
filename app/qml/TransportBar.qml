@@ -11,6 +11,7 @@ RowLayout {
     readonly property bool mini: !!host && host.mini
     readonly property bool expanded: !!host && host.cinema
     readonly property var current: panel.current
+    readonly property Item seekPreview: preview.visible ? preview : null
     spacing: 2
 
     component TransportButton: IconButton {
@@ -135,6 +136,37 @@ RowLayout {
         enabled: Number(bar.panel.duration) > 0
         property bool dragging: false
         property string dragPath: ''
+        HoverHandler { id: seekHover }
+        Readout {
+            id: preview
+            objectName: 'seek-preview'
+            visible: seekHover.hovered && seekSlider.enabled && bar.playing &&
+                     !!bar.host && !bar.host.tool && !bar.host.tracksOpen
+            x: Math.round(seekHover.point.position.x - width / 2)
+            y: -height - 2
+            padding: 5
+            leftPadding: 9
+            rightPadding: 9
+            color: T.panel
+            font.bold: true
+            text: {
+                if (!visible) return ''
+                if (seekSlider.dragging) return T.time(seekSlider.value)
+                // The handle's center travels between the two padded endpoints.
+                const handleWidth = seekSlider.handle.width
+                const offset = seekHover.point.position.x - seekSlider.leftPadding - handleWidth / 2
+                const span = Math.max(1, seekSlider.availableWidth - handleWidth)
+                const fraction = Math.max(0, Math.min(1, offset / span))
+                const target = seekSlider.valueAt(seekSlider.mirrored ? 1 - fraction : fraction)
+                return T.time(Math.min(target, seekSlider.to))
+            }
+            Rectangle {
+                z: -1
+                anchors.fill: parent
+                radius: 5
+                color: T.ink
+            }
+        }
         onPressedChanged: {
             if (pressed) {
                 dragPath = bar.current ? bar.current.path : ''

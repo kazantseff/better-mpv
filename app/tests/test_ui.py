@@ -2235,6 +2235,54 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not self.app.components.commands.active)
         self.assertEqual(self.commands, [("next_episode", {}), ("volume", {"value": 70})])
 
+    def test_seek_preview_follows_pointer_without_seeking(self):
+        self.raw.update(embedded=True, duration=7500, position=1200, paused=True)
+        self.app.navigate("player")
+        QTest.qWait(40)
+        slider = self.find("to", 7500)
+
+        def hover(x):
+            point = slider.mapToScene(QPointF(x, slider.height() / 2)).toPoint()
+            QTest.mouseMove(self.window, point)
+            preview = self.find("objectName", "seek-preview")
+            self.assertEqual(self.window.property("videoOverlay"), preview)
+            bounds = preview.mapRectToScene(preview.boundingRect())
+            self.assertAlmostEqual(bounds.center().x(), point.x(), delta=1)
+            self.assertLess(bounds.bottom(), point.y())
+            self.assertEqual(slider.property("value"), 1200)
+            self.assertFalse(self.commands)
+            return point, preview.property("text")
+
+        self.assertEqual(hover(1)[1], "0:00")
+        self.assertEqual(hover(slider.width() - 1)[1], "2:05:00")
+        QTest.mouseMove(self.window, slider.mapToScene(QPointF(0, -5)).toPoint())
+        self.assertIsNone(self.window.property("videoOverlay"))
+
+        self.click(self.find("objectName", "video-fullscreen"))
+        point, timestamp = hover(slider.width() * 0.73)
+        QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point)
+        self.assertEqual([name for name, _ in self.commands], ["seek"])
+        minutes, seconds = divmod(int(self.commands[0][1]["position"]), 60)
+        self.assertEqual(timestamp, f"{minutes // 60}:{minutes % 60:02}:{seconds:02}")
+
+    def test_seek_preview_updates_for_changed_and_unknown_duration(self):
+        self.raw.update(embedded=True, paused=True)
+        self.app.navigate("player")
+        QTest.qWait(40)
+        slider = self.find("to", 900)
+        point = slider.mapToScene(QPointF(slider.width() - 1, slider.height() / 2)).toPoint()
+        QTest.mouseMove(self.window, point)
+        preview = self.find("objectName", "seek-preview")
+        self.assertEqual(preview.property("text"), "15:00")
+        self.raw.update(duration=3599.96)
+        self.app.components.now_playing.sync()
+        self.assertEqual(preview.property("text"), "59:59")
+        self.raw.update(duration=0)
+        self.app.components.now_playing.sync()
+        self.assertFalse(preview.isVisible())
+        self.assertIsNone(self.window.property("videoOverlay"))
+        self.assertFalse(self.commands)
+
     def test_seek_commits_once_on_release(self):
         self.app.navigate("player")
         QTest.qWait(40)

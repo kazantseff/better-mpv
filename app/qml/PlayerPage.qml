@@ -7,6 +7,7 @@ ColumnLayout {
     readonly property var host: Window.window
     readonly property bool expanded: !!host && host.inStage
     readonly property Item videoSlot: video
+    readonly property Item seekPreview: transport.seekPreview
     readonly property bool videoBlocked: subtitleEditor.visible
 
     readonly property var p: app.playerPanel
@@ -252,6 +253,7 @@ ColumnLayout {
             }
 
             TransportBar {
+                id: transport
                 parent: page.expanded ? page.host.transportDock : nowCol
                 Layout.fillWidth: true
                 panel: page.p
