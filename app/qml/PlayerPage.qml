@@ -188,9 +188,21 @@ ColumnLayout {
                         visible: page.playing && !!page.p.skipActive && page.cur.kind !== 'movie' &&
                                  !!page.host?.videoTarget && !page.host.tool && !page.host.tracksOpen
                         implicitHeight: 36
+                        // Keep the native cutout fixed during the press. The background still changes color.
+                        scale: 1
                         glyph: 'skip_next'
                         text: page.p.skipText || ''
                         onClicked: app.skipAccept()
+                        // Paint beneath the rounded mask's edge where Qt and Windows
+                        // round to different physical pixels at fractional display scales.
+                        Rectangle {
+                            parent: skipButton.background
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            z: -1
+                            radius: skipButton.rounding
+                            color: skipButton.background.color
+                        }
                     }
                 }
                 Poster {

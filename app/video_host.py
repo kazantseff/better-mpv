@@ -1,11 +1,26 @@
 """One native mpv child surface for the lifetime of the Qt Quick window."""
 
 import ctypes
+import math
 from ctypes import wintypes
 
 from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QRegion, QWindow
 from PySide6.QtQuick import QQuickWindow
+
+def overlay_region(rect: QRect, radius: int, scale: float) -> QRegion:
+    radius = min(radius, rect.width() // 2, rect.height() // 2)
+    if radius <= 0:
+        # At fractional DPI, Windows rounds the child origin and its local mask separately.
+        return QRegion(rect if scale.is_integer() else rect.adjusted(-1, -1, 1, 1))
+    # Sample the arc at pixel centers and mirror it. Qt's polygon conversion
+    # rounds opposite edges differently and can leave a square corner visible.
+    region = QRegion(rect.adjusted(0, radius, 0, -radius))
+    for row in range(radius):
+        inset = round(radius - math.sqrt(radius**2 - (radius - row - 0.5)**2))
+        for y in (rect.top() + row, rect.bottom() - row):
+            region |= QRegion(rect.left() + inset, y, rect.width() - 2 * inset, 1)
+    return region
 
 class VideoHost(QObject):
     def __init__(self, window: QQuickWindow):
@@ -28,7 +43,7 @@ class VideoHost(QObject):
         enable.argtypes = [wintypes.HWND, wintypes.BOOL]
         enable.restype = wintypes.BOOL
         enable(self.handle, False)
-        self._last: tuple[QRect, QRect, tuple[QRect, ...], float] | None = None
+        self._last: tuple[QRect, QRect, tuple[tuple[QRect, int], ...], float] | None = None
         window.afterAnimating.connect(self.sync)
 
     def _hide_controls(self):
@@ -72,7 +87,8 @@ class VideoHost(QObject):
             self._last = None
             return
         overlays = (win.property("videoOverlay"), win.property("videoSkip"))
-        cutouts = tuple(item.mapRectToScene(item.boundingRect()).toAlignedRect() for item in overlays if item)
+        cutouts = tuple((item.mapRectToScene(item.boundingRect()).toRect(), item.property("rounding") or 0)
+                        for item in overlays if item)
         scale = win.devicePixelRatio()
         geometry = (rect, visible, cutouts, scale)
         if geometry == self._last:
@@ -83,10 +99,7 @@ class VideoHost(QObject):
         # Native children ignore Flickable clipping. Crop, never rescale, at
         # the viewport edge and underneath the fullscreen transport controls.
         region = QRegion() if visible == rect and not cutouts else QRegion(visible)
-        for cutout in cutouts:
-            # At fractional DPI, Windows rounds the child origin and its local mask separately.
-            if not scale.is_integer():
-                cutout = cutout.adjusted(-1, -1, 1, 1)
-            region = region.subtracted(QRegion(cutout))
+        for cutout, radius in cutouts:
+            region = region.subtracted(overlay_region(cutout, radius, scale))
         self.surface.setMask(region.translated(-rect.topLeft()))
         self.surface.show()

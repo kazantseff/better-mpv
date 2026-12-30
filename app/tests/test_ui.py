@@ -2276,6 +2276,28 @@ class WindowTests(unittest.TestCase):
         self.app.components.now_playing.sync()
         self.assertIsNone(self.window.property("videoSkip"))
 
+    def test_skip_button_leaves_video_visible_at_all_four_corners(self):
+        from video_host import overlay_region
+
+        self.raw.update(embedded=True, intro_skip_active=True, intro_skip_kind="ending")
+        self.app.navigate("player")
+        QTest.qWait(50)
+        button = self.window.property("videoSkip")
+        bounds = button.mapRectToScene(button.boundingRect()).toRect()
+        radius = button.property("rounding")
+        for scale in (1.0, 1.25, 1.5, 2.0):
+            hole = overlay_region(bounds, radius, scale)
+            self.assertEqual(hole.boundingRect(), bounds)
+            self.assertTrue(hole.contains(bounds.center()))
+            for corner in (bounds.topLeft(), bounds.topRight(), bounds.bottomLeft(), bounds.bottomRight()):
+                self.assertFalse(hole.contains(corner))
+        QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, bounds.center())
+        QTest.qWait(130)
+        self.assertTrue(button.property("down"))
+        self.assertEqual(button.mapRectToScene(button.boundingRect()).toRect(), bounds)
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, bounds.center())
+        self.assertEqual(self.commands, [("skip_accept", {})])
+
     def test_seek_preview_follows_pointer_without_seeking(self):
         self.raw.update(embedded=True, duration=7500, position=1200, paused=True)
         self.app.navigate("player")
