@@ -69,7 +69,7 @@ ApplicationWindow {
     property bool restoreMaximized: false
     property bool controlsShown: true
     property bool tracksOpen: false
-    readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : (pages.item?.seekPreview ?? null)
+    readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
     readonly property Item videoSkip: pages.item?.videoSkip ?? null
     readonly property Item videoStage: stage
     readonly property bool live: app.page === 'player' && app.embeddedVideo
@@ -261,7 +261,6 @@ ApplicationWindow {
         id: scroller
         required property Component page
         readonly property Item videoSlot: content.item?.videoSlot ?? null
-        readonly property Item seekPreview: content.item?.seekPreview ?? null
         readonly property Item videoSkip: content.item?.videoSkip ?? null
         readonly property bool videoBlocked: !!content.item?.videoBlocked
         clip: true
@@ -307,13 +306,16 @@ ApplicationWindow {
             objectName: 'cinemaBar'
             anchors.bottom: parent.bottom
             width: parent.width
-            height: dock.implicitHeight + 12
+            // Reserve the same space above the seek bar as in the windowed player.
+            height: dock.implicitHeight + 18
             color: T.panel
             visible: win.controlsShown || win.tracksOpen || !!win.tool
             MouseArea { anchors.fill: parent }
             ColumnLayout {
                 id: dock
-                anchors.centerIn: parent
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 4
                 width: parent.width - 36
             }
         }

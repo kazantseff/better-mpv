@@ -12,7 +12,7 @@ os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 if "WINDIR" in os.environ:
     os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["WINDIR"]) / "Fonts"))
 
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QUrl, qInstallMessageHandler
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QUrl, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -2256,9 +2256,8 @@ class WindowTests(unittest.TestCase):
             self.assertLess(area.bottom() - bounds.bottom(), 30)
             slider = self.find("to", 900)
             QTest.mouseMove(self.window, slider.mapToScene(QPointF(slider.width() - 1, 16)).toPoint())
-            preview = self.window.property("videoOverlay")
-            self.assertIsNotNone(preview)
-            self.assertFalse(bounds.intersects(preview.mapRectToScene(preview.boundingRect())))
+            preview = self.find("objectName", "seek-preview")
+            self.assertFalse(bounds.intersects(preview.mapRectToScene(QRectF(0, 0, preview.width(), preview.height()))))
             self.assertEqual(self.window.property("videoSkip"), button)
         self.raw.update(intro_skip_active=False, intro_skip_kind="")
         self.app.components.now_playing.sync()
@@ -2287,10 +2286,12 @@ class WindowTests(unittest.TestCase):
             point = slider.mapToScene(QPointF(x, slider.height() / 2)).toPoint()
             QTest.mouseMove(self.window, point)
             preview = self.find("objectName", "seek-preview")
-            overlay = self.window.property("videoOverlay")
-            bounds = overlay.mapRectToScene(overlay.boundingRect())
-            self.assertEqual(bounds.topLeft(), preview.mapToScene(QPointF(0, 0)))
-            self.assertEqual(bounds.bottomRight(), preview.mapToScene(QPointF(preview.width(), preview.height())))
+            self.assertIsNone(self.window.property("videoOverlay"))
+            bounds = preview.mapRectToScene(QRectF(0, 0, preview.width(), preview.height()))
+            clip = self.window.property("videoClip")
+            target = self.window.property("videoTarget")
+            video = target.mapRectToScene(target.boundingRect()).intersected(clip.mapRectToScene(clip.boundingRect()))
+            self.assertGreater(bounds.top(), video.bottom())
             self.assertAlmostEqual(bounds.center().x(), point.x(), delta=1)
             self.assertLess(bounds.bottom(), point.y())
             self.assertEqual(slider.property("value"), 1200)
@@ -2299,10 +2300,21 @@ class WindowTests(unittest.TestCase):
 
         self.assertEqual(hover(1)[1], "0:00")
         self.assertEqual(hover(slider.width() - 1)[1], "2:05:00")
+        preview = self.find("objectName", "seek-preview")
         QTest.mouseMove(self.window, slider.mapToScene(QPointF(0, -5)).toPoint())
-        self.assertIsNone(self.window.property("videoOverlay"))
+        self.assertFalse(preview.isVisible())
 
+        def sweep():
+            for fraction in (0.25, 0.55, 0.88, 0.69, 0.36, 0.12):
+                hover(slider.width() * fraction)
+
+        sweep()
+        self.click(self.find("objectName", "video-pip"))
+        sweep()
+        self.click(self.find("objectName", "video-pip"))
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
         self.click(self.find("objectName", "video-fullscreen"))
+        sweep()
         point, timestamp = hover(slider.width() * 0.73)
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, point)
         self.assertEqual([name for name, _ in self.commands], ["seek"])

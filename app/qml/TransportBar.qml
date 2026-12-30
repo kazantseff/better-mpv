@@ -11,8 +11,6 @@ RowLayout {
     readonly property bool mini: !!host && host.mini
     readonly property bool expanded: !!host && host.cinema
     readonly property var current: panel.current
-    // Text.boundingRect() excludes the padding that must also stay above native video.
-    readonly property Item seekPreview: preview.visible ? previewBackground : null
     spacing: 2
 
     component TransportButton: IconButton {
@@ -144,10 +142,13 @@ RowLayout {
             visible: seekHover.hovered && seekSlider.enabled && bar.playing &&
                      !!bar.host && !bar.host.tool && !bar.host.tracksOpen
             x: Math.round(seekHover.point.position.x - width / 2)
-            y: -height - 2
-            padding: 5
-            leftPadding: 9
-            rightPadding: 9
+            // Keep the entire label on the Qt side of the video boundary. A moving
+            // native window mask can reach the screen a frame before the text.
+            y: -12
+            height: 20
+            verticalAlignment: Text.AlignVCenter
+            leftPadding: 8
+            rightPadding: 8
             color: T.panel
             font.bold: true
             text: {
@@ -162,7 +163,6 @@ RowLayout {
                 return T.time(Math.min(target, seekSlider.to))
             }
             Rectangle {
-                id: previewBackground
                 z: -1
                 anchors.fill: parent
                 radius: 5
