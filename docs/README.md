@@ -51,6 +51,7 @@ See [shader sources and licenses](../app/shaders/README.md). After setup, check 
 
 ### Shows and releases
 
+- Title pages fit the entire backdrop beside the description and adapt its size to the window. Soft fades at the edges keep the text readable. If a backdrop is unavailable, the page still uses the poster or the app icon.
 - **Movies**, **TV shows**, **Anime** and **All media** list titles with playable files first. A single available episode is enough. Manual entries and titles with all files missing follow. Each group is alphabetical, including in search results.
 - **Year** and **Genre** offer only values present in the open category. **All media** combines every category. Switching categories clears a selected year or genre if the new category has no titles with that value.
 - Click a star to set your personal score from 1 to 10. **Watch status** lets you mark the selected season or the entire show watched or unwatched. Both choices reset saved positions and keep viewing history.

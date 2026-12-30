@@ -1672,6 +1672,48 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(still.property("sourceSize").width(), width)
             self.wait_for(lambda: still.implicitWidth() == width)
 
+    def test_detail_backdrop_fits_complete_image_beside_long_title(self):
+        from PySide6.QtGui import QImage
+
+        app = self.app
+        title = "Необыкновенно длинное название вымышленного произведения " * 3
+        app.tmdb.cached = lambda show: dict(title=title, overview=title * 3, year=2031)
+        for kind, aspect in (("anime", (16, 9)), ("series", (4, 3)), ("movie", (21, 9))):
+            image = QImage(aspect[0] * 60, aspect[1] * 60, QImage.Format_RGB32)
+            image.fill(0xffe6c153)
+            path = Path(self.first).parent / (kind + ".png")
+            self.assertTrue(image.save(str(path)))
+            app.tmdb.backdrop_file = lambda show, file=path: file
+            app.navigate(kind)
+            if kind == "series":
+                app.components.scans.reload(True, True)
+                key = app.latestCard["id"]
+            else:
+                self.assertFalse(app.saveEntry("", kind, "Sample " + kind, 0, 0))
+                key = app.libraryCard(0)["id"]
+            app.openShow(key)
+            QTest.qWait(60)
+            still = self.find("objectName", "backdrop-image")
+            self.wait_for(lambda: still.implicitWidth() == image.width())
+            for width, height in ((1020, 700), (1400, 900), (1920, 760)):
+                with self.subTest(kind=kind, width=width):
+                    self.window.resize(width, height)
+                    QTest.qWait(60)
+                    banner = still.parentItem()
+                    painted = still.property("paintedWidth")
+                    self.assertGreater(painted, 0)
+                    self.assertLessEqual(painted, still.width() + 1)
+                    self.assertLessEqual(still.property("paintedHeight"), banner.height() + 1)
+                    self.assertAlmostEqual(painted / still.property("paintedHeight"), aspect[0] / aspect[1], places=2)
+                    self.assertAlmostEqual(still.x() + still.width(), banner.width(), delta=1)
+                    headline = self.find("objectName", "hero-title")
+                    self.assertEqual(headline.property("text"), title)
+                    self.assertLess(headline.mapToItem(banner, QPointF(headline.width(), 0)).x(),
+                                    banner.width() - painted / 2)
+                    more = self.find("objectName", "show-more")
+                    self.assertLessEqual(more.mapToScene(QPointF(0, more.height())).y(), height)
+            app.goBack()
+
     def test_idle_player_uses_resume_art_then_poster_then_scalable_mark(self):
         from PySide6.QtGui import QImage
 
