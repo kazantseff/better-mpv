@@ -761,6 +761,38 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual((info["season"], info["episode"]), (3, 7))
         self.assertEqual(media.parse_episode_info("2x11.mkv")["episode"], 11)
 
+    def test_mixed_season_filenames_keep_playback_order_and_retained_labels(self):
+        show = "Silver Coast [WEB-DL 1080p]"
+        first = self.add(show, "Other Name - S01E09.mkv")
+        second = self.add(show, "Silver Coast 2 - 01 [1080p].mkv")
+        self.add(show, "Silver Coast 2 - 02 [1080p].mkv")
+        self.progress(first, finished=True)
+        self.app.components.scans.reload(True, True)
+        key = media.show_id_for(first.parent)
+        card = self.app.components.catalog.cards[key]
+        self.assertEqual([(s["season"], s["episodeCount"]) for s in card["seasons"]], [(1, 1), (2, 2)])
+        self.assertEqual([ep["label"] for ep in card["seasons"][1]["episodes"]], ["S02E01", "S02E02"])
+        self.assertEqual(self.app.library.continue_items()[0]["progress"]["resume_path"], str(second))
+        second.unlink()
+        self.app.rescan()
+        retained = self.app.components.catalog.cards[key]["seasons"][1]["episodes"][0]
+        self.assertTrue(retained["missing"])
+        self.assertEqual(retained["label"], "S02E01")
+
+    def test_bare_season_requires_an_extra_number_after_the_folder_title(self):
+        for path, season in [
+            ("Harbor/Harbor 03 - 07.mkv", 3),
+            ("Harbor 2/Harbor 2 - 07.mkv", None),
+            ("Harbor/Elsewhere 2 - 07.mkv", None),
+            ("Harbor/Harbor 2025 - 07.mkv", None),
+            ("Harbor/Harbor - 07 [1080p].mkv", None),
+            ("Harbor/Season 4/Harbor 2 - 07.mkv", 4),
+            ("Harbor/Harbor 2 - 07 [S05E07].mkv", 5),
+        ]:
+            with self.subTest(path=path):
+                info = media.parse_episode_info(path)
+                self.assertEqual((info["season"], info["episode"]), (season, 7))
+
     def test_move_prefers_season_over_flat_duplicate(self):
         self.add(name="01.mkv")
         target = self.add(name="S02/01.mkv")
