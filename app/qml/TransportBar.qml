@@ -61,13 +61,16 @@ RowLayout {
         textFormat: Text.PlainText
     }
 
-    function syncSliders() {
+    function syncSliders(resetVolume = false) {
         if (seekSlider && !seekSlider.pressed) {
             let maxValue = Math.max(0, Number(bar.panel.duration) || 0)
             seekSlider.value = Math.max(0, Math.min(Number(bar.clock.position) || 0, maxValue))
         }
-        if (volumeSlider && !volumeSlider.pressed) {
-            volumeSlider.value = Math.max(0, Number(bar.panel.volumeInt) || 0)
+        if (volumeSlider && (!volumeSlider.pressed || resetVolume)) {
+            // Keep the scale fixed when dragging down from a level above 100%.
+            let volume = Math.max(0, Number(bar.panel.volumeInt) || 0)
+            volumeSlider.to = Math.max(100, volume)
+            volumeSlider.value = volume
         }
     }
 
@@ -77,7 +80,7 @@ RowLayout {
     onPanelChanged: syncSliders()
     Connections {
         target: app
-        function onSlidersReset() { bar.syncSliders() }
+        function onSlidersReset() { bar.syncSliders(true) }
     }
 
 
@@ -166,18 +169,16 @@ RowLayout {
         Layout.preferredWidth: bar.width < 900 ? 76 : 96
         Accessible.name: T.t('Громкость')
         from: 0
-        to: Math.max(100, Number(bar.panel.volumeInt) || 0)
-        onToChanged: bar.syncSliders()
+        to: 100
         stepSize: 1
-        onPressedChanged: {
-            if (!pressed && bar.playing && !app.playerBusy) app.setVolume(value)
-        }
+        onMoved: if (bar.playing && !app.playerBusy) app.setVolume(value)
+        onPressedChanged: if (!pressed) to = Math.max(100, value)
     }
     Readout {
         visible: !bar.mini
         Layout.preferredWidth: 36
         Layout.rightMargin: 6
-        text: volumeSlider.pressed ? Math.round(volumeSlider.value) + '%' : (bar.panel.volumeText || '0%')
+        text: Math.round(volumeSlider.value) + '%'
     }
     TransportButton {
         objectName: 'quick-episodes'
