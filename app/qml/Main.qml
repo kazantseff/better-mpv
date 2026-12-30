@@ -436,6 +436,11 @@ ApplicationWindow {
     }
 
     onClosing: function (close) {
+        if (app.titleImport.busy) {
+            close.accepted = false
+            toast.show(T.t('Дождитесь завершения перемещения.'), 'info')
+            return
+        }
         // Embedded playback ends with its host. External F9 sessions stay open.
         app.shutdown()
     }

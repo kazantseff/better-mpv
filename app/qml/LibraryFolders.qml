@@ -225,7 +225,7 @@ Popup {
             UiButton {
                 text: app.scanActive ? T.t('Сканирую…') : T.t('Сохранить')
                 primary: true
-                enabled: editor.dirty && !app.scanActive
+                enabled: editor.dirty && !app.scanActive && !app.titleImport.busy
                 onClicked: editor.save()
             }
         }

@@ -15,6 +15,7 @@ from desktop.navigation import NavigationController
 from desktop.status import CacheController, StatusController
 from history.controller import HistoryController
 from journal import Journal
+from library.imports import TitleImport
 from library.presentation import CatalogPresenter, LibraryRows
 from library.scans import ScanController
 from library.storage import EntryEditor, FolderController, StorageActions
@@ -76,6 +77,7 @@ class Desktop:
         history = self.history_actions = HistoryController(window, views.cards, catalog, journal, prefs, scan, scans)
         self.entries = EntryEditor(window, catalog, journal.repository, views.lookups, prefs, backlog, scans, tmdb)
         self.folders = FolderController(catalog, scan, scans)
+        self.title_import = TitleImport(parent, window, self.folders)
         self.storage_actions = StorageActions(state, events, journal.repository, player, prefs, scans)
         self.navigation = NavigationController(state, window, views, history, playing, status)
         self.cleanup = CacheController(window, scan, scans, settings, status, tmdb)

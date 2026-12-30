@@ -86,6 +86,10 @@ After updating, scan your library once while your files are still on disk. Bette
 
 Missing titles keep their category, cached artwork, progress and watch history. You can still browse seasons and episodes. Playback is unavailable and missing titles no longer appear in Storage or Continue Watching. Removing a library folder from settings hides its cards.
 
+To move a finished download, open **Movies**, **TV shows** or **Anime** and click **Move folder to library** (the folder with an arrow beside **+**). If the category has several folders, choose a destination. From **Home** or **All media**, choose from all configured destinations. If the category has none, add a library folder first.
+
+Select one title folder in the picker and click **Move**. For a movie, choose the folder containing the video. For a show, choose the folder containing episodes or season subfolders. BetterMPV moves the entire folder, including subtitles and extras, then rescans. It never merges or replaces an existing folder. Across volumes it verifies the copy before removing originals. Moving files changes their paths in other apps, including download clients.
+
 Use **+** in the top bar to add a movie, TV show or anime by title without a video file. You can also choose **Add to library** on a recommendation. Check **Watched** to add your score. Open the title and choose **… → Edit entry** to change its details or remove it. These entries stay in the library across scans, even without any configured folders. They never add playback time and are excluded from Storage, Continue Watching and missing-file cleanup.
 
 In the library grid, a crossed-out folder in the lower-left corner of a poster marks a manually added title without a video. Hover over the icon for **No file**. The caption shows the release year and watch status. When metadata is unavailable, the library uses a year saved in parentheses at the end of the title. Unknown years are omitted.
@@ -93,6 +97,8 @@ In the library grid, a crossed-out folder in the lower-left corner of a poster m
 Manually added TV shows and episodic anime also show the next air date or **Awaiting new episodes** while TMDB lists them as ongoing. This appears on the poster card and title page, whether you marked the title watched or unwatched. Your watch count, status and rating stay intact. The app needs individual episode records to tell which releases are new to you or count episodes on disk.
 
 When files arrive, a scan combines a manual entry with its playable match in the same category. This also resolves existing duplicates. The library uses the TMDB release ID first, then an exact normalized title or translation when an ID is missing and known years agree. Ambiguous matches stay separate. Use **Fix match** on the playable title and **Edit entry** on the manual one to select the same release.
+
+For movies, TV shows and anime, matching ignores common release tags such as **WEB-DL** and **1080p**. It also recognizes season suffixes on shows. When a search returns up to three candidates and their displayed names do not match, BetterMPV checks TMDB for a unique exact alternative title, including romanized names. Files and folders keep their original names.
 
 The playable card keeps the latest personal rating, collections and release follows. The saved watch count applies once to the files present at the match. A watched entry marks those episodes complete while preserving existing resume positions and explicit resets. Later episodes start unwatched. No playback time or history sessions are added.
 

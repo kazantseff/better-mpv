@@ -1487,6 +1487,66 @@ class WindowTests(unittest.TestCase):
         self.click(self.find("objectName", "history-open-1"))
         self.assertEqual(app.page, "show")
 
+    def test_import_title_from_category_picker_and_rescan(self):
+        app = self.app
+        app.enable_async_scans()
+        app.navigate("series")
+        QTest.qWait(40)
+        root = Path(self.first).parents[1]
+        inbox = root.parent / "Inbox"
+        title = "Очень длинное название вымышленного сериала для проверки импорта"
+        source = inbox / title
+        source.mkdir(parents=True)
+        (source / "S01E01.mkv").write_bytes(b"synthetic")
+        dialog = self.window.findChild(QObject, "import-picker")
+        dialog.setProperty("currentFolder", QUrl.fromLocalFile(str(inbox)))
+        self.click(self.find("objectName", "title-import"))
+        self.assertEqual(dialog.property("destination"), str(root))
+        dialog.reject()
+        self.assertTrue(source.is_dir())
+        self.click(self.find("objectName", "title-import"))
+        picker = next(w for w in self.qt.topLevelWindows() if w.isVisible() and w != self.window)
+        for label in (title, "Переместить"):
+            def target():
+                return next((i for i in walk(picker.contentItem()) if i.property("text") == label), None)
+            self.wait_for(target)
+            item = target()
+            QTest.mouseClick(picker, Qt.LeftButton, Qt.NoModifier,
+                             item.mapToScene(item.boundingRect().center()).toPoint())
+            QTest.qWait(40)
+        self.wait_for(lambda: not app.titleImport.busy and not app.scanActive and app.counts["series"] == 19)
+        self.assertFalse(source.exists())
+        self.assertEqual((root / title / "S01E01.mkv").read_bytes(), b"synthetic")
+
+    def test_import_destinations_and_empty_category(self):
+        app = self.app
+        root = Path(self.first).parents[1]
+        other = root.parent / ("Дополнительная библиотека с очень длинным названием " * 2).strip()
+        other.mkdir()
+        app.settings["library_roots"].append(str(other))
+        app.components.scans.reload(True, True)
+        picker = self.window.findChild(QObject, "import-picker")
+        picker.setProperty("currentFolder", QUrl.fromLocalFile(str(root.parent)))
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            app.navigate("anime")
+            QTest.qWait(50)
+            self.click(self.find("objectName", "title-import"))
+            self.assertTrue(self.window.findChild(QObject, "libraryFolders").property("visible"))
+            self.click(self.find("text", "Отмена"))
+            app.navigate("series")
+            QTest.qWait(50)
+            self.click(self.find("objectName", "title-import"))
+            option = self.find("text", str(other))
+            self.assertLessEqual(option.mapToScene(QPointF()).x() + option.width(), width)
+            self.click(option)
+            self.assertEqual(picker.property("destination"), str(other))
+            self.assertTrue(picker.property("visible"))
+            picker.reject()
+            self.window.requestActivate()
+            QTest.qWait(30)
+        self.assertEqual(app.counts["series"], 18)
+
     def test_library_folder_picker_and_cancel(self):
         self.app.navigate("library")
         QTest.qWait(30)

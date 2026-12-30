@@ -188,6 +188,10 @@ Item {
             }
         }
 
+        ImportTitle {
+            visible: ['library', 'movie', 'series', 'anime', 'continue'].includes(app.page)
+            onFoldersRequested: root.foldersRequested()
+        }
         IconButton {
             objectName: 'entry-add'
             visible: ['library', 'movie', 'series', 'anime', 'continue'].includes(app.page)

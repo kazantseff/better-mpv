@@ -309,6 +309,54 @@ class MetadataTests(unittest.TestCase):
         self.meta._token.assert_called_once()
         self.assertFalse(self.meta.is_fetching())
 
+    def test_release_search_cleans_tags_and_checks_alternate_titles_by_format(self):
+        for folder, category, query, year_key in (
+            ("[Group] Sample_Name.S02.[WEB-DL 1080p]", "tv", "Sample Name", ""),
+            ("Дальний.Берег (2017) Сезон 1 [720p]", "tv", "Дальний Берег", "first_air_date_year"),
+            ("Example.Film.2011.Blu-Ray.x264", "movie", "Example Film", "primary_release_year"),
+        ):
+            with self.subTest(folder=folder):
+                def search(url, *args, **kwargs):
+                    path = urlsplit(url).path
+                    if path.endswith("/search/" + category):
+                        params = parse_qs(urlsplit(url).query)
+                        self.assertEqual(params["query"], [query])
+                        if year_key:
+                            self.assertEqual(params[year_key], ["2011" if category == "movie" else "2017"])
+                        return dict(results=[dict(id=12, name="遠い岸")])
+                    self.assertTrue(path.endswith(f"/{category}/12/alternative_titles"))
+                    return {"titles" if category == "movie" else "results": [dict(title=query.upper())]}
+
+                with patch("tmdb.http_json", side_effect=search) as request:
+                    self.assertEqual(self.meta.lookup.search_show(folder, "synthetic", category), 12)
+                    self.assertEqual(sum("alternative_titles" in c.args[0] for c in request.call_args_list), 1)
+
+    def test_release_search_requires_unique_evidence(self):
+        def search(url, *args, **kwargs):
+            if "/search/" in url:
+                return dict(results=[dict(id=1, name="遠い岸"), dict(id=2, name="小さな駅")])
+            return dict(results=[dict(title="Sample Name")])
+
+        with patch("tmdb.http_json", side_effect=search):
+            self.assertIsNone(self.meta.lookup.search_show("Sample Name [WEBRip]", "synthetic"))
+            self.assertIsNone(self.meta.lookup.search_show("Sample [WEBRip]", "synthetic"))
+        with patch("tmdb.http_json", return_value=dict(results=[dict(id=1, name="1984")])) as request:
+            self.assertEqual(self.meta.lookup.search_show("1984 [1080p]", "synthetic"), 1)
+            self.assertEqual(request.call_count, 1)
+            self.assertEqual(parse_qs(urlsplit(request.call_args.args[0]).query)["query"], ["1984"])
+
+    def test_release_search_respects_year_and_limits_alias_requests(self):
+        versions = [dict(id=i, name="Sample", first_air_date=f"201{i}-01-01") for i in range(1, 4)]
+        with patch("tmdb.http_json", return_value=dict(results=versions)):
+            self.assertIsNone(self.meta.lookup.search_show("Sample [1080p]", "synthetic"))
+            self.assertEqual(self.meta.lookup.search_show("Sample (2012) [1080p]", "synthetic"), 2)
+            self.assertIsNone(self.meta.lookup.search_show("Sample (2020) [1080p]", "synthetic"))
+
+        candidates = [dict(id=i, name="遠い岸") for i in range(1, 5)]
+        with patch("tmdb.http_json", return_value=dict(results=candidates)) as request:
+            self.assertIsNone(self.meta.lookup.search_show("Ambiguous [720p]", "synthetic"))
+            self.assertEqual(request.call_count, 2)
+
     def test_suggestions_recover_repetition_and_rank_remakes(self):
         self.meta._token.return_value = "synthetic"
         queries = []
