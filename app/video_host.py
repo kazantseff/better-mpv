@@ -45,6 +45,7 @@ class VideoHost(QObject):
         enable(self.handle, False)
         self._last: tuple[QRect, QRect, tuple[tuple[QRect, int], ...], float] | None = None
         window.afterAnimating.connect(self.sync)
+        window.property("floatingPlayer").afterAnimating.connect(self.sync)
 
     def _hide_controls(self):
         if self.window.property("cinema") and not self.window.property("tracksOpen"):
@@ -75,7 +76,8 @@ class VideoHost(QObject):
             if not win.property("cinema"):
                 self._cursor = None
         target = win.property("videoTarget")
-        if not target or not win.isVisible() or not target.isVisible():
+        host = target.window() if target else None
+        if not host or not host.isVisible() or not target.isVisible():
             self.surface.hide()
             self._last = None
             return
@@ -89,7 +91,12 @@ class VideoHost(QObject):
         overlays = (win.property("videoOverlay"), win.property("videoSkip"), win.property("videoBoost"))
         cutouts = tuple((item.mapRectToScene(item.boundingRect()).toRect(), item.property("rounding") or 0)
                         for item in overlays if item)
-        scale = win.devicePixelRatio()
+        # Reparent the existing HWND so mpv keeps its decoder, position and IPC connection.
+        if self.surface.parent() != host:
+            self.surface.hide()
+            self.surface.setParent(host)
+            self._last = None
+        scale = host.devicePixelRatio()
         geometry = (rect, visible, cutouts, scale)
         if geometry == self._last:
             return

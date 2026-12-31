@@ -3384,6 +3384,51 @@ class WindowTests(unittest.TestCase):
             QTest.keyClick(self.window, Qt.Key_Escape)
             QTest.keyClick(self.window, Qt.Key_Escape)
 
+    def test_browsing_moves_playback_to_pip_and_back(self):
+        pip = self.window.property("floatingPlayer")
+        self.assertFalse(pip.isVisible())  # External playback stays in its own window.
+        self.raw.update(embedded=True, intro_skip_active=True, intro_skip_kind="opening")
+        self.app.navigate("player")
+        QTest.qWait(60)
+        button = self.find("objectName", "video-pip")
+
+        def click_pip(item):
+            self.assertIs(item.window(), pip)
+            self.assertTrue(item.isVisible() and item.isEnabled())
+            point = item.mapToScene(item.boundingRect().center()).toPoint()
+            self.assertTrue(pip.contentItem().boundingRect().contains(point))
+            QTest.mouseClick(pip, Qt.LeftButton, Qt.NoModifier, point)
+            QTest.qWait(40)
+
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            for page in ("continue", "movie", "series", "anime", "library"):
+                self.click(self.find("section", page))
+                self.assertEqual(self.app.page, page)
+                self.assertTrue(pip.isVisible())
+                self.assertTrue(pip.flags() & Qt.WindowStaysOnTopHint)
+                self.assertEqual((self.window.width(), self.window.height()), (width, height))
+                self.assertIs(self.window.property("videoTarget").window(), pip)
+                self.assertIs(self.window.property("videoSkip").window(), pip)
+            click_pip(next(item for item in walk(pip.contentItem()) if item.property("glyph") == "pause"))
+            self.assertEqual(self.commands.pop(), ("play_pause", {}))
+            click_pip(button)
+            self.assertEqual(self.app.page, "player")
+            self.assertFalse(pip.isVisible())
+            self.assertIs(self.window.property("videoTarget").window(), self.window)
+            self.assertIs(self.find("objectName", "video-pip"), button)
+        self.assertFalse(self.commands)
+        self.app.setSearch("Sample")
+        QTest.qWait(50)
+        self.assertTrue(pip.isVisible())
+        self.app.player_manager.quit = lambda: self.raw.update(default_state())
+        pip.close()
+        self.wait_for(lambda: not self.app.playerBusy and not pip.isVisible())
+        self.assertTrue(self.window.isVisible())
+        self.assertEqual(self.app.page, "library")
+        self.assertIsNone(self.window.property("videoTarget"))
+
     def test_boost_badge_only_during_active_hold(self):
         self.raw.update(embedded=True, speed=1.25, intro_skip_active=True, intro_skip_kind="opening")
         self.app.navigate("player")

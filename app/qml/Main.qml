@@ -70,15 +70,81 @@ ApplicationWindow {
     property bool controlsShown: true
     property bool tracksOpen: false
     readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
-    readonly property Item videoSkip: pages.item?.videoSkip ?? null
+    readonly property Item videoSkip: playerPage.item?.videoSkip ?? null
     readonly property Item videoBoost: boost.visible ? boost : null
     SpeedBadge { id: boost; parent: win.videoTarget }
-    readonly property Item videoStage: stage
+    readonly property Item videoStage: floating ? pip.contentItem : stage
     readonly property bool live: app.page === 'player' && app.embeddedVideo
-    readonly property Item videoTarget: !live || app.playerBusy || folders.visible || picks.visible ||
-        !pages.item || pages.item.videoBlocked ? null : mini ? unobscured : cinema ? stage : (pages.item.videoSlot ?? null)
-    readonly property Item videoClip: inStage ? unobscured : pages
-    readonly property Item transportDock: dock
+    readonly property bool floating: app.page !== 'player' && app.embeddedVideo
+    readonly property Item videoTarget: {
+        if (app.playerBusy) return null
+        if (floating) return pipVideo
+        if (!live || folders.visible || picks.visible || !playerPage.item || playerPage.item.videoBlocked) return null
+        return mini ? unobscured : cinema ? stage : playerPage.item.videoSlot
+    }
+    readonly property Item videoClip: floating ? pipVideo : inStage ? unobscured : playerPage
+    readonly property Item transportDock: floating ? pipBar.dock : bottomBar.dock
+    readonly property QtObject floatingPlayer: pip
+
+    Window {
+        id: pip
+        title: T.t('Картинка в картинке')
+        flags: Qt.Window | Qt.WindowStaysOnTopHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
+        transientParent: null
+        visible: win.visible && win.floating
+        color: 'black'
+        minimumWidth: 340
+        minimumHeight: 220
+        width: 480
+        height: 315
+        readonly property string iconFamily: win.iconFamily
+        readonly property bool mini: true
+        readonly property bool cinema: false
+        readonly property bool tracksOpen: false
+        readonly property string tool: ''
+        readonly property bool spaceEnabled: visible && !app.playerBusy
+        function setMini(on) {
+            if (on || app.playerBusy) return
+            app.navigate('player')
+            if (win.visibility === Window.Minimized) win.showNormal()
+            win.requestActivate()
+        }
+        Component.onCompleted: app.bindPlaybackKeys(pip)
+        onVisibleChanged: if (visible) {
+            x = win.x + win.width - width - 18
+            y = win.y + win.height - height - 18
+            win.requestActivate()
+        }
+        onClosing: function(event) {
+            event.accepted = false
+            app.quitMpv()
+        }
+        Shortcut { sequence: 'Esc'; onActivated: pip.setMini(false) }
+        PlaybackArrows { enabled: pip.spaceEnabled }
+        VideoGestures {
+            id: pipVideo
+            width: parent.width
+            height: pipBar.y
+            enabled: pip.spaceEnabled
+        }
+        StageBar { id: pipBar; enabled: pip.spaceEnabled }
+    }
+    component StageBar: Rectangle {
+        readonly property alias dock: layout
+        anchors.bottom: parent.bottom
+        width: parent.width
+        // Reserve the same space above the seek bar as in the windowed player.
+        height: layout.implicitHeight + 18
+        color: T.panel
+        MouseArea { anchors.fill: parent }
+        ColumnLayout {
+            id: layout
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 4
+            width: parent.width - 36
+        }
+    }
     function setCinema(on) {
         if (on && mini) setMini(false)
         if (cinema === on || (on && !live)) return
@@ -125,7 +191,7 @@ ApplicationWindow {
         case 'anime':
         case 'library': return library
         case 'show': return show
-        case 'player': return player
+        case 'player': return null
         case 'history': return history
         case 'stats': return stats
         case 'status': return status
@@ -156,28 +222,17 @@ ApplicationWindow {
     }
     Component.onCompleted: app.bindPlaybackKeys(win)
     readonly property bool spaceEnabled: live && !!videoTarget && !tool && (inStage || !bar.searchFocused)
-    readonly property bool playbackArrows: app.page === 'player' && app.playerPanel.hasCurrent &&
-        !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen && !tool &&
-        (inStage || !bar.searchFocused)
-    Shortcut {
-        sequence: 'Left'
-        enabled: win.playbackArrows
-        onActivated: app.videoKey('LEFT')
+    PlaybackArrows {
+        enabled: app.page === 'player' && app.playerPanel.hasCurrent &&
+                 !app.playerBusy && !folders.visible && !picks.visible && !playerPage.item?.videoBlocked &&
+                 !win.tracksOpen && !win.tool && (win.inStage || !bar.searchFocused)
     }
-    Shortcut {
-        sequence: 'Right'
-        enabled: win.playbackArrows
-        onActivated: app.videoKey('RIGHT')
-    }
-    Shortcut {
-        sequence: 'Up'
-        enabled: win.playbackArrows
-        onActivated: app.adjustVolume(5)
-    }
-    Shortcut {
-        sequence: 'Down'
-        enabled: win.playbackArrows
-        onActivated: app.adjustVolume(-5)
+    component PlaybackArrows: Item {
+        id: arrows
+        Shortcut { sequence: 'Left'; enabled: arrows.enabled; onActivated: app.videoKey('LEFT') }
+        Shortcut { sequence: 'Right'; enabled: arrows.enabled; onActivated: app.videoKey('RIGHT') }
+        Shortcut { sequence: 'Up'; enabled: arrows.enabled; onActivated: app.adjustVolume(5) }
+        Shortcut { sequence: 'Down'; enabled: arrows.enabled; onActivated: app.adjustVolume(-5) }
     }
     function openLibraryFolders() { folders.open() }
     function reviewSimilar(text) { picks.review(text) }
@@ -199,6 +254,16 @@ ApplicationWindow {
         width: win.width - x - (win.onHome ? 0 : win.sideGap)
         height: parent.height - y
         sourceComponent: win.pageComponent
+    }
+
+    // Keep the same transport bar and skip button alive when they move to PiP.
+    Loader {
+        id: playerPage
+        anchors.fill: pages
+        enabled: !app.playerBusy
+        visible: app.page === 'player'
+        active: app.page === 'player' || app.embeddedVideo
+        sourceComponent: player
     }
 
     Rectangle {
@@ -300,23 +365,10 @@ ApplicationWindow {
             anchors.bottomMargin: 8
             visible: win.tracksOpen
         }
-        Rectangle {
+        StageBar {
             id: bottomBar
             objectName: 'cinemaBar'
-            anchors.bottom: parent.bottom
-            width: parent.width
-            // Reserve the same space above the seek bar as in the windowed player.
-            height: dock.implicitHeight + 18
-            color: T.panel
             visible: win.controlsShown || win.tracksOpen || !!win.tool
-            MouseArea { anchors.fill: parent }
-            ColumnLayout {
-                id: dock
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 4
-                width: parent.width - 36
-            }
         }
     }
 

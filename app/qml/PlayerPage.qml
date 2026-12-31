@@ -6,7 +6,7 @@ ColumnLayout {
     id: page
     required property Item videoDock
     readonly property var host: Window.window
-    readonly property bool expanded: !!host && host.inStage
+    readonly property bool expanded: !!host && (host.inStage || host.floating)
     readonly property Item videoSlot: video
     readonly property Item videoSkip: skipButton.visible ? skipButton : null
     readonly property bool videoBlocked: subtitleEditor.visible
