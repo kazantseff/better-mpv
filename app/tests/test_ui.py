@@ -2236,7 +2236,16 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not self.app.components.commands.active)
         self.assertEqual(self.commands, [("next_episode", {}), ("volume", {"value": 70})])
 
-    def test_scrolling_player_settings_keeps_video_and_transport_fixed(self):
+    def test_fractional_scroll_moves_native_picture_without_resizing(self):
+        from video_host import surface_rect
+
+        original = QRectF(20, 138, 621, 349)
+        for offset in (0, 0.1, 0.5, 0.9, 131.6, 212.1, 213):
+            rect = surface_rect(original.translated(0, -offset))
+            self.assertEqual(rect.size(), original.size().toSize())
+            self.assertAlmostEqual(rect.y(), original.y() - offset, delta=0.5)
+
+    def test_video_scrolls_with_controls_to_make_space_for_settings(self):
         self.app.navigate("player")
         for width, height in ((1020, 700), (1400, 900)):
             self.window.resize(width, height)
@@ -2252,25 +2261,69 @@ class WindowTests(unittest.TestCase):
             scroll = self.find("objectName", "player-scroll")
             slot = self.window.property("videoTarget")
             control = self.find("objectName", "video-pip")
+            settings = self.find("text", "Стиль субтитров")
             footer = self.find("text", "Закрыть mpv")
 
             def bounds(item):
                 return item.mapRectToScene(item.boundingRect())
 
-            picture, button = bounds(slot), bounds(control)
+            picture, button, options = bounds(slot), bounds(control), bounds(settings)
             self.assertLess(picture.bottom(), button.top())
             self.assertLess(button.bottom(), height - 90)
             QTest.wheelEvent(self.window, picture.center().toPoint(), QPoint(0, -120))
             QTest.qWait(100)
             self.assertGreater(scroll.property("contentY"), 0)
+            self.assertLess(bounds(slot).top(), picture.top())
+            self.wait_for(lambda: not scroll.property("scrolling"))
             bottom = scroll.property("contentHeight") - scroll.height()
             for fraction in (0.25, 0.6, 0.85, 1):
                 scroll.setProperty("contentY", bottom * fraction)
                 QTest.qWait(20)
-                self.assertEqual(bounds(slot), picture)
-                self.assertEqual(bounds(control), button)
-            self.assertGreater(bounds(footer).top(), button.bottom())
+                for item, initial in ((slot, picture), (control, button), (settings, options)):
+                    self.assertAlmostEqual(bounds(item).top(), initial.top() - bottom * fraction, delta=1)
+                    self.assertEqual(bounds(item).size(), initial.size())
+            self.assertLess(bounds(self.find("text", "Автопереход")).top(), bounds(scroll).center().y())
+            self.assertGreater(bounds(settings).top(), bounds(control).bottom())
             self.assertLess(bounds(footer).bottom(), height)
+            self.click(settings)
+            self.assertIsNone(self.window.property("videoTarget"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            self.raw.update(tracks=[dict(type="audio", id=i, lang="ru", title=f"Звуковая дорожка {i}")
+                                    for i in range(1, 25)])
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            scroll.setProperty("contentY", scroll.property("contentHeight") - scroll.height())
+            QTest.qWait(30)
+            self.assertLess(bounds(slot).bottom(), bounds(scroll).top())
+            self.assertLess(bounds(footer).bottom(), height)
+            self.app.navigate("movie")
+            self.app.navigate("player")
+            QTest.qWait(50)
+            self.assertEqual(bounds(slot), picture)
+
+    def test_player_wheel_reverses_immediately_and_stops_at_bounds(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        scroll = self.find("objectName", "player-scroll")
+        slot = self.window.property("videoTarget")
+        point = slot.mapToScene(slot.boundingRect().center()).toPoint()
+
+        def wheel(delta):
+            QTest.wheelEvent(self.window, point, QPoint(0, delta))
+
+        for _ in range(6):
+            wheel(-120)
+        self.wait_for(lambda: scroll.property("contentY") > 30)
+        before = scroll.property("contentY")
+        wheel(120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertLess(scroll.property("contentY"), before)
+        for _ in range(6):
+            wheel(-120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertAlmostEqual(scroll.property("contentY"), scroll.property("contentHeight") - scroll.height(), delta=1)
+        self.assertFalse(self.commands)
 
     def test_optional_skip_button_over_embedded_video_and_fullscreen(self):
         self.raw.update(embedded=True)

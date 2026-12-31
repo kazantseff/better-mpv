@@ -4,9 +4,13 @@ import ctypes
 import math
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, QTimer, Slot
 from PySide6.QtGui import QGuiApplication, QRegion, QWindow
 from PySide6.QtQuick import QQuickWindow
+
+def surface_rect(bounds: QRectF) -> QRect:
+    # Rounding both edges outwards makes a fractional scroll offset resize mpv by one pixel.
+    return QRect(bounds.topLeft().toPoint(), bounds.size().toSize())
 
 def overlay_region(rect: QRect, radius: int, scale: float) -> QRegion:
     radius = min(radius, rect.width() // 2, rect.height() // 2)
@@ -44,8 +48,10 @@ class VideoHost(QObject):
         enable.restype = wintypes.BOOL
         enable(self.handle, False)
         self._last: tuple[QRect, QRect, tuple[tuple[QRect, int], ...], float] | None = None
-        window.afterAnimating.connect(self.sync)
-        window.property("floatingPlayer").afterAnimating.connect(self.sync)
+        # Queue the native move when the page has rendered. Moving during animation
+        # puts the picture ahead of the controls, especially on the threaded renderer.
+        window.afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
+        window.property("floatingPlayer").afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
 
     def _hide_controls(self):
         if self.window.property("cinema") and not self.window.property("tracksOpen"):
@@ -64,6 +70,7 @@ class VideoHost(QObject):
                     self._hide.start()
         return False
 
+    @Slot()
     def sync(self):
         # Runs on the GUI thread after layout/scroll updates. Never call mpv
         # synchronously here: its child window needs this thread to pump events.
@@ -81,7 +88,7 @@ class VideoHost(QObject):
             self.surface.hide()
             self._last = None
             return
-        rect = target.mapRectToScene(target.boundingRect()).toAlignedRect()
+        rect = surface_rect(target.mapRectToScene(target.boundingRect()))
         clip = win.property("videoClip")
         visible = rect.intersected(clip.mapRectToScene(clip.boundingRect()).toAlignedRect())
         if visible.isEmpty():
@@ -100,13 +107,17 @@ class VideoHost(QObject):
         geometry = (rect, visible, cutouts, scale)
         if geometry == self._last:
             return
+        previous = self._last
         self._last = geometry
-        if self.surface.geometry() != rect:
+        if not previous or previous[0].size() != rect.size():
             self.surface.setGeometry(rect)
+        elif previous[0].topLeft() != rect.topLeft():
+            self.surface.setPosition(rect.topLeft())
         # Native children ignore Flickable clipping. Crop, never rescale, at
         # the viewport edge and underneath the fullscreen transport controls.
         region = QRegion() if visible == rect and not cutouts else QRegion(visible)
         for cutout, radius in cutouts:
             region = region.subtracted(overlay_region(cutout, radius, scale))
         self.surface.setMask(region.translated(-rect.topLeft()))
-        self.surface.show()
+        if not previous:
+            self.surface.show()

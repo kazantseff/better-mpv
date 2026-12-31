@@ -4,7 +4,6 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: page
-    required property Item videoDock
     readonly property var host: Window.window
     readonly property bool expanded: !!host && (host.inStage || host.floating)
     readonly property Item videoSlot: video
@@ -21,6 +20,13 @@ ColumnLayout {
         if (!best) return ''
         let t = String(best.displayTitle || best.folder || '')
         return t.length > 24 ? t.slice(0, 23) + '…' : t
+    }
+
+    // Put embedded playback first in the same scrolling column as its settings.
+    ColumnLayout {
+        id: videoDock
+        visible: app.embeddedVideo && page.playing
+        Layout.fillWidth: true
     }
 
     RowLayout {
@@ -147,7 +153,7 @@ ColumnLayout {
     // Current playback card
     // ------------------------------------------------------------------
     Rectangle {
-        parent: app.embeddedVideo ? page.videoDock : page
+        parent: app.embeddedVideo ? videoDock : page
         visible: page.playing
         Layout.fillWidth: true
         color: T.panel
@@ -173,7 +179,8 @@ ColumnLayout {
                     id: video
                     objectName: 'videoSlot'
                     visible: app.embeddedVideo
-                    color: 'black'
+                    // Match the surrounding card along the native window's moving edge.
+                    color: T.panel
                     Layout.preferredWidth: Math.min(nowCol.width - 245,
                         Math.round(nowCol.width * 0.73), Math.max(580, (Window.height - 330) * 16 / 9))
                     Layout.preferredHeight: Math.round(Layout.preferredWidth * 9 / 16)

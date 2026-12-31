@@ -531,26 +531,70 @@ ApplicationWindow {
             readonly property alias videoSkip: details.videoSkip
             readonly property alias videoBlocked: details.videoBlocked
             clip: true
+            // The native child window moves in whole pixels, so keep its QML card in step.
+            pixelAligned: true
             contentWidth: width
-            contentHeight: details.y + details.height + 42
+            contentHeight: details.height + 42
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 7; z: 2 }
-            PlayerPage {
-                id: details
-                width: playerScroll.width
-                y: fixedCard.height
-                videoDock: fixedLayout
+            ScrollBar.vertical: ScrollBar {
+                id: scrollHandle
+                policy: ScrollBar.AsNeeded
+                width: 7
+                onPressedChanged: if (pressed) wheelSlide.stop()
             }
-            // Keep the native child stationary, including when wheeling over the picture.
-            Rectangle {
-                id: fixedCard
-                parent: playerScroll
-                width: parent.width
-                height: fixedLayout.implicitHeight ? fixedLayout.implicitHeight + details.spacing : 0
-                color: T.bg
-                MouseArea { anchors.fill: parent }
-                ColumnLayout { id: fixedLayout; width: parent.width }
+            PlayerPage { id: details; width: playerScroll.width }
+            // Accumulate mouse notches into one glide. Leave touchpad pixel deltas to Flickable.
+            WheelHandler {
+                target: null
+                enabled: app.embeddedVideo && !win.inStage
+                acceptedDevices: PointerDevice.Mouse
+                onWheel: function(event) {
+                    if (event.pixelDelta.y || !event.angleDelta.y) {
+                        wheelSlide.stop()
+                        event.accepted = false
+                        return
+                    }
+                    playerScroll.cancelFlick()
+                    const delta = -event.angleDelta.y / 120 * Qt.styleHints.wheelScrollLines * 24
+                    const current = playerScroll.contentY
+                    const start = wheelSlide.running && (wheelSlide.to - current) * delta > 0 ? wheelSlide.to : current
+                    const limit = Math.max(0, playerScroll.contentHeight - playerScroll.height)
+                    // Bound the remaining travel after a fast spin of the wheel.
+                    const span = playerScroll.height
+                    const destination = Math.max(current - span, Math.min(start + delta, current + span))
+                    wheelSlide.to = Math.max(0, Math.min(destination, limit))
+                    wheelSlide.running = wheelSlide.to !== current
+                    event.accepted = true
+                }
+            }
+            Timer {
+                id: wheelSlide
+                interval: 16
+                repeat: true
+                property real to: 0
+                onTriggered: {
+                    const distance = to - playerScroll.contentY
+                    // Keep the picture in small, whole-pixel steps even after a slow frame.
+                    const video = details.videoSlot
+                    const inView = video.mapToItem(playerScroll, 0, video.height).y > 0
+                    const maxStep = inView ? 7 : 24
+                    const step = Math.min(Math.abs(distance), Math.max(2, Math.round(Math.abs(distance) * 0.15)), maxStep)
+                    playerScroll.contentY += Math.sign(distance) * step
+                    if (Math.abs(distance) <= step) stop()
+                }
+            }
+            readonly property bool scrolling: wheelSlide.running || moving || scrollHandle.pressed
+            onContentHeightChanged: wheelSlide.stop()
+            onHeightChanged: wheelSlide.stop()
+            onMovementStarted: wheelSlide.stop()
+            readonly property string file: details.cur?.path || ''
+            onFileChanged: scrollToTop()
+            onVisibleChanged: if (visible) scrollToTop()
+            function scrollToTop() {
+                wheelSlide.stop()
+                cancelFlick()
+                contentY = originY
             }
         }
     }
