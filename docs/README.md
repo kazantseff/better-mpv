@@ -30,6 +30,8 @@ Start playback from the library to watch inside BetterMPV on Windows. Double-cli
 
 On **Now Playing**, scroll over the picture or the rest of the page to bring tracks and settings into view. The video and controls move together. A quick spin of the wheel combines multiple steps, and reversing direction immediately cancels the previous glide.
 
+On Windows, BetterMPV uses Direct3D blit presentation for the interface and embedded mpv to prevent flashes at the edges during fast scrolling. GPU acceleration stays enabled. Restart BetterMPV after updating to apply the change to both windows. Standalone mpv keeps its own settings.
+
 When the installed Intro Skip script has timestamps for an episode, **Skip intro** appears in the lower-right corner of the video during the opening. Click to jump to the end or keep watching. Recaps and credits have their own buttons when timestamps are available. The embedded player never starts a skip countdown.
 
 After you watch or skip the detected outro, **Next episode** appears in the same spot if another episode is available. Click it to move on immediately or keep watching for a post-credits scene. Autoplay still waits for the file to end. Run `setup.bat --install` after updating the scripts and restart BetterMPV to enable the new button.

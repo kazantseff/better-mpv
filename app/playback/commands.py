@@ -215,6 +215,10 @@ def launch_arguments(exe: str, pipe: str, extra_args: list[str], settings: dict[
     volume = number(settings.get("player_volume"), -1.0)
     if 0 <= volume <= 200:
         args.append(f"--volume={volume:g}")
+    if video_handle is not None:
+        # Match Qt's blit presentation so scrolling the native child doesn't
+        # briefly expose the controls behind the top of the video.
+        args.append("--d3d11-flip=no")
     args.extend(cleaned)
     if video_handle is not None:
         if not 0 < video_handle <= 0xFFFFFFFF:

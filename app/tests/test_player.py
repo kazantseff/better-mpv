@@ -37,6 +37,13 @@ class PlayerTests(unittest.TestCase):
         with self.assertRaises(PlayerError):
             self.player._build_args("mpv", "test")
 
+    def test_blit_presentation_defaults_to_embedded_video_only(self):
+        self.assertNotIn("--d3d11-flip=no", self.player._build_args("mpv", "test"))
+        self.player.video_handle = 42
+        self.player.extra_args = ["--d3d11-flip=yes"]
+        args = self.player._build_args("mpv", "test")
+        self.assertLess(args.index("--d3d11-flip=no"), args.index("--d3d11-flip=yes"))
+
     def test_fragmented_reverse_replies_and_unsolicited_events(self):
         def write(payload):
             requests = [json.loads(line) for line in bytes(payload).splitlines()]
