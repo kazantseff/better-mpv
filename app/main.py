@@ -16,6 +16,10 @@ if str(HERE) not in sys.path:
 
 # Select a lightweight style before creating QGuiApplication.
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+if sys.platform == "win32":
+    # Qt's flip-model presentation can leave white bands along a clipped child
+    # window during fast scrolls. Keep Direct3D and use the blit presentation path.
+    os.environ.setdefault("QT_D3D_NO_FLIP", "1")
 
 # Qt Quick plugins resolve dependent DLLs through PATH.
 # Register PySide6 in both search locations before loading Qt,

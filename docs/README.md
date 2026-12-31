@@ -6,6 +6,8 @@ A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse m
 
 ## Finding your way around
 
+Use the rear mouse side button to go back and the front one to go forward through tabs, title pages and search results. Opening a new page after going back starts a new path.
+
 Home (**Главная**) puts the last playable title and its progress first. Use the play button to continue, the skip icon for the next episode, or **Details** for the title page. In **Also watching**, click a picture to resume or its title to open details. **From your library** lets you browse posters and open a title even before you start watching. This row follows the library order and active filters, showing only titles with at least one video on disk at the last scan. Manual entries and missing titles remain in **All media**. It disappears when the only match is already featured above. Use each row’s arrows to browse independently.
 
 Movies, TV shows, Anime, Backlog and All media are in the top navigation. Hover a tab for counts. Search the library at the top right. While you type, the results replace the heading and filter bar. Clearing the search restores your filters. The adjacent buttons add a title without files, open recommendations and manage folders. On the left, hover the icons for the release calendar, history, statistics, player, storage, cache and settings. Refresh and the theme switch are near the bottom. Dark is the default when no theme is saved. Saved theme choices still apply.
@@ -26,15 +28,21 @@ The language also controls BetterMPV playback messages and TMDB metadata request
 
 Start playback from the library to watch inside BetterMPV on Windows. Double-click the video or press **F** or **F11** to toggle fullscreen. The captions button next to fullscreen opens audio and subtitle choices. **Esc** dismisses the choices first, then exits fullscreen. Closing BetterMPV stops its embedded player.
 
+On **Now Playing**, scroll over the picture or the rest of the page to bring tracks and settings into view. The video and controls move together. A quick spin of the wheel combines multiple steps, and reversing direction immediately cancels the previous glide.
+
+On Windows, BetterMPV uses Direct3D blit presentation for the interface and embedded mpv to prevent flashes at the edges during fast scrolling. GPU acceleration stays enabled. Restart BetterMPV after updating to apply the change to both windows. Standalone mpv keeps its own settings.
+
 When the installed Intro Skip script has timestamps for an episode, **Skip intro** appears in the lower-right corner of the video during the opening. Click to jump to the end or keep watching. Recaps and credits have their own buttons when timestamps are available. The embedded player never starts a skip countdown.
 
 After you watch or skip the detected outro, **Next episode** appears in the same spot if another episode is available. Click it to move on immediately or keep watching for a post-credits scene. Autoplay still waits for the file to end. Run `setup.bat --install` after updating the scripts and restart BetterMPV to enable the new button.
 
 The player shows elapsed time to the left of the seek bar and time remaining to the right. Hover over the bar to see the timestamp at the pointer without seeking. Press **←** or **→** to seek using mpv’s key bindings, even while paused or immediately after closing playback controls. Press **↑** or **↓** to adjust the player volume in steps of five percentage points. The shortcuts work in the player, fullscreen and picture-in-picture. Open menus and text fields keep their own arrow keys.
 
-Use the speed button on the playback bar for 0.5× to 3× playback. Enter a custom value with a decimal point or comma. During embedded playback, hold Space or the left mouse button over the video for 2× speed, then release to restore your previous speed. At 2× or faster the hold uses 3×. A short press still pauses or resumes.
+Use the speed button on the playback bar for 0.5× to 3× playback. Enter a custom value with a decimal point or comma. During embedded playback, hold Space or the left mouse button over the video for 2× speed, then release to restore your previous speed. At 2× or faster the hold uses 3×. A small badge at the top of the picture shows the temporary speed until you release. A short press still pauses or resumes.
 
 **Choose episode** opens a list across seasons, including in fullscreen. Missing files are disabled. **Picture in picture** turns the player window into a resizable always-on-top mini player. Press Esc, double-click the video or use the return button to restore the full window.
+
+Leaving **Now Playing** during embedded playback opens picture-in-picture automatically so you can keep browsing. You can keep typing in library search as the window opens. Pause, seek or mute in the floating window. Close it to stop playback, or return to **Now Playing** to bring the picture and keyboard controls back. Closing the main window exits BetterMPV even after using picture-in-picture.
 
 BetterMPV remembers one player volume for all movies, series and anime. Volume changes as you drag the slider. You can also use **↑** and **↓**. The next launch uses that level before loading a file, including from **Continue watching**. Zero volume is saved too. Until you adjust the volume, mpv uses its own settings. An explicit `--volume` launch argument takes precedence.
 

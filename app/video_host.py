@@ -4,9 +4,13 @@ import ctypes
 import math
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QRegion, QWindow
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, QRectF, Qt, QTimer, Slot
+from PySide6.QtGui import QGuiApplication, QRegion, QWheelEvent, QWindow
 from PySide6.QtQuick import QQuickWindow
+
+def surface_rect(bounds: QRectF) -> QRect:
+    # Rounding both edges outwards makes a fractional scroll offset resize mpv by one pixel.
+    return QRect(bounds.topLeft().toPoint(), bounds.size().toSize())
 
 def overlay_region(rect: QRect, radius: int, scale: float) -> QRegion:
     radius = min(radius, rect.width() // 2, rect.height() // 2)
@@ -31,7 +35,6 @@ class VideoHost(QObject):
         self._hide.setSingleShot(True)
         self._hide.setInterval(2400)
         self._hide.timeout.connect(self._hide_controls)
-        window.installEventFilter(self)
         self.surface = QWindow(window)
         self.surface.setFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.surface.setGeometry(0, 0, 480, 270)
@@ -44,7 +47,15 @@ class VideoHost(QObject):
         enable.restype = wintypes.BOOL
         enable(self.handle, False)
         self._last: tuple[QRect, QRect, tuple[tuple[QRect, int], ...], float] | None = None
-        window.afterAnimating.connect(self.sync)
+        self.viewport = QWindow(window)
+        self.sheet = window.property("playerSheet")
+        self.sheet.setParent(self.viewport)
+        window.installEventFilter(self)
+        self.sheet.installEventFilter(self)
+        self.sheet.afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
+        window.setProperty("nativeScroll", True)
+        window.afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
+        window.property("floatingPlayer").afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
 
     def _hide_controls(self):
         if self.window.property("cinema") and not self.window.property("tracksOpen"):
@@ -54,6 +65,18 @@ class VideoHost(QObject):
             self.window.setProperty("controlsShown", False)
 
     def eventFilter(self, source, event):
+        if source == self.sheet and event.type() == QEvent.Type.MouseButtonPress:
+            # A click in the child cannot clear search focus in the main window by itself.
+            self.window.property("videoClip").forceActiveFocus()
+        if source == self.sheet and event.type() == QEvent.Type.Wheel:
+            # The main Flickable owns both wheel momentum and the scroll bar.
+            point = self.window.mapFromGlobal(event.globalPosition())
+            wheel = QWheelEvent(point, event.globalPosition(), event.pixelDelta(), event.angleDelta(), event.buttons(),
+                                event.modifiers(), event.phase(), event.inverted(), event.source(),
+                                event.pointingDevice())
+            wheel.setTimestamp(event.timestamp())
+            QCoreApplication.sendEvent(self.window, wheel)
+            return True
         if event.type() in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
             if source.property("cinema"):
                 cursor_position = event.position().toPoint()
@@ -63,6 +86,7 @@ class VideoHost(QObject):
                     self._hide.start()
         return False
 
+    @Slot()
     def sync(self):
         # Runs on the GUI thread after layout/scroll updates. Never call mpv
         # synchronously here: its child window needs this thread to pump events.
@@ -75,31 +99,53 @@ class VideoHost(QObject):
             if not win.property("cinema"):
                 self._cursor = None
         target = win.property("videoTarget")
-        if not target or not win.isVisible() or not target.isVisible():
+        host = target.window() if target else None
+        clip = win.property("videoClip")
+        if host == self.sheet:
+            viewport = surface_rect(clip.mapRectToScene(clip.boundingRect()))
+            viewport.setWidth(self.sheet.width())
+            if self.viewport.geometry() != viewport:
+                self.viewport.setGeometry(viewport)
+            if not self.viewport.isVisible():
+                self.viewport.show()
+                self.sheet.show()
+        elif self.viewport.isVisible():
+            self.sheet.hide()
+            self.viewport.hide()
+        if not host or not host.isVisible() or not target.isVisible():
             self.surface.hide()
             self._last = None
             return
-        rect = target.mapRectToScene(target.boundingRect()).toAlignedRect()
-        clip = win.property("videoClip")
-        visible = rect.intersected(clip.mapRectToScene(clip.boundingRect()).toAlignedRect())
+        rect = surface_rect(target.mapRectToScene(target.boundingRect()))
+        visible = rect if host == self.sheet else rect.intersected(
+            clip.mapRectToScene(clip.boundingRect()).toAlignedRect())
         if visible.isEmpty():
             self.surface.hide()
             self._last = None
             return
-        overlays = (win.property("videoOverlay"), win.property("videoSkip"))
+        overlays = (win.property("videoOverlay"), win.property("videoSkip"), win.property("videoBoost"))
         cutouts = tuple((item.mapRectToScene(item.boundingRect()).toRect(), item.property("rounding") or 0)
                         for item in overlays if item)
-        scale = win.devicePixelRatio()
+        # Reparent the existing HWND so mpv keeps its decoder, position and IPC connection.
+        if self.surface.parent() != host:
+            self.surface.hide()
+            self.surface.setParent(host)
+            self._last = None
+        scale = host.devicePixelRatio()
         geometry = (rect, visible, cutouts, scale)
         if geometry == self._last:
             return
+        previous = self._last
         self._last = geometry
-        if self.surface.geometry() != rect:
+        if not previous or previous[0].size() != rect.size():
             self.surface.setGeometry(rect)
+        elif previous[0].topLeft() != rect.topLeft():
+            self.surface.setPosition(rect.topLeft())
         # Native children ignore Flickable clipping. Crop, never rescale, at
         # the viewport edge and underneath the fullscreen transport controls.
         region = QRegion() if visible == rect and not cutouts else QRegion(visible)
         for cutout, radius in cutouts:
             region = region.subtracted(overlay_region(cutout, radius, scale))
         self.surface.setMask(region.translated(-rect.topLeft()))
-        self.surface.show()
+        if not previous:
+            self.surface.show()

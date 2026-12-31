@@ -2,7 +2,7 @@ import QtQuick
 
 MouseArea {
     id: area
-    readonly property var host: Window.window
+    property var host: Window.window
     cursorShape: host && host.cinema && !host.controlsShown ? Qt.BlankCursor : Qt.PointingHandCursor
     acceptedButtons: Qt.LeftButton
     pressAndHoldInterval: 350

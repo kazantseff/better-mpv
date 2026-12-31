@@ -70,13 +70,111 @@ ApplicationWindow {
     property bool controlsShown: true
     property bool tracksOpen: false
     readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
-    readonly property Item videoSkip: pages.item?.videoSkip ?? null
-    readonly property Item videoStage: stage
+    readonly property Item videoSkip: playerPage.item?.videoSkip ?? null
+    readonly property Item videoBoost: boost.visible ? boost : null
+    SpeedBadge { id: boost; parent: win.videoTarget }
+    readonly property Item videoStage: floating ? pip.contentItem : stage
     readonly property bool live: app.page === 'player' && app.embeddedVideo
-    readonly property Item videoTarget: !live || app.playerBusy || folders.visible || picks.visible ||
-        !pages.item || pages.item.videoBlocked ? null : mini ? unobscured : cinema ? stage : (pages.item.videoSlot ?? null)
-    readonly property Item videoClip: inStage ? unobscured : pages
-    readonly property Item transportDock: dock
+    readonly property bool floating: app.page !== 'player' && app.embeddedVideo
+    onLiveChanged: if (live && !inStage) playerPage.forceActiveFocus()
+    readonly property Item videoTarget: {
+        if (app.playerBusy) return null
+        if (floating) return pipVideo
+        if (!live || folders.visible || picks.visible || !playerPage.item || playerPage.item.videoBlocked) return null
+        return mini ? unobscured : cinema ? stage : playerPage.item.videoSlot
+    }
+    readonly property Item videoClip: floating ? pipVideo : inStage ? unobscured : playerPage
+    readonly property Item transportDock: floating ? pipBar.dock : bottomBar.dock
+    readonly property QtObject floatingPlayer: pip
+
+    // The entire page moves in one native window, including mpv's child HWND.
+    property bool nativeScroll: false
+    readonly property QtObject playerSheet: sheet
+    readonly property bool nativePage: nativeScroll && live && !inStage && !tool && !!videoTarget && !app.countdown.seconds
+    Window {
+        id: sheet
+        transientParent: null
+        flags: Qt.FramelessWindowHint
+        color: win.color
+        palette: win.palette
+        readonly property string iconFamily: win.iconFamily
+        readonly property bool spaceEnabled: win.nativePage && win.spaceEnabled
+        Component.onCompleted: app.bindPlaybackKeys(sheet)
+        x: 0
+        y: -Math.round(playerPage.item?.contentY ?? 0)
+        width: playerPage.item?.pageWidth ?? 0
+        height: Math.max(playerPage.height, playerPage.item?.contentHeight ?? 0)
+        HistoryButtons {}
+    }
+
+    Window {
+        id: pip
+        // Qt's Windows platform reads this hint before showing the window.
+        // Leave focus on the library search field until the user clicks PiP.
+        readonly property bool _q_showWithoutActivating: true
+        title: T.t('Картинка в картинке')
+        flags: Qt.Window | Qt.WindowStaysOnTopHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
+        transientParent: null
+        visible: win.visible && win.floating
+        color: 'black'
+        minimumWidth: 340
+        minimumHeight: 220
+        width: 480
+        height: 315
+        readonly property string iconFamily: win.iconFamily
+        readonly property bool mini: true
+        readonly property bool cinema: false
+        readonly property bool tracksOpen: false
+        readonly property string tool: ''
+        readonly property bool spaceEnabled: visible && !app.playerBusy
+        function setMini(on) {
+            if (on || app.playerBusy) return
+            app.navigate('player')
+            if (win.visibility === Window.Minimized) win.showNormal()
+            win.requestActivate()
+        }
+        Component.onCompleted: app.bindPlaybackKeys(pip)
+        onVisibleChanged: if (visible) {
+            x = win.x + win.width - width - 18
+            y = win.y + win.height - height - 18
+            // Some window systems still activate a new window after visibleChanged.
+            Qt.callLater(function() { if (pip.visible) win.requestActivate() })
+        } else if (win.visible && app.page === 'player') {
+            win.requestActivate()
+        }
+        onClosing: function(event) {
+            // Qt also closes hidden top-level windows while quitting the application.
+            if (!visible || !win.visible) return
+            event.accepted = false
+            app.quitMpv()
+        }
+        Shortcut { sequence: 'Esc'; onActivated: pip.setMini(false) }
+        PlaybackArrows { enabled: pip.spaceEnabled }
+        HistoryButtons {}
+        VideoGestures {
+            id: pipVideo
+            width: parent.width
+            height: pipBar.y
+            enabled: pip.spaceEnabled
+        }
+        StageBar { id: pipBar; enabled: pip.spaceEnabled }
+    }
+    component StageBar: Rectangle {
+        readonly property alias dock: layout
+        anchors.bottom: parent.bottom
+        width: parent.width
+        // Reserve the same space above the seek bar as in the windowed player.
+        height: layout.implicitHeight + 18
+        color: T.panel
+        MouseArea { anchors.fill: parent }
+        ColumnLayout {
+            id: layout
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 4
+            width: parent.width - 36
+        }
+    }
     function setCinema(on) {
         if (on && mini) setMini(false)
         if (cinema === on || (on && !live)) return
@@ -123,7 +221,7 @@ ApplicationWindow {
         case 'anime':
         case 'library': return library
         case 'show': return show
-        case 'player': return player
+        case 'player': return null
         case 'history': return history
         case 'stats': return stats
         case 'status': return status
@@ -154,29 +252,26 @@ ApplicationWindow {
     }
     Component.onCompleted: app.bindPlaybackKeys(win)
     readonly property bool spaceEnabled: live && !!videoTarget && !tool && (inStage || !bar.searchFocused)
-    readonly property bool playbackArrows: app.page === 'player' && app.playerPanel.hasCurrent &&
-        !app.playerBusy && !folders.visible && !picks.visible && !pages.item?.videoBlocked && !tracksOpen && !tool &&
-        (inStage || !bar.searchFocused)
-    Shortcut {
-        sequence: 'Left'
-        enabled: win.playbackArrows
-        onActivated: app.videoKey('LEFT')
+    PlaybackArrows {
+        enabled: app.page === 'player' && app.playerPanel.hasCurrent &&
+                 !app.playerBusy && !folders.visible && !picks.visible && !playerPage.item?.videoBlocked &&
+                 !win.tracksOpen && !win.tool && (win.inStage || !bar.searchFocused)
     }
-    Shortcut {
-        sequence: 'Right'
-        enabled: win.playbackArrows
-        onActivated: app.videoKey('RIGHT')
+    component PlaybackArrows: Item {
+        id: arrows
+        Shortcut { sequence: 'Left'; enabled: arrows.enabled; onActivated: app.videoKey('LEFT') }
+        Shortcut { sequence: 'Right'; enabled: arrows.enabled; onActivated: app.videoKey('RIGHT') }
+        Shortcut { sequence: 'Up'; enabled: arrows.enabled; onActivated: app.adjustVolume(5) }
+        Shortcut { sequence: 'Down'; enabled: arrows.enabled; onActivated: app.adjustVolume(-5) }
     }
-    Shortcut {
-        sequence: 'Up'
-        enabled: win.playbackArrows
-        onActivated: app.adjustVolume(5)
+    component HistoryButtons: MouseArea {
+        anchors.fill: parent
+        z: 850
+        enabled: !app.playerBusy && !win.tool && !win.tracksOpen
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        onClicked: function(mouse) { app.visitHistory(mouse.button === Qt.ForwardButton) }
     }
-    Shortcut {
-        sequence: 'Down'
-        enabled: win.playbackArrows
-        onActivated: app.adjustVolume(-5)
-    }
+    HistoryButtons {}
     function openLibraryFolders() { folders.open() }
     function reviewSimilar(text) { picks.review(text) }
     Recommendations { id: picks }
@@ -197,6 +292,16 @@ ApplicationWindow {
         width: win.width - x - (win.onHome ? 0 : win.sideGap)
         height: parent.height - y
         sourceComponent: win.pageComponent
+    }
+
+    // Keep the same transport bar and skip button alive when they move to PiP.
+    Loader {
+        id: playerPage
+        anchors.fill: pages
+        enabled: !app.playerBusy
+        visible: app.page === 'player'
+        active: app.page === 'player' || app.embeddedVideo
+        sourceComponent: player
     }
 
     Rectangle {
@@ -260,9 +365,6 @@ ApplicationWindow {
     component ScrollingPage: Flickable {
         id: scroller
         required property Component page
-        readonly property Item videoSlot: content.item?.videoSlot ?? null
-        readonly property Item videoSkip: content.item?.videoSkip ?? null
-        readonly property bool videoBlocked: !!content.item?.videoBlocked
         clip: true
         contentWidth: width
         contentHeight: content.height + (win.onHome ? 28 : 42)
@@ -301,23 +403,10 @@ ApplicationWindow {
             anchors.bottomMargin: 8
             visible: win.tracksOpen
         }
-        Rectangle {
+        StageBar {
             id: bottomBar
             objectName: 'cinemaBar'
-            anchors.bottom: parent.bottom
-            width: parent.width
-            // Reserve the same space above the seek bar as in the windowed player.
-            height: dock.implicitHeight + 18
-            color: T.panel
             visible: win.controlsShown || win.tracksOpen || !!win.tool
-            MouseArea { anchors.fill: parent }
-            ColumnLayout {
-                id: dock
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 4
-                width: parent.width - 36
-            }
         }
     }
 
@@ -430,9 +519,10 @@ ApplicationWindow {
 
     ToastOverlay {
         id: toast
+        parent: win.nativePage ? sheet.contentItem : win.contentItem
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 24
+        anchors.bottomMargin: 24 + (win.nativePage ? sheet.height + sheet.y - playerPage.height : 0)
         z: 1000
     }
 
@@ -460,6 +550,79 @@ ApplicationWindow {
     Component { id: home; ScrollingPage { page: Component { ContinuePage { onFoldersRequested: win.openLibraryFolders() } } } }
     Component { id: library; LibraryPage { onFoldersRequested: win.openLibraryFolders() } }
     Component { id: show; ShowPage {} }
-    Component { id: player; ScrollingPage { page: Component { PlayerPage {} } } }
+    Component {
+        id: player
+        Flickable {
+            id: playerScroll
+            objectName: 'player-scroll'
+            readonly property alias videoSlot: details.videoSlot
+            readonly property alias videoSkip: details.videoSkip
+            readonly property alias videoBlocked: details.videoBlocked
+            clip: true
+            pixelAligned: true
+            contentWidth: width
+            contentHeight: details.height + 42
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            ScrollBar.vertical: ScrollBar {
+                id: scrollHandle
+                policy: ScrollBar.AsNeeded
+                width: 7
+                onPressedChanged: if (pressed) glide.stop()
+            }
+            readonly property real pageWidth: width - (win.nativeScroll && app.embeddedVideo ? scrollHandle.width : 0)
+            PlayerPage {
+                id: details
+                host: win
+                parent: win.nativePage ? sheet.contentItem : playerScroll.contentItem
+                width: playerScroll.pageWidth
+            }
+            // Count every notch in a burst, including several in the same frame.
+            // Leave touchpad pixel deltas and scrollbar dragging to Flickable.
+            WheelHandler {
+                target: null
+                enabled: app.embeddedVideo && !win.inStage
+                acceptedDevices: PointerDevice.Mouse
+                onWheel: function(event) {
+                    if (event.pixelDelta.y || !event.angleDelta.y) {
+                        glide.stop()
+                        event.accepted = false
+                        return
+                    }
+                    playerScroll.cancelFlick()
+                    const delta = -event.angleDelta.y / 120 * Qt.styleHints.wheelScrollLines * 48
+                    const current = playerScroll.contentY
+                    const start = glide.running && (glide.to - current) * delta > 0 ? glide.to : current
+                    const limit = Math.max(0, playerScroll.contentHeight - playerScroll.height)
+                    const end = Math.max(0, Math.min(start + delta, limit))
+                    if (!glide.running || end !== glide.to) {
+                        glide.stop()
+                        glide.to = end
+                        if (end !== current) glide.start()
+                    }
+                    event.accepted = true
+                }
+            }
+            NumberAnimation {
+                id: glide
+                target: playerScroll
+                property: 'contentY'
+                duration: T.speed
+                easing.type: Easing.OutQuad
+            }
+            readonly property bool scrolling: glide.running || moving || scrollHandle.pressed
+            onContentHeightChanged: glide.stop()
+            onHeightChanged: glide.stop()
+            onMovementStarted: glide.stop()
+            readonly property string file: details.cur?.path || ''
+            onFileChanged: scrollToTop()
+            onVisibleChanged: if (visible) scrollToTop()
+            function scrollToTop() {
+                glide.stop()
+                cancelFlick()
+                contentY = originY
+            }
+        }
+    }
     Component { id: status; StatusPage {} }
 }

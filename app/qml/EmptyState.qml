@@ -19,7 +19,7 @@ Item {
     readonly property bool showFolders: app.page === 'continue' && illustrated && folders.length > 0
     readonly property real footerHeight: showFolders ? 88 : 0
     readonly property real coverHeight: height - footerHeight
-    readonly property bool home: app.page === 'continue'
+    property bool home: app.page === 'continue'
     readonly property real inset: home ? Window.window.sideGap : 24
     readonly property int header: home ? Window.window.headerHeight : 0
     readonly property real copyWidth: Math.max(344, Math.min(585, width * 0.46))

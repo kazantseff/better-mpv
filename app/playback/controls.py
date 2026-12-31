@@ -7,13 +7,14 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, SignalInstance
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal, SignalInstance
 
 from desktop import CatalogState, PlaybackSession, ScanState, WindowContext, WindowEvents
 from i18n import tr
 from media import normalize_key
 from personal import Preferences
 from playback import PlayerState
+from playback.commands import boost_speed
 from playback.picture import SHADERS
 from player import FILE_ACTIONS, SUB_DEFAULTS, PlayerError, PlayerManager
 
@@ -131,6 +132,8 @@ class CommandDispatcher:
 VIDEO_KEYS = frozenset("F6 F7 F8 ENTER ESC LEFT RIGHT m j v a s [ ]".split())
 
 class PlaybackControls(QObject):
+    boost_changed = Signal()
+
     def __init__(self, *, commands: CommandDispatcher, scan_state: ScanState, session: PlaybackSession,
                  tracks: TrackPreferences):
         super().__init__()
@@ -138,7 +141,7 @@ class PlaybackControls(QObject):
         self.scan_state = scan_state
         self.session = session
         self.tracks = tracks
-        self.holding = False
+        self.boost_rate = 0
         self.space_down = False
         self.space_timer = QTimer(self)
         self.space_timer.setSingleShot(True)
@@ -163,11 +166,13 @@ class PlaybackControls(QObject):
             self.commands.send("speed", {"value": speed})
 
     def fast_forward(self, held):
-        if held == self.holding:
+        if held == bool(self.boost_rate):
             return
         if held and (not self.embedded_video or self.session.busy or self.session.raw.get("paused")):
             return
-        self.holding = held
+        # Capture once so the boosted speed reported by mpv cannot advance the badge again.
+        self.boost_rate = boost_speed(self.session.raw.get("speed", 1)) if held else 0
+        self.boost_changed.emit()
         self.commands.send("boost" if held else "end_boost")
 
     def cancel_hold(self):

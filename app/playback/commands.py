@@ -32,6 +32,9 @@ SIMPLE_COMMANDS = {
     "next_episode": ("script-message", "next-episode"),
 }
 
+def boost_speed(previous: float) -> int:
+    return 2 if previous < 2 else 3
+
 class PlayerCommands:
     def __init__(self, settings: dict[str, Any]):
         self.settings = settings
@@ -98,7 +101,7 @@ class PlayerCommands:
             if self._before_boost is None:
                 previous = number(ipc.get_property("speed"), 1.0)
                 if previous < 3:
-                    ipc.command(["set_property", "speed", 2.0 if previous < 2 else 3.0])
+                    ipc.command(["set_property", "speed", boost_speed(previous)])
                     self._before_boost = previous
         elif action == "end_boost":
             self.end_boost(ipc)
@@ -212,6 +215,10 @@ def launch_arguments(exe: str, pipe: str, extra_args: list[str], settings: dict[
     volume = number(settings.get("player_volume"), -1.0)
     if 0 <= volume <= 200:
         args.append(f"--volume={volume:g}")
+    if video_handle is not None:
+        # Match Qt's blit presentation so scrolling the native child doesn't
+        # briefly expose the controls behind the top of the video.
+        args.append("--d3d11-flip=no")
     args.extend(cleaned)
     if video_handle is not None:
         if not 0 < video_handle <= 0xFFFFFFFF:

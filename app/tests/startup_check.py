@@ -16,7 +16,11 @@ def child(folder, name, number):
     if "WINDIR" in os.environ:
         os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["WINDIR"]) / "Fonts"))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    if sys.platform == "win32":
+        os.environ.pop("QT_D3D_NO_FLIP", None)
     import main
+    if sys.platform == "win32":
+        assert os.environ.get("QT_D3D_NO_FLIP") == "1"
     main.SERVER_NAME = name
     original = main.ControlBridge.initialize
     connect_activation = main._connect_activation

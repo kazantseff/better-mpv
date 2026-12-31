@@ -12,7 +12,7 @@ os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 if "WINDIR" in os.environ:
     os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["WINDIR"]) / "Fonts"))
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QUrl, qInstallMessageHandler
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QUrl, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -2236,6 +2236,142 @@ class WindowTests(unittest.TestCase):
         self.wait_for(lambda: not self.app.components.commands.active)
         self.assertEqual(self.commands, [("next_episode", {}), ("volume", {"value": 70})])
 
+    def test_fractional_scroll_moves_native_picture_without_resizing(self):
+        from video_host import surface_rect
+
+        original = QRectF(20, 138, 621, 349)
+        for offset in (0, 0.1, 0.5, 0.9, 131.6, 212.1, 213):
+            rect = surface_rect(original.translated(0, -offset))
+            self.assertEqual(rect.size(), original.size().toSize())
+            self.assertAlmostEqual(rect.y(), original.y() - offset, delta=0.5)
+
+    def test_video_scrolls_with_controls_to_make_space_for_settings(self):
+        self.app.navigate("player")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            self.raw.update(default_state())
+            self.app.components.now_playing.sync()
+            QTest.qWait(50)
+            self.assertIsNone(self.window.property("videoTarget"))
+            self.find("text", "Запустить mpv")
+            self.raw.update(running=True, connected=True, embedded=True, idle=False, duration=900,
+                            path="https://example.invalid/test.mkv", media_title="Очень длинное название " * 12)
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            scroll = self.find("objectName", "player-scroll")
+            slot = self.window.property("videoTarget")
+            control = self.find("objectName", "video-pip")
+            settings = self.find("text", "Стиль субтитров")
+            footer = self.find("text", "Закрыть mpv")
+
+            def bounds(item):
+                return item.mapRectToScene(item.boundingRect())
+
+            picture, button, options = bounds(slot), bounds(control), bounds(settings)
+            self.assertLess(picture.bottom(), button.top())
+            self.assertLess(button.bottom(), height - 90)
+            QTest.wheelEvent(self.window, picture.center().toPoint(), QPoint(0, -120))
+            QTest.qWait(100)
+            self.assertGreater(scroll.property("contentY"), 0)
+            self.assertLess(bounds(slot).top(), picture.top())
+            self.wait_for(lambda: not scroll.property("scrolling"))
+            bottom = scroll.property("contentHeight") - scroll.height()
+            for fraction in (0.25, 0.6, 0.85, 1):
+                scroll.setProperty("contentY", bottom * fraction)
+                QTest.qWait(20)
+                for item, initial in ((slot, picture), (control, button), (settings, options)):
+                    self.assertAlmostEqual(bounds(item).top(), initial.top() - bottom * fraction, delta=1)
+                    self.assertEqual(bounds(item).size(), initial.size())
+            self.assertLess(bounds(self.find("text", "Автопереход")).top(), bounds(scroll).center().y())
+            self.assertGreater(bounds(settings).top(), bounds(control).bottom())
+            self.assertLess(bounds(footer).bottom(), height)
+            self.click(settings)
+            self.assertIsNone(self.window.property("videoTarget"))
+            QTest.keyClick(self.window, Qt.Key_Escape)
+            self.raw.update(tracks=[dict(type="audio", id=i, lang="ru", title=f"Звуковая дорожка {i}")
+                                    for i in range(1, 25)])
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            scroll.setProperty("contentY", scroll.property("contentHeight") - scroll.height())
+            QTest.qWait(30)
+            self.assertLess(bounds(slot).bottom(), bounds(scroll).top())
+            self.assertLess(bounds(footer).bottom(), height)
+            self.app.navigate("movie")
+            self.app.navigate("player")
+            QTest.qWait(50)
+            self.assertEqual(bounds(slot), picture)
+
+    def test_embedded_scroll_moves_one_window_and_returns_keyboard_focus(self):
+        from unittest.mock import patch
+
+        from video_host import VideoHost
+
+        # Offscreen window IDs aren't Win32 handles. Exercise Qt's window hierarchy.
+        with patch("ctypes.windll", create=True):
+            video = VideoHost(self.window)
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        self.wait_for(lambda: video.surface.isVisible() and video.surface.parent() == video.sheet)
+        scroll = self.find("objectName", "player-scroll")
+        pause = next(i for i in walk(video.sheet.contentItem()) if i.property("glyph") == "pause")
+        self.assertIs(self.window.property("videoTarget").window(), pause.window())
+        self.assertIs(video.sheet.parent(), video.viewport)
+        picture = video.surface.geometry()
+        viewport = video.viewport.geometry()
+        button = pause.mapToScene(QPointF())
+        for delta in (-120, -120, -120, 120):
+            QTest.wheelEvent(video.sheet, picture.center() - video.sheet.position(), QPoint(0, delta))
+            QTest.qWait(70)
+            self.assertAlmostEqual(video.sheet.y(), -scroll.property("contentY"), delta=1)
+            self.assertEqual(video.viewport.geometry(), viewport)
+            self.assertEqual(video.surface.geometry(), picture)
+            self.assertEqual(pause.mapToScene(QPointF()), button)
+        self.assertLess(video.sheet.y(), 0)
+        self.window.requestActivate()
+        self.wait_for(lambda: self.qt.focusWindow() == self.window)
+        search = next(i for i in walk(self.window.contentItem()) if i.property("placeholderText") in
+                      ("Поиск", "Поиск по библиотеке"))
+        self.click(search)
+        self.assertFalse(self.window.property("spaceEnabled"))
+        point = pause.mapToScene(pause.boundingRect().center()).toPoint()
+        QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier, point)
+        self.assertTrue(self.window.property("spaceEnabled"))
+        self.assertEqual(self.commands, [("play_pause", {})])
+        self.messages[:] = [msg for msg in self.messages if msg not in (
+            "This plugin does not support setParent!", "This plugin does not support setting window masks")]
+
+    def test_player_wheel_reverses_immediately_and_stops_at_bounds(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        scroll = self.find("objectName", "player-scroll")
+        slot = self.window.property("videoTarget")
+        point = slot.mapToScene(slot.boundingRect().center()).toPoint()
+
+        def wheel(delta):
+            QTest.wheelEvent(self.window, point, QPoint(0, delta))
+
+        wheel(-120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertAlmostEqual(scroll.property("contentY"), min(self.qt.styleHints().wheelScrollLines() * 48,
+                                                               scroll.property("contentHeight") - scroll.height()))
+        wheel(120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertEqual(scroll.property("contentY"), 0)
+        for _ in range(6):
+            wheel(-120)
+        self.wait_for(lambda: scroll.property("contentY") > 30)
+        before = scroll.property("contentY")
+        wheel(120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertLess(scroll.property("contentY"), before)
+        # A burst in a single frame must still accumulate all the wheel notches.
+        for _ in range(6):
+            wheel(-120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertAlmostEqual(scroll.property("contentY"), scroll.property("contentHeight") - scroll.height(), delta=1)
+        self.assertFalse(self.commands)
+
     def test_optional_skip_button_over_embedded_video_and_fullscreen(self):
         self.raw.update(embedded=True)
         self.app.navigate("player")
@@ -3347,6 +3483,189 @@ class WindowTests(unittest.TestCase):
             self.assertIn("подходит", self.find("objectName", "artcnn-status").property("text"))
             QTest.keyClick(self.window, Qt.Key_Escape)
             QTest.keyClick(self.window, Qt.Key_Escape)
+
+    def test_side_buttons_follow_tabs_titles_and_search_history(self):
+        app = self.app
+        initial = app.page
+        key = app.latestCard["id"]
+
+        def side(button, page):
+            QTest.mouseClick(self.window, button, Qt.NoModifier, QPoint(240, 260))
+            QTest.qWait(35)
+            self.assertEqual(app.page, page)
+
+        side(Qt.BackButton, initial)
+        side(Qt.ForwardButton, initial)
+        app.navigate("series")
+        app.setSearch("Sam")
+        app.setSearch("Sample 00")
+        app.openShow(key)
+        app.navigate("settings")
+        app.navigate("settings")
+        side(Qt.BackButton, "show")
+        self.assertEqual(app.selectedOverview["id"], key)
+        self.assertEqual(app.navSection, "library")
+        side(Qt.BackButton, "library")
+        self.assertEqual(app.search, "Sample 00")
+        side(Qt.BackButton, "series")
+        self.assertEqual(app.search, "")
+        side(Qt.ForwardButton, "library")
+        side(Qt.ForwardButton, "show")
+        self.click(self.find("glyph", "arrow_back"))
+        self.assertEqual(app.page, "library")
+        side(Qt.ForwardButton, "show")
+        side(Qt.ForwardButton, "settings")
+        side(Qt.BackButton, "show")
+        self.click(self.find("text", "Фильмы"))
+        side(Qt.ForwardButton, "movie")
+        side(Qt.BackButton, "show")
+        side(Qt.ForwardButton, "movie")
+        del app.components.catalog.cards[key]
+        side(Qt.BackButton, "library")
+        side(Qt.ForwardButton, "movie")
+        self.assertFalse(self.commands)
+
+    def test_side_buttons_move_video_between_player_and_pip(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("series")
+        self.app.openShow(self.app.latestCard["id"])
+        self.app.navigate("player")
+        QTest.qWait(50)
+        pip = self.window.property("floatingPlayer")
+        video = self.window.property("videoTarget")
+        point = video.mapToScene(video.boundingRect().center()).toPoint()
+        QTest.mouseClick(self.window, Qt.BackButton, Qt.NoModifier, point)
+        QTest.qWait(50)
+        self.assertEqual(self.app.page, "show")
+        self.assertTrue(pip.isVisible())
+        QTest.mouseClick(pip, Qt.ForwardButton, Qt.NoModifier, QPoint(100, 100))
+        QTest.qWait(50)
+        self.assertEqual(self.app.page, "player")
+        self.assertFalse(pip.isVisible())
+        self.app.components.session.busy = True
+        self.app.busyChanged.emit()
+        QTest.mouseClick(self.window, Qt.BackButton, Qt.NoModifier, point)
+        self.assertEqual(self.app.page, "player")
+        self.assertFalse(self.commands)
+
+    def test_hidden_pip_does_not_veto_main_window_shutdown(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        self.app.navigate("movie")
+        QTest.qWait(50)
+        pip = self.window.property("floatingPlayer")
+        self.assertTrue(pip.isVisible())
+        self.app.navigate("player")
+        QTest.qWait(50)
+        self.assertFalse(pip.isVisible())
+        self.assertTrue(self.window.close())
+        # Qt visits the previously shown PiP window again during application quit.
+        self.assertTrue(pip.close())
+        self.assertFalse(self.app.playerBusy)
+
+    def test_search_keeps_focus_when_playback_floats_and_arrows_return_with_player(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        search = next(i for i in walk(self.window.contentItem()) if i.property("placeholderText") in
+                      ("Поиск", "Поиск по библиотеке"))
+        self.click(search)
+        for key in (Qt.Key_S, Qt.Key_A, Qt.Key_M):
+            QTest.keyClick(self.qt.focusWindow(), key)
+            QTest.qWait(40)
+            self.assertTrue(search.hasActiveFocus())
+        self.assertEqual(self.app.search.lower(), "sam")
+        self.assertTrue(self.window.property("floatingPlayer").isVisible())
+        QTest.keyClick(self.window, Qt.Key_Left)
+        self.assertFalse(self.commands)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        self.assertFalse(search.hasActiveFocus())
+        for key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            QTest.keyClick(self.qt.focusWindow(), key)
+        self.assertEqual(self.commands, [("keypress", {"key": "LEFT"}), ("keypress", {"key": "RIGHT"}),
+                                         ("volume_by", {"delta": 5}), ("volume_by", {"delta": -5})])
+
+    def test_browsing_moves_playback_to_pip_and_back(self):
+        pip = self.window.property("floatingPlayer")
+        self.assertFalse(pip.isVisible())  # External playback stays in its own window.
+        self.raw.update(embedded=True, intro_skip_active=True, intro_skip_kind="opening")
+        self.app.navigate("player")
+        QTest.qWait(60)
+        button = self.find("objectName", "video-pip")
+
+        def click_pip(item):
+            self.assertIs(item.window(), pip)
+            self.assertTrue(item.isVisible() and item.isEnabled())
+            point = item.mapToScene(item.boundingRect().center()).toPoint()
+            self.assertTrue(pip.contentItem().boundingRect().contains(point))
+            QTest.mouseClick(pip, Qt.LeftButton, Qt.NoModifier, point)
+            QTest.qWait(40)
+
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(50)
+            for page in ("continue", "movie", "series", "anime", "library"):
+                self.click(self.find("section", page))
+                self.assertEqual(self.app.page, page)
+                self.assertTrue(pip.isVisible())
+                self.assertTrue(pip.flags() & Qt.WindowStaysOnTopHint)
+                self.assertEqual((self.window.width(), self.window.height()), (width, height))
+                self.assertIs(self.window.property("videoTarget").window(), pip)
+                self.assertIs(self.window.property("videoSkip").window(), pip)
+            click_pip(next(item for item in walk(pip.contentItem()) if item.property("glyph") == "pause"))
+            self.assertEqual(self.commands.pop(), ("play_pause", {}))
+            click_pip(button)
+            self.assertEqual(self.app.page, "player")
+            self.assertFalse(pip.isVisible())
+            self.assertIs(self.window.property("videoTarget").window(), self.window)
+            self.assertIs(self.find("objectName", "video-pip"), button)
+        self.assertFalse(self.commands)
+        self.app.setSearch("Sample")
+        QTest.qWait(50)
+        self.assertTrue(pip.isVisible())
+        self.app.player_manager.quit = lambda: self.raw.update(default_state())
+        pip.close()
+        self.wait_for(lambda: not self.app.playerBusy and not pip.isVisible())
+        self.assertTrue(self.window.isVisible())
+        self.assertEqual(self.app.page, "library")
+        self.assertIsNone(self.window.property("videoTarget"))
+
+    def test_boost_badge_only_during_active_hold(self):
+        self.raw.update(embedded=True, speed=1.25, intro_skip_active=True, intro_skip_kind="opening")
+        self.app.navigate("player")
+        QTest.qWait(60)
+        for mode, speed, rate in (("normal", 1.25, 2), ("fullscreen", 2, 3), ("mini", 1, 2)):
+            self.raw.update(speed=speed)
+            self.app.components.now_playing.sync()
+            if mode != "normal":
+                self.click(self.find("objectName", "video-" + ("pip" if mode == "mini" else mode)))
+            target = self.window.property("videoTarget")
+            point = target.mapToScene(target.boundingRect().center()).toPoint()
+            QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, point)
+            self.assertIsNone(self.window.property("videoBoost"))
+            QTest.qWait(450)
+            self.raw.update(speed=rate)
+            self.app.components.now_playing.sync()
+            badge = self.window.property("videoBoost")
+            self.assertIsNotNone(badge)
+            self.assertTrue(any(item.property("text") == f"{rate}×" for item in walk(badge)))
+            self.assertTrue(target.mapRectToScene(target.boundingRect()).contains(
+                badge.mapRectToScene(badge.boundingRect())))
+            self.assertIsNotNone(self.window.property("videoSkip"))
+            QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
+            self.assertIsNone(self.window.property("videoBoost"))
+            if mode != "normal":
+                QTest.keyClick(self.window, Qt.Key_Escape)
+                QTest.qWait(50)
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        QTest.keyPress(self.window, Qt.Key_Space)
+        QTest.qWait(450)
+        self.assertIsNotNone(self.window.property("videoBoost"))
+        self.app.navigate("library")
+        QTest.keyRelease(self.window, Qt.Key_Space)
+        self.assertEqual(self.app.boostRate, 0)
+        self.assertEqual([cmd for cmd, _ in self.commands], ["boost", "end_boost"] * 4)
 
     def test_hold_speed_mini_and_episode_switch(self):
         self.raw.update(embedded=True, speed=1.25)

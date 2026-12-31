@@ -62,6 +62,7 @@ class ControlBridge(QObject):
     _commandFinished = Signal(str, str)
     _pictureApplied = Signal(str, object)
     playerPanelChanged = Signal()
+    boostChanged = Signal()
     slidersReset = Signal()
     themeChanged = Signal()
     languageChanged = Signal()
@@ -100,6 +101,8 @@ class ControlBridge(QObject):
         self._commandFinished.connect(self._on_command_finished)
         self._pictureApplied.connect(self._remember_picture)
         self.playerChanged.connect(self._notify_panel)
+        self.components.controls.boost_changed.connect(self.boostChanged)
+        self.pageChanged.connect(self.components.controls.cancel_hold)
         self.busyChanged.connect(self._discard_obsolete_commands)
 
     page = view(str, lambda app: app.location.page, pageChanged)
@@ -140,6 +143,7 @@ class ControlBridge(QObject):
     playerPanel = view(QVARIANT_MAP, lambda app: app.now_playing.player_panel, playerPanelChanged)
     playerIndicator = view(QVARIANT_MAP, lambda app: app.now_playing.playback_summary, playerPanelChanged)
     embeddedVideo = view(bool, lambda app: app.controls.embedded_video, playerPanelChanged)
+    boostRate = view(int, lambda app: app.controls.boost_rate, boostChanged)
     following = view(QSTRING_LIST, lambda app: app.preferences.following, optionsChanged)
     languageId = view(str, lambda app: app.preferences.language_id, languageChanged)
     translations = view(QVARIANT_MAP, lambda app: app.preferences.translations, languageChanged)
@@ -202,6 +206,7 @@ class ControlBridge(QObject):
     openCurrentShow = action("openCurrentShow", lambda app: app.navigation.open_current_show)
     requestSeasonRatings = action("requestSeasonRatings", lambda app: app.views.lookups.request_season_ratings, int)
     goBack = action("goBack", lambda app: app.navigation.go_back)
+    visitHistory = action("visitHistory", lambda app: app.navigation.visit_history, bool)
     setSearch = action("setSearch", lambda app: app.navigation.set_search, str)
     clearSearch = action("clearSearch", lambda app: app.navigation.clear_search)
     openTrackerSearch = action("openTrackerSearch", lambda app: app.navigation.open_tracker_search, str, str,
