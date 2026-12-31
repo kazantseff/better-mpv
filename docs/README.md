@@ -40,7 +40,7 @@ Use the speed button on the playback bar for 0.5× to 3× playback. Enter a cust
 
 **Choose episode** opens a list across seasons, including in fullscreen. Missing files are disabled. **Picture in picture** turns the player window into a resizable always-on-top mini player. Press Esc, double-click the video or use the return button to restore the full window.
 
-Leaving **Now Playing** during embedded playback opens picture-in-picture automatically so you can keep browsing. Pause, seek or mute in the floating window. Close it to stop playback, or return to **Now Playing** to bring the picture back. Closing the main window exits BetterMPV even after using picture-in-picture.
+Leaving **Now Playing** during embedded playback opens picture-in-picture automatically so you can keep browsing. You can keep typing in library search as the window opens. Pause, seek or mute in the floating window. Close it to stop playback, or return to **Now Playing** to bring the picture and keyboard controls back. Closing the main window exits BetterMPV even after using picture-in-picture.
 
 BetterMPV remembers one player volume for all movies, series and anime. Volume changes as you drag the slider. You can also use **↑** and **↓**. The next launch uses that level before loading a file, including from **Continue watching**. Zero volume is saved too. Until you adjust the volume, mpv uses its own settings. An explicit `--volume` launch argument takes precedence.
 

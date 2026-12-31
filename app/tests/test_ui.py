@@ -3516,6 +3516,29 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(pip.close())
         self.assertFalse(self.app.playerBusy)
 
+    def test_search_keeps_focus_when_playback_floats_and_arrows_return_with_player(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        search = next(i for i in walk(self.window.contentItem()) if i.property("placeholderText") in
+                      ("Поиск", "Поиск по библиотеке"))
+        self.click(search)
+        for key in (Qt.Key_S, Qt.Key_A, Qt.Key_M):
+            QTest.keyClick(self.qt.focusWindow(), key)
+            QTest.qWait(40)
+            self.assertTrue(search.hasActiveFocus())
+        self.assertEqual(self.app.search.lower(), "sam")
+        self.assertTrue(self.window.property("floatingPlayer").isVisible())
+        QTest.keyClick(self.window, Qt.Key_Left)
+        self.assertFalse(self.commands)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        self.assertFalse(search.hasActiveFocus())
+        for key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            QTest.keyClick(self.qt.focusWindow(), key)
+        self.assertEqual(self.commands, [("keypress", {"key": "LEFT"}), ("keypress", {"key": "RIGHT"}),
+                                         ("volume_by", {"delta": 5}), ("volume_by", {"delta": -5})])
+
     def test_browsing_moves_playback_to_pip_and_back(self):
         pip = self.window.property("floatingPlayer")
         self.assertFalse(pip.isVisible())  # External playback stays in its own window.

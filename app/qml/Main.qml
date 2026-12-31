@@ -76,6 +76,7 @@ ApplicationWindow {
     readonly property Item videoStage: floating ? pip.contentItem : stage
     readonly property bool live: app.page === 'player' && app.embeddedVideo
     readonly property bool floating: app.page !== 'player' && app.embeddedVideo
+    onLiveChanged: if (live && !inStage) playerPage.forceActiveFocus()
     readonly property Item videoTarget: {
         if (app.playerBusy) return null
         if (floating) return pipVideo
@@ -88,6 +89,9 @@ ApplicationWindow {
 
     Window {
         id: pip
+        // Qt's Windows platform reads this hint before showing the window.
+        // Leave focus on the library search field until the user clicks PiP.
+        readonly property bool _q_showWithoutActivating: true
         title: T.t('Картинка в картинке')
         flags: Qt.Window | Qt.WindowStaysOnTopHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
         transientParent: null
@@ -113,6 +117,9 @@ ApplicationWindow {
         onVisibleChanged: if (visible) {
             x = win.x + win.width - width - 18
             y = win.y + win.height - height - 18
+            // Some window systems still activate a new window after visibleChanged.
+            Qt.callLater(function() { if (pip.visible) win.requestActivate() })
+        } else if (win.visible && app.page === 'player') {
             win.requestActivate()
         }
         onClosing: function(event) {
