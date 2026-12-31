@@ -71,6 +71,8 @@ ApplicationWindow {
     property bool tracksOpen: false
     readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
     readonly property Item videoSkip: pages.item?.videoSkip ?? null
+    readonly property Item videoBoost: boost.visible ? boost : null
+    SpeedBadge { id: boost; parent: win.videoTarget }
     readonly property Item videoStage: stage
     readonly property bool live: app.page === 'player' && app.embeddedVideo
     readonly property Item videoTarget: !live || app.playerBusy || folders.visible || picks.visible ||

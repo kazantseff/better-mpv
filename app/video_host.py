@@ -86,7 +86,7 @@ class VideoHost(QObject):
             self.surface.hide()
             self._last = None
             return
-        overlays = (win.property("videoOverlay"), win.property("videoSkip"))
+        overlays = (win.property("videoOverlay"), win.property("videoSkip"), win.property("videoBoost"))
         cutouts = tuple((item.mapRectToScene(item.boundingRect()).toRect(), item.property("rounding") or 0)
                         for item in overlays if item)
         scale = win.devicePixelRatio()

@@ -32,6 +32,9 @@ SIMPLE_COMMANDS = {
     "next_episode": ("script-message", "next-episode"),
 }
 
+def boost_speed(previous: float) -> int:
+    return 2 if previous < 2 else 3
+
 class PlayerCommands:
     def __init__(self, settings: dict[str, Any]):
         self.settings = settings
@@ -98,7 +101,7 @@ class PlayerCommands:
             if self._before_boost is None:
                 previous = number(ipc.get_property("speed"), 1.0)
                 if previous < 3:
-                    ipc.command(["set_property", "speed", 2.0 if previous < 2 else 3.0])
+                    ipc.command(["set_property", "speed", boost_speed(previous)])
                     self._before_boost = previous
         elif action == "end_boost":
             self.end_boost(ipc)

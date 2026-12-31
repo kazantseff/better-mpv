@@ -3384,6 +3384,42 @@ class WindowTests(unittest.TestCase):
             QTest.keyClick(self.window, Qt.Key_Escape)
             QTest.keyClick(self.window, Qt.Key_Escape)
 
+    def test_boost_badge_only_during_active_hold(self):
+        self.raw.update(embedded=True, speed=1.25, intro_skip_active=True, intro_skip_kind="opening")
+        self.app.navigate("player")
+        QTest.qWait(60)
+        for mode, speed, rate in (("normal", 1.25, 2), ("fullscreen", 2, 3), ("mini", 1, 2)):
+            self.raw.update(speed=speed)
+            self.app.components.now_playing.sync()
+            if mode != "normal":
+                self.click(self.find("objectName", "video-" + ("pip" if mode == "mini" else mode)))
+            target = self.window.property("videoTarget")
+            point = target.mapToScene(target.boundingRect().center()).toPoint()
+            QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, point)
+            self.assertIsNone(self.window.property("videoBoost"))
+            QTest.qWait(450)
+            self.raw.update(speed=rate)
+            self.app.components.now_playing.sync()
+            badge = self.window.property("videoBoost")
+            self.assertIsNotNone(badge)
+            self.assertTrue(any(item.property("text") == f"{rate}×" for item in walk(badge)))
+            self.assertTrue(target.mapRectToScene(target.boundingRect()).contains(
+                badge.mapRectToScene(badge.boundingRect())))
+            self.assertIsNotNone(self.window.property("videoSkip"))
+            QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
+            self.assertIsNone(self.window.property("videoBoost"))
+            if mode != "normal":
+                QTest.keyClick(self.window, Qt.Key_Escape)
+                QTest.qWait(50)
+        self.messages[:] = [msg for msg in self.messages if msg != "This plugin does not support propagateSizeHints()"]
+        QTest.keyPress(self.window, Qt.Key_Space)
+        QTest.qWait(450)
+        self.assertIsNotNone(self.window.property("videoBoost"))
+        self.app.navigate("library")
+        QTest.keyRelease(self.window, Qt.Key_Space)
+        self.assertEqual(self.app.boostRate, 0)
+        self.assertEqual([cmd for cmd, _ in self.commands], ["boost", "end_boost"] * 4)
+
     def test_hold_speed_mini_and_episode_switch(self):
         self.raw.update(embedded=True, speed=1.25)
         self.app.components.now_playing.sync()
