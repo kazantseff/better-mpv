@@ -2312,6 +2312,13 @@ class WindowTests(unittest.TestCase):
         def wheel(delta):
             QTest.wheelEvent(self.window, point, QPoint(0, delta))
 
+        wheel(-120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertAlmostEqual(scroll.property("contentY"), min(self.qt.styleHints().wheelScrollLines() * 48,
+                                                               scroll.property("contentHeight") - scroll.height()))
+        wheel(120)
+        self.wait_for(lambda: not scroll.property("scrolling"))
+        self.assertEqual(scroll.property("contentY"), 0)
         for _ in range(6):
             wheel(-120)
         self.wait_for(lambda: scroll.property("contentY") > 30)
@@ -2319,6 +2326,7 @@ class WindowTests(unittest.TestCase):
         wheel(120)
         self.wait_for(lambda: not scroll.property("scrolling"))
         self.assertLess(scroll.property("contentY"), before)
+        # A burst in a single frame must still accumulate all the wheel notches.
         for _ in range(6):
             wheel(-120)
         self.wait_for(lambda: not scroll.property("scrolling"))

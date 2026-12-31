@@ -548,58 +548,51 @@ ApplicationWindow {
                 id: scrollHandle
                 policy: ScrollBar.AsNeeded
                 width: 7
-                onPressedChanged: if (pressed) wheelSlide.stop()
+                onPressedChanged: if (pressed) glide.stop()
             }
             PlayerPage { id: details; width: playerScroll.width }
-            // Accumulate mouse notches into one glide. Leave touchpad pixel deltas to Flickable.
+            // Count every notch in a burst, including several in the same frame.
+            // Leave touchpad pixel deltas and scrollbar dragging to Flickable.
             WheelHandler {
                 target: null
                 enabled: app.embeddedVideo && !win.inStage
                 acceptedDevices: PointerDevice.Mouse
                 onWheel: function(event) {
                     if (event.pixelDelta.y || !event.angleDelta.y) {
-                        wheelSlide.stop()
+                        glide.stop()
                         event.accepted = false
                         return
                     }
                     playerScroll.cancelFlick()
-                    const delta = -event.angleDelta.y / 120 * Qt.styleHints.wheelScrollLines * 24
+                    const delta = -event.angleDelta.y / 120 * Qt.styleHints.wheelScrollLines * 48
                     const current = playerScroll.contentY
-                    const start = wheelSlide.running && (wheelSlide.to - current) * delta > 0 ? wheelSlide.to : current
+                    const start = glide.running && (glide.to - current) * delta > 0 ? glide.to : current
                     const limit = Math.max(0, playerScroll.contentHeight - playerScroll.height)
-                    // Bound the remaining travel after a fast spin of the wheel.
-                    const span = playerScroll.height
-                    const destination = Math.max(current - span, Math.min(start + delta, current + span))
-                    wheelSlide.to = Math.max(0, Math.min(destination, limit))
-                    wheelSlide.running = wheelSlide.to !== current
+                    const end = Math.max(0, Math.min(start + delta, limit))
+                    if (!glide.running || end !== glide.to) {
+                        glide.stop()
+                        glide.to = end
+                        if (end !== current) glide.start()
+                    }
                     event.accepted = true
                 }
             }
-            Timer {
-                id: wheelSlide
-                interval: 16
-                repeat: true
-                property real to: 0
-                onTriggered: {
-                    const distance = to - playerScroll.contentY
-                    // Keep the picture in small, whole-pixel steps even after a slow frame.
-                    const video = details.videoSlot
-                    const inView = video.mapToItem(playerScroll, 0, video.height).y > 0
-                    const maxStep = inView ? 7 : 24
-                    const step = Math.min(Math.abs(distance), Math.max(2, Math.round(Math.abs(distance) * 0.15)), maxStep)
-                    playerScroll.contentY += Math.sign(distance) * step
-                    if (Math.abs(distance) <= step) stop()
-                }
+            NumberAnimation {
+                id: glide
+                target: playerScroll
+                property: 'contentY'
+                duration: T.speed
+                easing.type: Easing.OutQuad
             }
-            readonly property bool scrolling: wheelSlide.running || moving || scrollHandle.pressed
-            onContentHeightChanged: wheelSlide.stop()
-            onHeightChanged: wheelSlide.stop()
-            onMovementStarted: wheelSlide.stop()
+            readonly property bool scrolling: glide.running || moving || scrollHandle.pressed
+            onContentHeightChanged: glide.stop()
+            onHeightChanged: glide.stop()
+            onMovementStarted: glide.stop()
             readonly property string file: details.cur?.path || ''
             onFileChanged: scrollToTop()
             onVisibleChanged: if (visible) scrollToTop()
             function scrollToTop() {
-                wheelSlide.stop()
+                glide.stop()
                 cancelFlick()
                 contentY = originY
             }
