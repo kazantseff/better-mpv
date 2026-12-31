@@ -3448,6 +3448,21 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.app.page, "player")
         self.assertFalse(self.commands)
 
+    def test_hidden_pip_does_not_veto_main_window_shutdown(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        self.app.navigate("movie")
+        QTest.qWait(50)
+        pip = self.window.property("floatingPlayer")
+        self.assertTrue(pip.isVisible())
+        self.app.navigate("player")
+        QTest.qWait(50)
+        self.assertFalse(pip.isVisible())
+        self.assertTrue(self.window.close())
+        # Qt visits the previously shown PiP window again during application quit.
+        self.assertTrue(pip.close())
+        self.assertFalse(self.app.playerBusy)
+
     def test_browsing_moves_playback_to_pip_and_back(self):
         pip = self.window.property("floatingPlayer")
         self.assertFalse(pip.isVisible())  # External playback stays in its own window.

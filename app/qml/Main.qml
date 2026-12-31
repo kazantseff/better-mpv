@@ -116,6 +116,8 @@ ApplicationWindow {
             win.requestActivate()
         }
         onClosing: function(event) {
+            // Qt also closes hidden top-level windows while quitting the application.
+            if (!visible || !win.visible) return
             event.accepted = false
             app.quitMpv()
         }
