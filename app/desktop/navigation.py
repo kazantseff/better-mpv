@@ -33,10 +33,40 @@ PAGE_HEADERS = {
 NAV_PAGES = (*LIST_PAGES, "player", *PAGE_HEADERS)
 VALID_PAGES = NAV_PAGES + ("show", )
 
+@dataclass(frozen=True)
+class Visit:
+    page: str
+    search: str
+    show_id: str = ""
+    origin: str = ""
+
+    @classmethod
+    def capture(cls, location: NavigationState) -> Visit:
+        if location.page == "show":
+            return cls(location.page, location.search, location.selected_id, location.return_page)
+        return cls(location.page, location.search)
+
 @dataclass(eq=False)
 class Navigator:
     events: WindowEvents
     location: NavigationState
+
+    def __post_init__(self) -> None:
+        self.visits = [Visit.capture(self.location)]
+        self.index = 0
+
+    def record_visit(self) -> None:
+        visit = Visit.capture(self.location)
+        current = self.visits[self.index]
+        if visit == current:
+            return
+        del self.visits[self.index + 1:]
+        # Editing the query on one page should not add a visit per keystroke.
+        if (visit.page, visit.show_id) == (current.page, current.show_id):
+            self.visits[self.index] = visit
+        else:
+            self.visits.append(visit)
+            self.index += 1
 
     def change_page(self, page: str) -> None:
         if page not in VALID_PAGES:
@@ -50,6 +80,7 @@ class Navigator:
             self.location.nav_section = page
         elif page == "show":
             self.location.nav_section = (self.location.return_page if self.location.return_page in NAV_PAGES else "")
+        self.record_visit()
         if page != old_page:
             self.events.page_changed.emit()
         if self.location.nav_section != old_nav:
@@ -145,16 +176,14 @@ class NavigationController:
     now_playing: PlayerPresenter
     status_page: StatusController
 
-    def navigate(self, page: str) -> None:
+    def navigate(self, page: str, search: str = "") -> None:
         if page not in NAV_PAGES:
             return
         if page == "backlog":
             self.views.backlog.refresh_backlog()
         if page in ("history", "stats"):
             self.history_actions.refresh()
-        if self.state.location.search:
-            self.state.location.search = ""
-            self.window.events.search_changed.emit()
+        self._set_query(search)
         if page in LIST_PAGES:
             self.state.location.return_page = page
         if page == "player":
@@ -166,8 +195,32 @@ class NavigationController:
 
     def go_back(self) -> None:
         target = self.state.location.return_page
+        pages = self.views.pages
+        if pages.index and pages.visits[pages.index - 1].page == target:
+            self.visit_history(False)
+            return
         self.views.pages.leave_show()
         self._show_page(target if target in NAV_PAGES else "continue")
+
+    def visit_history(self, forward: bool) -> None:
+        if self.state.session.busy:
+            return
+        pages = self.views.pages
+        step = 1 if forward else -1
+        index = pages.index + step
+        while 0 <= index < len(pages.visits):
+            visit = pages.visits[index]
+            if visit.page == "show" and visit.show_id not in self.state.catalog.cards:
+                index += step
+                continue
+            # Select the destination before change_page so replay preserves the forward path.
+            pages.index = index
+            if visit.page == "show":
+                self._set_query(visit.search)
+                self._select(visit.show_id, visit.origin)
+            else:
+                self.navigate(visit.page, visit.search)
+            return
 
     def _show_page(self, page: str) -> None:
         self.views.pages.change_page(page)
@@ -203,16 +256,22 @@ class NavigationController:
         if raw:
             self.views.lookups.request_show_ratings(raw)
 
+    def _set_query(self, text: str) -> None:
+        if text != self.state.location.search:
+            self.state.location.search = text
+            self.window.events.search_changed.emit()
+
     def set_search(self, text: str) -> None:
         text = str(text or "")
         if text == self.state.location.search:
             return
-        self.state.location.search = text
-        self.window.events.search_changed.emit()
+        self._set_query(text)
         if text.strip() and self.state.location.page not in ("library", "movie"):
             self.state.location.return_page = "library"
             self.views.pages.leave_show()
             self.views.pages.change_page("library")
+        else:
+            self.views.pages.record_visit()
         if self.state.location.page in LIST_PAGES:
             self.views.grid.refresh()
         self.views.headings.refresh()

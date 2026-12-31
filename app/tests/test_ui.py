@@ -3384,6 +3384,70 @@ class WindowTests(unittest.TestCase):
             QTest.keyClick(self.window, Qt.Key_Escape)
             QTest.keyClick(self.window, Qt.Key_Escape)
 
+    def test_side_buttons_follow_tabs_titles_and_search_history(self):
+        app = self.app
+        initial = app.page
+        key = app.latestCard["id"]
+
+        def side(button, page):
+            QTest.mouseClick(self.window, button, Qt.NoModifier, QPoint(240, 260))
+            QTest.qWait(35)
+            self.assertEqual(app.page, page)
+
+        side(Qt.BackButton, initial)
+        side(Qt.ForwardButton, initial)
+        app.navigate("series")
+        app.setSearch("Sam")
+        app.setSearch("Sample 00")
+        app.openShow(key)
+        app.navigate("settings")
+        app.navigate("settings")
+        side(Qt.BackButton, "show")
+        self.assertEqual(app.selectedOverview["id"], key)
+        self.assertEqual(app.navSection, "library")
+        side(Qt.BackButton, "library")
+        self.assertEqual(app.search, "Sample 00")
+        side(Qt.BackButton, "series")
+        self.assertEqual(app.search, "")
+        side(Qt.ForwardButton, "library")
+        side(Qt.ForwardButton, "show")
+        self.click(self.find("glyph", "arrow_back"))
+        self.assertEqual(app.page, "library")
+        side(Qt.ForwardButton, "show")
+        side(Qt.ForwardButton, "settings")
+        side(Qt.BackButton, "show")
+        self.click(self.find("text", "Фильмы"))
+        side(Qt.ForwardButton, "movie")
+        side(Qt.BackButton, "show")
+        side(Qt.ForwardButton, "movie")
+        del app.components.catalog.cards[key]
+        side(Qt.BackButton, "library")
+        side(Qt.ForwardButton, "movie")
+        self.assertFalse(self.commands)
+
+    def test_side_buttons_move_video_between_player_and_pip(self):
+        self.raw.update(embedded=True)
+        self.app.navigate("series")
+        self.app.openShow(self.app.latestCard["id"])
+        self.app.navigate("player")
+        QTest.qWait(50)
+        pip = self.window.property("floatingPlayer")
+        video = self.window.property("videoTarget")
+        point = video.mapToScene(video.boundingRect().center()).toPoint()
+        QTest.mouseClick(self.window, Qt.BackButton, Qt.NoModifier, point)
+        QTest.qWait(50)
+        self.assertEqual(self.app.page, "show")
+        self.assertTrue(pip.isVisible())
+        QTest.mouseClick(pip, Qt.ForwardButton, Qt.NoModifier, QPoint(100, 100))
+        QTest.qWait(50)
+        self.assertEqual(self.app.page, "player")
+        self.assertFalse(pip.isVisible())
+        self.app.components.session.busy = True
+        self.app.busyChanged.emit()
+        QTest.mouseClick(self.window, Qt.BackButton, Qt.NoModifier, point)
+        self.assertEqual(self.app.page, "player")
+        self.assertFalse(self.commands)
+
     def test_browsing_moves_playback_to_pip_and_back(self):
         pip = self.window.property("floatingPlayer")
         self.assertFalse(pip.isVisible())  # External playback stays in its own window.

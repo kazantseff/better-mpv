@@ -121,6 +121,7 @@ ApplicationWindow {
         }
         Shortcut { sequence: 'Esc'; onActivated: pip.setMini(false) }
         PlaybackArrows { enabled: pip.spaceEnabled }
+        HistoryButtons {}
         VideoGestures {
             id: pipVideo
             width: parent.width
@@ -234,6 +235,14 @@ ApplicationWindow {
         Shortcut { sequence: 'Up'; enabled: arrows.enabled; onActivated: app.adjustVolume(5) }
         Shortcut { sequence: 'Down'; enabled: arrows.enabled; onActivated: app.adjustVolume(-5) }
     }
+    component HistoryButtons: MouseArea {
+        anchors.fill: parent
+        z: 850
+        enabled: !app.playerBusy && !win.tool && !win.tracksOpen
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        onClicked: function(mouse) { app.visitHistory(mouse.button === Qt.ForwardButton) }
+    }
+    HistoryButtons {}
     function openLibraryFolders() { folders.open() }
     function reviewSimilar(text) { picks.review(text) }
     Recommendations { id: picks }

@@ -206,6 +206,7 @@ class ControlBridge(QObject):
     openCurrentShow = action("openCurrentShow", lambda app: app.navigation.open_current_show)
     requestSeasonRatings = action("requestSeasonRatings", lambda app: app.views.lookups.request_season_ratings, int)
     goBack = action("goBack", lambda app: app.navigation.go_back)
+    visitHistory = action("visitHistory", lambda app: app.navigation.visit_history, bool)
     setSearch = action("setSearch", lambda app: app.navigation.set_search, str)
     clearSearch = action("clearSearch", lambda app: app.navigation.clear_search)
     openTrackerSearch = action("openTrackerSearch", lambda app: app.navigation.open_tracker_search, str, str,

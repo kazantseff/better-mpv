@@ -6,6 +6,8 @@ A Windows desktop library and control panel for [mpv](https://mpv.io/). Browse m
 
 ## Finding your way around
 
+Use the rear mouse side button to go back and the front one to go forward through tabs, title pages and search results. Opening a new page after going back starts a new path.
+
 Home (**Главная**) puts the last playable title and its progress first. Use the play button to continue, the skip icon for the next episode, or **Details** for the title page. In **Also watching**, click a picture to resume or its title to open details. **From your library** lets you browse posters and open a title even before you start watching. This row follows the library order and active filters, showing only titles with at least one video on disk at the last scan. Manual entries and missing titles remain in **All media**. It disappears when the only match is already featured above. Use each row’s arrows to browse independently.
 
 Movies, TV shows, Anime, Backlog and All media are in the top navigation. Hover a tab for counts. Search the library at the top right. While you type, the results replace the heading and filter bar. Clearing the search restores your filters. The adjacent buttons add a title without files, open recommendations and manage folders. On the left, hover the icons for the release calendar, history, statistics, player, storage, cache and settings. Refresh and the theme switch are near the bottom. Dark is the default when no theme is saved. Saved theme choices still apply.
