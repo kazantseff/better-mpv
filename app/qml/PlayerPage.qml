@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: page
-    readonly property var host: Window.window
+    required property var host
     readonly property bool expanded: !!host && (host.inStage || host.floating)
     readonly property Item videoSlot: video
     readonly property Item videoSkip: skipButton.visible ? skipButton : null
@@ -60,7 +60,7 @@ ColumnLayout {
             glyph: 'subtitles'; text: T.t('Стиль субтитров')
             onClicked: subtitleEditor.open()
         }
-        Subtitles { id: subtitleEditor }
+        Subtitles { id: subtitleEditor; parent: page.host.contentItem }
         Text {
             visible: app.features.resume
             text: T.t('При продолжении вернуться на')
@@ -123,12 +123,13 @@ ColumnLayout {
         return parts.join(' · ')
     }
 
-    spacing: Window.height < 760 ? 10 : 18
+    spacing: page.host.height < 760 ? 10 : 18
 
     // ------------------------------------------------------------------
     // Stopped and idle states
     // ------------------------------------------------------------------
     EmptyState {
+        home: false
         visible: !page.playing
         Layout.fillWidth: true
         Layout.topMargin: 12
@@ -182,9 +183,9 @@ ColumnLayout {
                     // Match the surrounding card along the native window's moving edge.
                     color: T.panel
                     Layout.preferredWidth: Math.min(nowCol.width - 245,
-                        Math.round(nowCol.width * 0.73), Math.max(580, (Window.height - 330) * 16 / 9))
+                        Math.round(nowCol.width * 0.73), Math.max(580, (page.host.height - 330) * 16 / 9))
                     Layout.preferredHeight: Math.round(Layout.preferredWidth * 9 / 16)
-                    VideoGestures { anchors.fill: parent }
+                    VideoGestures { anchors.fill: parent; host: page.host }
                     UiButton {
                         id: skipButton
                         objectName: 'skip-segment'
@@ -225,8 +226,8 @@ ColumnLayout {
                 }
                 Poster {
                     visible: !app.embeddedVideo && path.length > 0
-                    Layout.preferredWidth: Window.height < 760 ? 196 : 250
-                    Layout.preferredHeight: Window.height < 760 ? 102 : 128
+                    Layout.preferredWidth: page.host.height < 760 ? 196 : 250
+                    Layout.preferredHeight: page.host.height < 760 ? 102 : 128
                     Layout.alignment: Qt.AlignVCenter
                     path: page.cur ? String(page.cur.stillUrl || page.cur.backdropUrl || page.cur.posterUrl || '') : ''
                     title: page.cur ? String(page.cur.showTitle || page.cur.filename || '') : ''
@@ -301,6 +302,7 @@ ColumnLayout {
             TransportBar {
                 parent: page.expanded ? page.host.transportDock : nowCol
                 Layout.fillWidth: true
+                host: page.host.floating ? page.host.floatingPlayer : page.host
                 panel: page.p
                 clock: page.clock
                 playing: page.playing

@@ -2301,6 +2301,45 @@ class WindowTests(unittest.TestCase):
             QTest.qWait(50)
             self.assertEqual(bounds(slot), picture)
 
+    def test_embedded_scroll_moves_one_window_and_returns_keyboard_focus(self):
+        from unittest.mock import patch
+
+        from video_host import VideoHost
+
+        # Offscreen window IDs aren't Win32 handles. Exercise Qt's window hierarchy.
+        with patch("ctypes.windll", create=True):
+            video = VideoHost(self.window)
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        self.wait_for(lambda: video.surface.isVisible() and video.surface.parent() == video.sheet)
+        scroll = self.find("objectName", "player-scroll")
+        pause = next(i for i in walk(video.sheet.contentItem()) if i.property("glyph") == "pause")
+        self.assertIs(self.window.property("videoTarget").window(), pause.window())
+        self.assertIs(video.sheet.parent(), video.viewport)
+        picture = video.surface.geometry()
+        viewport = video.viewport.geometry()
+        button = pause.mapToScene(QPointF())
+        for delta in (-120, -120, -120, 120):
+            QTest.wheelEvent(video.sheet, picture.center() - video.sheet.position(), QPoint(0, delta))
+            QTest.qWait(70)
+            self.assertAlmostEqual(video.sheet.y(), -scroll.property("contentY"), delta=1)
+            self.assertEqual(video.viewport.geometry(), viewport)
+            self.assertEqual(video.surface.geometry(), picture)
+            self.assertEqual(pause.mapToScene(QPointF()), button)
+        self.assertLess(video.sheet.y(), 0)
+        self.window.requestActivate()
+        self.wait_for(lambda: self.qt.focusWindow() == self.window)
+        search = next(i for i in walk(self.window.contentItem()) if i.property("placeholderText") in
+                      ("Поиск", "Поиск по библиотеке"))
+        self.click(search)
+        self.assertFalse(self.window.property("spaceEnabled"))
+        point = pause.mapToScene(pause.boundingRect().center()).toPoint()
+        QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier, point)
+        self.assertTrue(self.window.property("spaceEnabled"))
+        self.assertEqual(self.commands, [("play_pause", {})])
+        self.messages[:] = [msg for msg in self.messages if msg not in (
+            "This plugin does not support setParent!", "This plugin does not support setting window masks")]
+
     def test_player_wheel_reverses_immediately_and_stops_at_bounds(self):
         self.raw.update(embedded=True)
         self.app.navigate("player")

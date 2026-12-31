@@ -87,6 +87,26 @@ ApplicationWindow {
     readonly property Item transportDock: floating ? pipBar.dock : bottomBar.dock
     readonly property QtObject floatingPlayer: pip
 
+    // The entire page moves in one native window, including mpv's child HWND.
+    property bool nativeScroll: false
+    readonly property QtObject playerSheet: sheet
+    readonly property bool nativePage: nativeScroll && live && !inStage && !tool && !!videoTarget && !app.countdown.seconds
+    Window {
+        id: sheet
+        transientParent: null
+        flags: Qt.FramelessWindowHint
+        color: win.color
+        palette: win.palette
+        readonly property string iconFamily: win.iconFamily
+        readonly property bool spaceEnabled: win.nativePage && win.spaceEnabled
+        Component.onCompleted: app.bindPlaybackKeys(sheet)
+        x: 0
+        y: -Math.round(playerPage.item?.contentY ?? 0)
+        width: playerPage.item?.pageWidth ?? 0
+        height: Math.max(playerPage.height, playerPage.item?.contentHeight ?? 0)
+        HistoryButtons {}
+    }
+
     Window {
         id: pip
         // Qt's Windows platform reads this hint before showing the window.
@@ -499,9 +519,10 @@ ApplicationWindow {
 
     ToastOverlay {
         id: toast
+        parent: win.nativePage ? sheet.contentItem : win.contentItem
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 24
+        anchors.bottomMargin: 24 + (win.nativePage ? sheet.height + sheet.y - playerPage.height : 0)
         z: 1000
     }
 
@@ -538,7 +559,6 @@ ApplicationWindow {
             readonly property alias videoSkip: details.videoSkip
             readonly property alias videoBlocked: details.videoBlocked
             clip: true
-            // The native child window moves in whole pixels, so keep its QML card in step.
             pixelAligned: true
             contentWidth: width
             contentHeight: details.height + 42
@@ -550,7 +570,13 @@ ApplicationWindow {
                 width: 7
                 onPressedChanged: if (pressed) glide.stop()
             }
-            PlayerPage { id: details; width: playerScroll.width }
+            readonly property real pageWidth: width - (win.nativeScroll && app.embeddedVideo ? scrollHandle.width : 0)
+            PlayerPage {
+                id: details
+                host: win
+                parent: win.nativePage ? sheet.contentItem : playerScroll.contentItem
+                width: playerScroll.pageWidth
+            }
             // Count every notch in a burst, including several in the same frame.
             // Leave touchpad pixel deltas and scrollbar dragging to Flickable.
             WheelHandler {

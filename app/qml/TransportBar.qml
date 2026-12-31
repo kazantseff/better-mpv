@@ -7,7 +7,7 @@ RowLayout {
     required property var panel
     required property var clock
     required property bool playing
-    readonly property var host: Window.window
+    property var host: Window.window
     readonly property bool mini: !!host && host.mini
     readonly property bool expanded: !!host && host.cinema
     readonly property var current: panel.current

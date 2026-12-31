@@ -4,8 +4,8 @@ import ctypes
 import math
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, QTimer, Slot
-from PySide6.QtGui import QGuiApplication, QRegion, QWindow
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, QRectF, Qt, QTimer, Slot
+from PySide6.QtGui import QGuiApplication, QRegion, QWheelEvent, QWindow
 from PySide6.QtQuick import QQuickWindow
 
 def surface_rect(bounds: QRectF) -> QRect:
@@ -35,7 +35,6 @@ class VideoHost(QObject):
         self._hide.setSingleShot(True)
         self._hide.setInterval(2400)
         self._hide.timeout.connect(self._hide_controls)
-        window.installEventFilter(self)
         self.surface = QWindow(window)
         self.surface.setFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.surface.setGeometry(0, 0, 480, 270)
@@ -48,8 +47,13 @@ class VideoHost(QObject):
         enable.restype = wintypes.BOOL
         enable(self.handle, False)
         self._last: tuple[QRect, QRect, tuple[tuple[QRect, int], ...], float] | None = None
-        # Queue the native move when the page has rendered. Moving during animation
-        # puts the picture ahead of the controls, especially on the threaded renderer.
+        self.viewport = QWindow(window)
+        self.sheet = window.property("playerSheet")
+        self.sheet.setParent(self.viewport)
+        window.installEventFilter(self)
+        self.sheet.installEventFilter(self)
+        self.sheet.afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
+        window.setProperty("nativeScroll", True)
         window.afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
         window.property("floatingPlayer").afterRendering.connect(self.sync, Qt.ConnectionType.QueuedConnection)
 
@@ -61,6 +65,18 @@ class VideoHost(QObject):
             self.window.setProperty("controlsShown", False)
 
     def eventFilter(self, source, event):
+        if source == self.sheet and event.type() == QEvent.Type.MouseButtonPress:
+            # A click in the child cannot clear search focus in the main window by itself.
+            self.window.property("videoClip").forceActiveFocus()
+        if source == self.sheet and event.type() == QEvent.Type.Wheel:
+            # The main Flickable owns both wheel momentum and the scroll bar.
+            point = self.window.mapFromGlobal(event.globalPosition())
+            wheel = QWheelEvent(point, event.globalPosition(), event.pixelDelta(), event.angleDelta(), event.buttons(),
+                                event.modifiers(), event.phase(), event.inverted(), event.source(),
+                                event.pointingDevice())
+            wheel.setTimestamp(event.timestamp())
+            QCoreApplication.sendEvent(self.window, wheel)
+            return True
         if event.type() in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
             if source.property("cinema"):
                 cursor_position = event.position().toPoint()
@@ -84,13 +100,25 @@ class VideoHost(QObject):
                 self._cursor = None
         target = win.property("videoTarget")
         host = target.window() if target else None
+        clip = win.property("videoClip")
+        if host == self.sheet:
+            viewport = surface_rect(clip.mapRectToScene(clip.boundingRect()))
+            viewport.setWidth(self.sheet.width())
+            if self.viewport.geometry() != viewport:
+                self.viewport.setGeometry(viewport)
+            if not self.viewport.isVisible():
+                self.viewport.show()
+                self.sheet.show()
+        elif self.viewport.isVisible():
+            self.sheet.hide()
+            self.viewport.hide()
         if not host or not host.isVisible() or not target.isVisible():
             self.surface.hide()
             self._last = None
             return
         rect = surface_rect(target.mapRectToScene(target.boundingRect()))
-        clip = win.property("videoClip")
-        visible = rect.intersected(clip.mapRectToScene(clip.boundingRect()).toAlignedRect())
+        visible = rect if host == self.sheet else rect.intersected(
+            clip.mapRectToScene(clip.boundingRect()).toAlignedRect())
         if visible.isEmpty():
             self.surface.hide()
             self._last = None
