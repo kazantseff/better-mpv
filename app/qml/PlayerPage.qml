@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: page
+    required property Item videoDock
     readonly property var host: Window.window
     readonly property bool expanded: !!host && host.inStage
     readonly property Item videoSlot: video
@@ -146,6 +147,7 @@ ColumnLayout {
     // Current playback card
     // ------------------------------------------------------------------
     Rectangle {
+        parent: app.embeddedVideo ? page.videoDock : page
         visible: page.playing
         Layout.fillWidth: true
         color: T.panel

@@ -260,9 +260,6 @@ ApplicationWindow {
     component ScrollingPage: Flickable {
         id: scroller
         required property Component page
-        readonly property Item videoSlot: content.item?.videoSlot ?? null
-        readonly property Item videoSkip: content.item?.videoSkip ?? null
-        readonly property bool videoBlocked: !!content.item?.videoBlocked
         clip: true
         contentWidth: width
         contentHeight: content.height + (win.onHome ? 28 : 42)
@@ -460,6 +457,37 @@ ApplicationWindow {
     Component { id: home; ScrollingPage { page: Component { ContinuePage { onFoldersRequested: win.openLibraryFolders() } } } }
     Component { id: library; LibraryPage { onFoldersRequested: win.openLibraryFolders() } }
     Component { id: show; ShowPage {} }
-    Component { id: player; ScrollingPage { page: Component { PlayerPage {} } } }
+    Component {
+        id: player
+        Flickable {
+            id: playerScroll
+            objectName: 'player-scroll'
+            readonly property alias videoSlot: details.videoSlot
+            readonly property alias videoSkip: details.videoSkip
+            readonly property alias videoBlocked: details.videoBlocked
+            clip: true
+            contentWidth: width
+            contentHeight: details.y + details.height + 42
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 7; z: 2 }
+            PlayerPage {
+                id: details
+                width: playerScroll.width
+                y: fixedCard.height
+                videoDock: fixedLayout
+            }
+            // Keep the native child stationary, including when wheeling over the picture.
+            Rectangle {
+                id: fixedCard
+                parent: playerScroll
+                width: parent.width
+                height: fixedLayout.implicitHeight ? fixedLayout.implicitHeight + details.spacing : 0
+                color: T.bg
+                MouseArea { anchors.fill: parent }
+                ColumnLayout { id: fixedLayout; width: parent.width }
+            }
+        }
+    }
     Component { id: status; StatusPage {} }
 }

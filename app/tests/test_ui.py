@@ -12,7 +12,7 @@ os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 if "WINDIR" in os.environ:
     os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["WINDIR"]) / "Fonts"))
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QUrl, qInstallMessageHandler
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QUrl, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -2235,6 +2235,42 @@ class WindowTests(unittest.TestCase):
         release.set()
         self.wait_for(lambda: not self.app.components.commands.active)
         self.assertEqual(self.commands, [("next_episode", {}), ("volume", {"value": 70})])
+
+    def test_scrolling_player_settings_keeps_video_and_transport_fixed(self):
+        self.app.navigate("player")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            self.raw.update(default_state())
+            self.app.components.now_playing.sync()
+            QTest.qWait(50)
+            self.assertIsNone(self.window.property("videoTarget"))
+            self.find("text", "Запустить mpv")
+            self.raw.update(running=True, connected=True, embedded=True, idle=False, duration=900,
+                            path="https://example.invalid/test.mkv", media_title="Очень длинное название " * 12)
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            scroll = self.find("objectName", "player-scroll")
+            slot = self.window.property("videoTarget")
+            control = self.find("objectName", "video-pip")
+            footer = self.find("text", "Закрыть mpv")
+
+            def bounds(item):
+                return item.mapRectToScene(item.boundingRect())
+
+            picture, button = bounds(slot), bounds(control)
+            self.assertLess(picture.bottom(), button.top())
+            self.assertLess(button.bottom(), height - 90)
+            QTest.wheelEvent(self.window, picture.center().toPoint(), QPoint(0, -120))
+            QTest.qWait(100)
+            self.assertGreater(scroll.property("contentY"), 0)
+            bottom = scroll.property("contentHeight") - scroll.height()
+            for fraction in (0.25, 0.6, 0.85, 1):
+                scroll.setProperty("contentY", bottom * fraction)
+                QTest.qWait(20)
+                self.assertEqual(bounds(slot), picture)
+                self.assertEqual(bounds(control), button)
+            self.assertGreater(bounds(footer).top(), button.bottom())
+            self.assertLess(bounds(footer).bottom(), height)
 
     def test_optional_skip_button_over_embedded_video_and_fullscreen(self):
         self.raw.update(embedded=True)
