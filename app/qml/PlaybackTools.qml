@@ -59,7 +59,7 @@ Rectangle {
         RowLayout {
             Text {
                 Layout.fillWidth: true
-                text: sheet.pictureMode ? T.t('Изображение') :
+                text: sheet.pictureMode ? T.t('Шейдеры') :
                       sheet.speedMode ? T.t('Скорость воспроизведения') : T.t('Выбрать серию')
                 font.family: T.family
                 font.pixelSize: 18

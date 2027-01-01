@@ -225,7 +225,7 @@ RowLayout {
         objectName: 'video-picture'
         visible: !bar.mini && !!bar.panel.pictureSupported
         glyph: 'tune'
-        hint: T.t('Изображение')
+        hint: T.t('Шейдеры')
         ink: bar.panel.shader !== 'off' || bar.panel.deband ? T.accent : T.ink
         onClicked: bar.host.tool = 'picture'
     }

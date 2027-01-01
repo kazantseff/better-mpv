@@ -33,11 +33,11 @@ With **Choose episode** open, the wheel scrolls only the episode list while the 
 
 With Intro Skip installed, skip buttons appear when timestamps are available. **Next episode** appears after the outro. Autoplay waits until the file ends.
 
-### Picture
+### Shaders
 
 Open the sliders beside playback speed with mpv’s `gpu-next` or `gpu` output. Try **Soft** for jagged edges, **Sharp** for blurry lines or **Debanding** for stripes in gradients. **Upscale** activates above 1.3× the source size in both dimensions. **Original** removes BetterMPV’s shader and keeps your own.
 
-BetterMPV saves picture settings per anime title. For other videos, changes apply only to the current file. For missing shaders, rerun `setup.bat --ci` while online. See [shader sources and licenses](../app/shaders/README.md). To test rendering with ffmpeg on PATH, run `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe`.
+BetterMPV saves shader and debanding settings per anime title. For other videos, changes apply only to the current file. For missing shaders, rerun `setup.bat --ci` while online. See [shader sources and licenses](../app/shaders/README.md). To test rendering with ffmpeg on PATH, run `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe`.
 
 ## Library
 

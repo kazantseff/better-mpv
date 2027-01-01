@@ -3520,6 +3520,19 @@ class WindowTests(unittest.TestCase):
         self.app.navigate("library")
         arrows(False)
 
+    def test_shader_panel_and_button_use_the_same_translated_name(self):
+        import i18n
+        self.addCleanup(i18n.set_language, "ru")
+        self.raw.update(embedded=True, pictureSupported=True)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        button = self.find("objectName", "video-picture")
+        self.click(button)
+        for language, label in (("ru", "Шейдеры"), ("en", "Shaders")):
+            self.app.setLanguage(language)
+            self.assertEqual(button.property("hint"), label)
+            self.find("text", label)
+
     def test_picture_controls_follow_video_size_and_player_state(self):
         self.app.navigate("player")
         for width, height in ((1020, 700), (1400, 900)):
