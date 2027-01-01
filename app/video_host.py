@@ -105,11 +105,21 @@ class VideoHost(QObject):
         target = win.property("videoTarget")
         host = target.window() if target else None
         clip = win.property("videoClip")
+        overlay = win.property("videoOverlay")
         if host == self.sheet:
             viewport = surface_rect(clip.mapRectToScene(clip.boundingRect()))
             viewport.setWidth(self.sheet.width())
             if self.viewport.geometry() != viewport:
                 self.viewport.setGeometry(viewport)
+            # Cut the stationary picker out of the viewport once. The sheet and mpv
+            # can then move together without changing the video mask on every frame.
+            mask = QRegion()
+            if overlay:
+                bounds = overlay.mapRectToScene(overlay.boundingRect()).toAlignedRect()
+                mask = QRegion(viewport).subtracted(QRegion(bounds)).translated(-viewport.topLeft())
+                overlay = None
+            if self.viewport.mask() != mask:
+                self.viewport.setMask(mask)
             if not self.viewport.isVisible():
                 self.viewport.show()
                 self.sheet.show()
@@ -127,7 +137,7 @@ class VideoHost(QObject):
             self.surface.hide()
             self._last = None
             return
-        overlays = (win.property("videoOverlay"), win.property("videoSkip"), win.property("videoBoost"))
+        overlays = (overlay, win.property("videoSkip"), win.property("videoBoost"))
         cutouts = tuple((item.mapRectToScene(item.boundingRect()).toRect(), item.property("rounding") or 0)
                         for item in overlays if item)
         # Reparent the existing HWND so mpv keeps its decoder, position and IPC connection.

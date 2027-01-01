@@ -2340,6 +2340,46 @@ class WindowTests(unittest.TestCase):
         self.messages[:] = [msg for msg in self.messages if msg not in (
             "This plugin does not support setParent!", "This plugin does not support setting window masks")]
 
+    def test_episode_picker_stays_fixed_over_native_player_scroll(self):
+        from unittest.mock import patch
+
+        from video_host import VideoHost
+
+        with patch("ctypes.windll", create=True):
+            video = VideoHost(self.window)
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        self.wait_for(lambda: video.surface.isVisible() and video.surface.parent() == video.sheet)
+        scroll = self.find("objectName", "player-scroll")
+        button = next(i for i in walk(video.sheet.contentItem()) if i.objectName() == "quick-episodes")
+        QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier,
+                         button.mapToScene(button.boundingRect().center()).toPoint())
+        QTest.qWait(60)
+        self.assertTrue(self.window.property("nativePage"))
+        picker = self.window.property("videoOverlay")
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            picture = video.surface.geometry()
+            inside = picker.mapToScene(picker.boundingRect().center()).toPoint() - video.viewport.position()
+            outside = QPoint(50, inside.y())
+            mask = video.viewport.mask()
+            self.assertFalse(mask.contains(inside))
+            self.assertTrue(mask.contains(outside))
+            for delta in (-120, 120):
+                QTest.wheelEvent(video.sheet, outside - video.sheet.position(), QPoint(0, delta))
+                self.wait_for(lambda: not scroll.property("scrolling"))
+                self.assertEqual(video.sheet.y() < 0, delta < 0)
+                self.assertIs(video.surface.parent(), video.sheet)
+                self.assertEqual(video.surface.geometry(), picture)
+                self.assertEqual(video.viewport.mask(), mask)
+                self.assertEqual(self.window.property("tool"), "episodes")
+        QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier, outside)
+        self.wait_for(lambda: not self.window.property("tool") and video.viewport.mask().isEmpty())
+        self.assertFalse(self.commands)
+        self.messages[:] = [msg for msg in self.messages if msg not in (
+            "This plugin does not support setParent!", "This plugin does not support setting window masks")]
+
     def test_episode_picker_keeps_wheel_input_at_both_ends(self):
         for number in range(2, 32):
             Path(self.first).with_name(f"S01E{number:02} " + "Длинное название серии " * 3 + ".mkv").touch()
