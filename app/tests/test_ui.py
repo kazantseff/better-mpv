@@ -2526,7 +2526,12 @@ class WindowTests(unittest.TestCase):
 
     def test_next_episode_offer_after_outro(self):
         played = []
-        self.app.components.playback.start_play = lambda *args: played.append(args)
+
+        def play(path, position, *, after_outro):
+            played.append((path, after_outro))
+            self.raw.update(path=path, position=0, outro_end=0)
+
+        self.app.player_manager.play = play
         self.app.tmdb.cached = lambda show: {"title": "Очень длинное название сериала " * 8}
         self.raw.update(embedded=True, position=780)
         self.app.navigate("player")
@@ -2556,10 +2561,66 @@ class WindowTests(unittest.TestCase):
         QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, point)
         self.assertFalse(played or self.commands)
         self.assertEqual(button.property("text"), "Следующая серия")
+        source = self.raw["path"]
+        match = self.app.components.catalog.resume_target(self.first)[1]
+        for tick in range(3):
+            button = update(position=871 + tick)
+            self.app.journal.sample(self.raw, match, "Synthetic", now=tick)
         self.click(button)
-        self.assertEqual([args[0] for args in played], [self.second])
+        self.wait_for(lambda: not self.app.playerBusy)
+        self.assertEqual(played, [(self.second, source)])
         self.assertTrue(self.window.property("cinema"))
-        self.assertIsNone(update(path=self.second))
+        self.assertIsNone(update(position=873, outro_end=780))
+        self.app.components.scans.reload()
+        episode = self.app.playbackEpisodes()[0]
+        self.assertTrue(episode["finished"])
+        self.assertEqual((episode["progressPercent"], episode["playCount"]), (100, 1))
+        self.assertEqual(self.app.components.catalog.resume_target(self.first)[0], 0)
+        with self.app.journal.db() as db:
+            self.assertEqual(db.execute("SELECT seconds, finished FROM sessions").fetchall(), [(2, 1)])
+
+    def test_transport_next_confirms_completion_only_after_outro_and_keeps_pip(self):
+        self.raw.update(embedded=True, position=700, outro_end=780)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        button = self.find("objectName", "next-episode")
+        self.click(button)
+        self.assertEqual(self.commands, [("next_episode", {})])
+        self.assertFalse(self.app.journal.play_counts())
+
+        source = self.raw["path"]
+        played = []
+
+        def play(path, position, *, after_outro):
+            played.append((path, after_outro))
+            self.raw.update(path=path, position=0, outro_end=0)
+
+        self.app.player_manager.play = play
+        self.raw.update(position=873)
+        self.app.components.now_playing.sync()
+        self.app.navigate("anime")
+        pip = self.window.property("floatingPlayer")
+        self.wait_for(lambda: pip.isVisible() and button.window() == pip and
+                      pip.contentItem().boundingRect().contains(button.mapRectToScene(button.boundingRect())))
+        QTest.mouseClick(pip, Qt.LeftButton, Qt.NoModifier, button.mapToScene(button.boundingRect().center()).toPoint())
+        self.wait_for(lambda: not self.app.playerBusy)
+        self.assertEqual(played, [(self.second, source)])
+        self.assertEqual(self.app.page, "anime")
+        self.assertTrue(pip.isVisible())
+        self.app.components.scans.reload()
+        self.assertTrue(self.app.playbackEpisodes()[0]["finished"])
+
+    def test_failed_outro_advance_leaves_partial_progress(self):
+        self.raw.update(embedded=True, position=873, outro_end=780)
+        self.app.components.now_playing.sync()
+        Path(self.second).unlink()
+        with self.assertLogs("test", level="ERROR") as errors:
+            self.app.playAfterOutro(self.second)
+            self.wait_for(lambda: not self.app.playerBusy)
+        self.assertIn("play failed", errors.records[0].getMessage())
+        self.app.components.scans.reload()
+        self.assertEqual(self.app.components.catalog.resume_target(self.first)[0], 60)
+        self.assertFalse(self.app.journal.play_counts())
 
     def test_skip_button_leaves_video_visible_at_all_four_corners(self):
         from video_host import overlay_region

@@ -326,6 +326,16 @@ class HistoryRepository:
                            [(normalize_key(episode["path"]), now + i / 1000000, is_watched)
                             for i, episode in enumerate(episodes)])
 
+    def complete_outro(self, path: str, duration: float, playback: str | None) -> None:
+        flags = self.options.get("features", {})
+        with self.db() as db:
+            if flags.get("progress", True):
+                db.execute(SAVE_PROGRESS, (path, time.time(), duration, duration, True))
+            if playback and flags.get("record", True):
+                # All daily segments belong to one play. Never add time for skipped credits.
+                db.execute("UPDATE sessions SET finished=1 WHERE playback_id=? AND path=? AND finished=0",
+                           (f"local:{playback}", path))
+
     def merge(self, entries: dict[str, PlaybackProgress], index: dict[str, IndexedPath]) -> None:
         # An external deletion has no Storage confirmation to save mpv's
         # resume entry before it eventually drops out of the recent files.

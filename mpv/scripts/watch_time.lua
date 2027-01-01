@@ -65,6 +65,7 @@ end
 pcall(mp.set_property_native, "user-data/better_mpv/watch_time", true)
 
 local session = nil
+local previous = nil
 
 local function get_bool(name)
     local ok, value = pcall(mp.get_property_native, name)
@@ -111,7 +112,7 @@ local function is_url(path)
     return type(path) == "string" and path:match("^%a[%w+.-]*://") ~= nil
 end
 
-local function near_end()
+local function near_end(session)
     if not session then
         return false
     end
@@ -123,7 +124,7 @@ local function near_end()
     return position >= duration - math.min(5, duration * 0.05)
 end
 
-local function emit_event(finished)
+local function emit_event(session, finished, outro_complete)
     if not session or session.seconds < 1 then
         return true
     end
@@ -142,7 +143,8 @@ local function emit_event(finished)
         days = days,
         checkpoints = session.checkpoints,
         eof = finished == true or session.eof == true,
-        finished = finished == true or session.eof == true or near_end(),
+        outro_complete = outro_complete,
+        finished = finished == true or session.eof == true or outro_complete == true or near_end(session),
         position = round_number(session.position or 0, 3),
         duration = round_number(session.duration or 0, 3),
     }
@@ -167,7 +169,7 @@ local function close_session(finished)
         return
     end
     if session.seconds >= 1 then
-        emit_event(finished)
+        emit_event(session, finished)
     end
     session = nil
 end
@@ -261,7 +263,7 @@ local function tick()
     local dirty = session.seconds - (session.sent_seconds or 0)
     if dirty >= FLUSH_INTERVAL or #session.checkpoints >= CHECKPOINT_LIMIT
             or (dirty > 0 and (not active or get_bool("pause"))) then
-        emit_event(false)
+        emit_event(session, false)
     end
 end
 
@@ -283,6 +285,7 @@ mp.register_event("file-loaded", function()
 end)
 
 mp.register_event("end-file", function(event)
+    previous = nil
     if not session then
         return
     end
@@ -295,7 +298,17 @@ mp.register_event("end-file", function(event)
         session.duration = dur
     end
     local reason = type(event) == "table" and event.reason or ""
+    if reason == "stop" then previous = session end
     close_session(reason == "eof")
+end)
+
+-- A successful file replacement is confirmed after end-file. Correct the same
+-- cumulative counters so replaying the ledger cannot credit the skipped tail.
+mp.register_script_message("better-mpv-outro-complete", function(source, target)
+    if previous and previous.path == source and session and session.path == target then
+        emit_event(previous, false, true)
+        previous = nil
+    end
 end)
 
 mp.register_event("shutdown", function()

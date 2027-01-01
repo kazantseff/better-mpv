@@ -9,7 +9,7 @@ from i18n import tr
 from journal import Journal
 from library.presentation import CardPresenter
 from library.scans import ScanController
-from media import PlaybackLink
+from media import PlaybackLink, normalize_key
 from personal import Preferences
 from playback import PlayerState
 
@@ -69,6 +69,24 @@ class HistoryController:
     def finish_session(self) -> None:
         self.ingest(drain=True)
         self.journal.finish_session()
+
+    def outro_source(self, raw: PlayerState) -> tuple[str, float, str | None]:
+        # A poll can already have moved the sampler to the new file when play finishes.
+        path = normalize_key(raw["path"])
+        current = self.journal.current
+        playback = current["playback"] if current and not raw.get("watch_time") and current["path"] == path else None
+        return path, raw["duration"], playback
+
+    def complete_outro(self, path: str, duration: float, playback: str | None) -> None:
+        try:
+            current = self.journal.current
+            if current and current["playback"] == playback:
+                self.journal.finish_session()
+            self.journal.repository.complete_outro(path, duration, playback)
+            self.window.events.activity_changed.emit()
+        except sqlite3.Error:
+            self.window.logger.exception("Cannot save outro completion")
+            self.window.events.toast.emit(tr("Не удалось сохранить прогресс"), "error")
 
     def ingest(self, *, drain=False):
         if self.window.lifetime.closing or self.catalog.snapshot is None:

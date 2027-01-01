@@ -8,6 +8,7 @@ from typing import Any
 from config import parse_bool
 from desktop import CatalogState, PlaybackSession, ViewState, WindowContext
 from desktop.status import StatusController
+from history.controller import HistoryController
 from i18n import tr
 from library.presentation import CatalogPresenter
 from media import normalize_key
@@ -25,9 +26,11 @@ class PlaybackController:
     now_playing: PlayerPresenter
     player_manager: PlayerManager
     status_page: StatusController
+    history: HistoryController
 
     def __post_init__(self) -> None:
         self.quit_failed = False
+        self.pending_outro: tuple[str, float, str | None] | None = None
 
     def validate_play(self, path: str, show_id: str | None) -> tuple[str, float, str] | None:
         path = str(path or "")
@@ -51,7 +54,20 @@ class PlaybackController:
     def launch_player(self) -> None:
         self._open_player()
 
-    def _open_player(self, path: str | None = None, position: float = 0.0) -> None:
+    def play_after_outro(self, path: str) -> None:
+        session = self.state.session
+        raw = session.raw
+        source = raw["path"]
+        match = self.state.catalog.playable.get(normalize_key(source))
+        following = match and match["next"]
+        if (session.busy or not raw.get("embedded") or raw["idle"] or not match or match["show"]["kind"] == "movie"
+                or not following or following["path"] != path or not 0 < raw["outro_end"] <= raw["position"]):
+            return
+        position, _ = self.state.catalog.resume_target(path)
+        self.pending_outro = self.history.outro_source(raw)
+        self._open_player(path, position, after_outro=source)
+
+    def _open_player(self, path: str | None = None, position: float = 0.0, *, after_outro: str = "") -> None:
         session = self.state.session
         if session.busy:
             return
@@ -62,9 +78,11 @@ class PlaybackController:
         session.busy_text = tr("Запускаю mpv…") if path is None else tr("Открываю видео…")
         self.window.events.busy_changed.emit()
         if path is not None:
-            self.views.pages.leave_show()
-            self.views.pages.change_page("player")
-            self.views.headings.refresh()
+            # Advancing the current playback from PiP must leave the library tab open.
+            if not after_outro:
+                self.views.pages.leave_show()
+                self.views.pages.change_page("player")
+                self.views.headings.refresh()
             position = self.views.preferences.resume_start(position)
         action = "launch" if path is None else "play"
 
@@ -72,6 +90,8 @@ class PlaybackController:
             try:
                 if path is None:
                     self.player_manager.launch()
+                elif after_outro:
+                    self.player_manager.play(path, position, after_outro=after_outro)
                 else:
                     self.window.logger.info("play request")
                     self.player_manager.play(path, position)
@@ -86,6 +106,9 @@ class PlaybackController:
         threading.Thread(target=run, name=f"native-player-{action}", daemon=True).start()
 
     def on_play_finished(self, ok: bool, message: str) -> None:
+        outro, self.pending_outro = self.pending_outro, None
+        if ok and outro:
+            self.history.complete_outro(*outro)
         self.state.session.busy = False
         self.state.session.busy_text = ""
         # Publish the loaded file before the UI decides whether to leave fullscreen.

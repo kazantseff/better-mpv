@@ -247,6 +247,7 @@ class ControlBridge(QObject):
     playShow = action("playShow", lambda app: app.playback.play_show, str)
     playShowNext = action("playShowNext", lambda app: app.playback.play_show_next, str)
     playEpisode = action("playEpisode", lambda app: app.playback.play_episode, str, str, bool)
+    playAfterOutro = action("playAfterOutro", lambda app: app.playback.play_after_outro, str)
     launchPlayer = action("launchPlayer", lambda app: app.playback.launch_player)
     quitMpv = action("quitMpv", lambda app: app.playback.quit_mpv)
 

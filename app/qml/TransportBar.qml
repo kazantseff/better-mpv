@@ -7,6 +7,7 @@ RowLayout {
     required property var panel
     required property var clock
     required property bool playing
+    required property string afterOutroPath
     property var host: Window.window
     readonly property bool mini: !!host && host.mini
     readonly property bool expanded: !!host && host.cinema
@@ -104,11 +105,15 @@ RowLayout {
         onClicked: app.seekBy(10)
     }
     TransportButton {
+        objectName: 'next-episode'
         visible: !!bar.current && bar.current.kind !== 'movie'
         glyph: 'skip_next'
         hint: bar.panel.nextLabel ? T.t('Следующая серия · ') + bar.panel.nextLabel : T.t('Следующая серия')
         enabled: !!bar.panel.nextAvailable
-        onClicked: app.nextEpisode()
+        onClicked: {
+            if (bar.afterOutroPath) app.playAfterOutro(bar.afterOutroPath)
+            else app.nextEpisode()
+        }
     }
 
     // Reserve room for hours even when the countdown drops below an hour.

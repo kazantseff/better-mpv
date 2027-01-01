@@ -31,7 +31,7 @@ Use the captions button to change audio and subtitles. Leaving **Now Playing** o
 
 **Shaders** and **Playback speed** stay with the video as you scroll **Now Playing**. Move the pointer outside the panel to scroll the page. Inside **Choose episode**, the wheel scrolls only the list, even at the first and last episodes.
 
-With Intro Skip installed, skip buttons appear when timestamps are available. **Next episode** appears after the outro. Autoplay waits until the file ends.
+With Intro Skip installed, skip buttons appear when timestamps are available. After you watch or skip a detected outro, use **Next episode** on the video or playback bar. The previous episode counts as watched once the next file opens. Skipped credits add no viewing time. Autoplay waits until the file ends.
 
 ### Shaders
 

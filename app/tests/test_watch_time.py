@@ -256,6 +256,24 @@ class WatchTimeTests(unittest.TestCase):
         self.ingest()
         self.assertEqual(app.journal.play_counts()[normalize_key(path)], 1)
 
+    def test_outro_correction_completes_only_the_replaced_play_without_adding_time(self):
+        path = self.paths[0]
+        now = int(time.time())
+        day = date.today().isoformat()
+        partial = self.event("current", path, {day: 20}, started=now-20, at=now,
+                             position=485, duration=500, extra={"eof": False})
+        self.append_ledger([dict(partial, id="older", at=now-60), partial])
+        self.ingest()
+        self.assertFalse(self.app.journal.play_counts())
+        correction = dict(partial, finished=True, outro_complete=True)
+        self.append_ledger([correction, correction])
+        self.ingest()
+        self.assertEqual(self.session_seconds(), {day: 40})
+        self.assertEqual(self.progress_row(path)[3], 1)
+        reopened = self.open()
+        self.assertEqual(reopened.journal.play_counts()[normalize_key(path)], 1)
+        self.assertEqual(reopened.components.catalog.resume_target(path)[0], 0)
+
     def test_final_event_while_episode_is_missing(self):
         path = Path(self.paths[0])
         hidden = path.with_suffix(".offline")
