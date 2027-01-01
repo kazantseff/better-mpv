@@ -1673,7 +1673,7 @@ class WindowTests(unittest.TestCase):
             QTest.qWait(60)
             entries = [item for item in walk(self.window.contentItem()) if item.property("section")]
             tabs = ["continue", "movie", "series", "anime", "backlog", "library"]
-            rail = ["calendar", "history", "stats", "player", "storage", "status", "settings"]
+            rail = ["player", "calendar", "history", "stats", "storage", "status", "settings"]
             self.assertCountEqual([item.property("section") for item in entries], tabs + rail)
             for sections in (tabs, rail):
                 edge = 0

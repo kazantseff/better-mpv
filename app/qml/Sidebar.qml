@@ -62,10 +62,10 @@ Rectangle {
             }
         }
         Item { Layout.preferredHeight: 12 }
+        Entry { section: 'player'; glyph: 'live_tv'; text: T.t('Сейчас в плеере') }
         Entry { section: 'calendar'; glyph: 'event'; text: T.t('Календарь релизов') }
         Entry { section: 'history'; glyph: 'schedule'; text: T.t('История') }
         Entry { section: 'stats'; glyph: 'bar_chart'; text: T.t('Статистика') }
-        Entry { section: 'player'; glyph: 'live_tv'; text: T.t('Сейчас в плеере') }
         Entry { section: 'storage'; glyph: 'pie_chart'; text: T.t('Хранилище') }
         Entry { section: 'status'; glyph: 'storage'; text: T.t('Статус и кэш') }
         Entry { section: 'settings'; glyph: 'settings'; text: T.t('Настройки') }
