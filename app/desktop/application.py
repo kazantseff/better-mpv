@@ -71,10 +71,9 @@ class Desktop:
         titles = self.titles = MediaTitles(window, player, session)
         playing = self.now_playing = PlayerPresenter(state, window, views, controls, player, status, titles)
         self.trigger.requested.connect(playing.sync)
-        self.playback = PlaybackController(state, window, views, playing, player, status)
-
         scans = self.scans = ScanController(state, window, views, self.library, playing, status, tmdb)
         history = self.history_actions = HistoryController(window, views.cards, catalog, journal, prefs, scan, scans)
+        self.playback = PlaybackController(state, window, views, playing, player, status, history)
         self.entries = EntryEditor(window, catalog, journal.repository, views.lookups, prefs, backlog, scans, tmdb)
         self.folders = FolderController(catalog, scan, scans)
         self.title_import = TitleImport(parent, window, self.folders)

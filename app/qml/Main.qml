@@ -69,7 +69,7 @@ ApplicationWindow {
     property bool restoreMaximized: false
     property bool controlsShown: true
     property bool tracksOpen: false
-    readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
+    readonly property Item videoOverlay: floating ? pipClose : tool ? tools : tracksOpen && cinema ? trackPicker : null
     readonly property Item videoSkip: playerPage.item?.videoSkip ?? null
     readonly property Item videoBoost: boost.visible ? boost : null
     SpeedBadge { id: boost; parent: win.videoTarget }
@@ -90,7 +90,7 @@ ApplicationWindow {
     // The entire page moves in one native window, including mpv's child HWND.
     property bool nativeScroll: false
     readonly property QtObject playerSheet: sheet
-    readonly property bool nativePage: nativeScroll && live && !inStage && !tool && !!videoTarget && !app.countdown.seconds
+    readonly property bool nativePage: nativeScroll && live && !inStage && !!videoTarget && !app.countdown.seconds
     Window {
         id: sheet
         transientParent: null
@@ -105,6 +105,13 @@ ApplicationWindow {
         width: playerPage.item?.pageWidth ?? 0
         height: Math.max(playerPage.height, playerPage.item?.contentHeight ?? 0)
         HistoryButtons {}
+        // The native page receives clicks outside playback tools before the main window does.
+        MouseArea {
+            anchors.fill: parent
+            z: 710
+            visible: !!win.tool
+            onClicked: win.tool = ''
+        }
     }
 
     Window {
@@ -157,6 +164,22 @@ ApplicationWindow {
             height: pipBar.y
             enabled: pip.spaceEnabled
         }
+        IconButton {
+            id: pipClose
+            objectName: 'close-floating-player'
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 12
+            width: 32
+            height: width
+            rounding: width / 2
+            // Keep the button aligned with the native video cutout while pressed.
+            scale: 1
+            enabled: pip.spaceEnabled
+            glyph: 'close'
+            hint: T.t('Закрыть окно и остановить воспроизведение')
+            onClicked: pip.close()
+        }
         StageBar { id: pipBar; enabled: pip.spaceEnabled }
     }
     component StageBar: Rectangle {
@@ -199,7 +222,10 @@ ApplicationWindow {
         setMini(false)
     }
     onTracksOpenChanged: if (tracksOpen) tool = ''
-    onToolChanged: if (tool) tracksOpen = false
+    onToolChanged: if (tool) {
+        tracksOpen = false
+        tools.openingOffset = Math.round(playerPage.item?.contentY ?? 0)
+    }
     Connections {
         target: app
         function onPageChanged() { win.tool = '' }
@@ -417,12 +443,23 @@ ApplicationWindow {
     }
     PlaybackTools {
         id: tools
+        // Keep the compact menus beside the video as the settings scroll into view.
+        // The tall episode list needs the full window and scrolls independently.
+        readonly property bool onCard: (pictureMode || speedMode) && win.live && !win.inStage && !!win.videoTarget
+        property real openingOffset: 0
+        parent: onCard && win.nativePage ? sheet.contentItem : win.contentItem
         z: 720
         visible: !!win.tool
         anchors.right: parent.right
-        anchors.rightMargin: 24
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: win.cinema ? bottomBar.height + 8 : Math.max(20, (win.height - height) / 2)
+        anchors.rightMargin: !onCard ? 24 : win.nativePage ? 20 : win.width - playerPage.x - playerPage.item.pageWidth + 20
+        y: {
+            if (win.cinema) return win.height - bottomBar.height - 8 - height
+            if (!onCard) return Math.round((win.height - height) / 2)
+            const origin = win.nativePage ? 0 : playerPage.y - Math.round(playerPage.item.contentY)
+            const video = win.videoTarget
+            const bottom = video.mapToItem(parent, 0, video.height).y
+            return Math.round(Math.max(origin + openingOffset + 8, bottom - height))
+        }
         mode: win.tool
         onDismiss: win.tool = ''
     }

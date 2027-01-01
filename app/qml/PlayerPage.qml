@@ -209,7 +209,7 @@ ColumnLayout {
                         onPressed: pressedPath = nextPath
                         onClicked: {
                             if (pressedPath !== nextPath) return
-                            if (nextPath) app.playEpisode(nextPath, page.cur.showId, false)
+                            if (nextPath) app.playAfterOutro(nextPath)
                             else app.skipAccept()
                         }
                         // Paint beneath the rounded mask's edge where Qt and Windows
@@ -301,6 +301,7 @@ ColumnLayout {
 
             TransportBar {
                 parent: page.expanded ? page.host.transportDock : nowCol
+                afterOutroPath: skipButton.nextPath
                 Layout.fillWidth: true
                 host: page.host.floating ? page.host.floatingPlayer : page.host
                 panel: page.p

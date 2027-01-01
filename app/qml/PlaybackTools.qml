@@ -16,7 +16,11 @@ Rectangle {
     color: T.panel
     border.color: T.line
     radius: T.radiusLg
-    MouseArea { anchors.fill: parent }
+    MouseArea {
+        anchors.fill: parent
+        // Keep unused wheel events, including those at the episode list ends, off the page.
+        onWheel: function(wheel) { wheel.accepted = true }
+    }
     function apply(value) {
         if (value >= 0.5 && value <= 3) {
             app.setSpeed(value)
@@ -55,7 +59,7 @@ Rectangle {
         RowLayout {
             Text {
                 Layout.fillWidth: true
-                text: sheet.pictureMode ? T.t('Изображение') :
+                text: sheet.pictureMode ? T.t('Шейдеры') :
                       sheet.speedMode ? T.t('Скорость воспроизведения') : T.t('Выбрать серию')
                 font.family: T.family
                 font.pixelSize: 18
@@ -179,6 +183,7 @@ Rectangle {
         }
         ListView {
             id: episodes
+            objectName: 'quick-episode-list'
             visible: sheet.mode === 'episodes'
             Layout.fillWidth: true
             Layout.fillHeight: true

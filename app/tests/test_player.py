@@ -255,6 +255,15 @@ class PlayerTests(unittest.TestCase):
         self.assertTrue(self.ipc.closed.wait(1))
         self.ipc._file.write.assert_not_called()
 
+    def test_outro_advance_rechecks_source_and_position_before_replacing_file(self):
+        self.player._ipc = self.ipc
+        self.ipc.command = Mock()
+        for path, position in (("other.mkv", 98), ("current.mkv", 50)):
+            self.player._query_state = Mock(return_value=dict(path=path, idle=False, position=position, outro_end=97))
+            with patch("player.os.path.isfile", return_value=True), self.assertRaises(PlayerError):
+                self.player.play("next.mkv", after_outro="current.mkv")
+        self.ipc.command.assert_not_called()
+
     def test_play_without_known_duration(self):
         self.player._ipc = self.ipc
         state = dict(default_state(), path="clip.mkv", idle=False, running=True, duration=0)

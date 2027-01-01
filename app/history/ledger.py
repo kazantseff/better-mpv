@@ -71,9 +71,9 @@ def _parse(event, counters, resolve, moved_paths, threshold, now):
         # Legacy Lua combines actual EOF and a five-second estimate. If the
         # estimate explains the flag, defer to the configured threshold.
         eof = not completed_watch(position, duration, 5.0)
+    finished = eof or event.get("outro_complete") is True or completed_watch(position, duration, threshold)
     return WatchEvent(session_id, path_key, str(info.get("series") or ""), str(info.get("title") or ""),
-                      str(info.get("label") or ""), clean_days, started, at, position, duration,
-                      bool(eof) or completed_watch(position, duration, threshold))
+                      str(info.get("label") or ""), clean_days, started, at, position, duration, finished)
 
 def _recordable_days(db, session_id, days, record):
     """Lua reports cumulative counters, including when recording was off.

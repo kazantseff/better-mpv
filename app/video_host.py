@@ -8,6 +8,23 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, QRectF, Qt,
 from PySide6.QtGui import QGuiApplication, QRegion, QWheelEvent, QWindow
 from PySide6.QtQuick import QQuickWindow
 
+def set_sheet_layer(sheet: QWindow, enabled: bool) -> None:
+    # Windows otherwise copies pixels from the viewport's cutout into the newly
+    # exposed video during a scroll. Keep a fully opaque backing layer while masked.
+    if QGuiApplication.platformName() != "windows":
+        return
+    user = ctypes.windll.user32
+    hwnd = wintypes.HWND(int(sheet.winId()))
+    GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80000, 2
+    style = user.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    if enabled:
+        user.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED)
+        if not user.SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA):
+            user.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+    else:
+        user.SetWindowLongW(hwnd, GWL_EXSTYLE, style & ~WS_EX_LAYERED)
+    sheet.requestUpdate()
+
 def surface_rect(bounds: QRectF) -> QRect:
     # Rounding both edges outwards makes a fractional scroll offset resize mpv by one pixel.
     return QRect(bounds.topLeft().toPoint(), bounds.size().toSize())
@@ -68,6 +85,12 @@ class VideoHost(QObject):
         if source == self.sheet and event.type() == QEvent.Type.MouseButtonPress:
             # A click in the child cannot clear search focus in the main window by itself.
             self.window.property("videoClip").forceActiveFocus()
+        if event.type() == QEvent.Type.Wheel:
+            overlay = self.window.property("videoOverlay")
+            if overlay and overlay.window() == self.sheet:
+                point = self.sheet.mapFromGlobal(event.globalPosition())
+                if overlay.contains(overlay.mapFromScene(point)):
+                    return True
         if source == self.sheet and event.type() == QEvent.Type.Wheel:
             # The main Flickable owns both wheel momentum and the scroll bar.
             point = self.window.mapFromGlobal(event.globalPosition())
@@ -105,11 +128,24 @@ class VideoHost(QObject):
         target = win.property("videoTarget")
         host = target.window() if target else None
         clip = win.property("videoClip")
+        overlay = win.property("videoOverlay")
         if host == self.sheet:
             viewport = surface_rect(clip.mapRectToScene(clip.boundingRect()))
             viewport.setWidth(self.sheet.width())
             if self.viewport.geometry() != viewport:
                 self.viewport.setGeometry(viewport)
+            # Only window-level tools need a viewport cutout. Menus on the
+            # scrolling sheet share mpv's coordinates and use the surface mask.
+            mask = QRegion()
+            if overlay and overlay.window() != self.sheet:
+                bounds = overlay.mapRectToScene(overlay.boundingRect()).toAlignedRect()
+                mask = QRegion(viewport).subtracted(QRegion(bounds)).translated(-viewport.topLeft())
+                overlay = None
+            previous_mask = self.viewport.mask()
+            if previous_mask.isEmpty() != mask.isEmpty():
+                set_sheet_layer(self.sheet, not mask.isEmpty())
+            if previous_mask != mask:
+                self.viewport.setMask(mask)
             if not self.viewport.isVisible():
                 self.viewport.show()
                 self.sheet.show()
@@ -127,7 +163,7 @@ class VideoHost(QObject):
             self.surface.hide()
             self._last = None
             return
-        overlays = (win.property("videoOverlay"), win.property("videoSkip"), win.property("videoBoost"))
+        overlays = (overlay, win.property("videoSkip"), win.property("videoBoost"))
         cutouts = tuple((item.mapRectToScene(item.boundingRect()).toRect(), item.property("rounding") or 0)
                         for item in overlays if item)
         # Reparent the existing HWND so mpv keeps its decoder, position and IPC connection.

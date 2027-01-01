@@ -492,6 +492,7 @@ local auto_load_started = false
 local switching_files = false
 local suppress_current_progress = false
 local queued_next_path = nil
+local previous_path = nil
 
 local function threshold()
     local value = tonumber(options.end_threshold_seconds) or 5
@@ -1245,6 +1246,7 @@ end)
 mp.register_event("end-file", function(event)
     local reason = type(event) == "table" and event.reason or ""
     local path = current_path
+    previous_path = reason == "stop" and not suppress_current_progress and path or nil
     local queued = queued_next_path
     queued_next_path = nil
 
@@ -1283,6 +1285,16 @@ end)
 mp.register_event("shutdown", function()
     if current_path and not switching_files then
         save_current_state(get_number("time-pos", current_pos), nil)
+    end
+end)
+
+mp.register_script_message("better-mpv-outro-complete", function(source, target)
+    if previous_path ~= source or current_path ~= target then return end
+    previous_path = nil
+    local entry = get_entry(source)
+    if entry then
+        update_progress(source, entry.duration, entry.duration, true)
+        save_db()
     end
 end)
 

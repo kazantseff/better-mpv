@@ -317,14 +317,20 @@ class PlayerManager:
             time.sleep(0.08)
         raise PlayerError(tr("mpv не открыл файл вовремя"))
 
-    def play(self, path: str, position: float = 0.0, autoplay: bool = True) -> PlayerState:
+    def play(self, path: str, position: float = 0.0, autoplay: bool = True, *, after_outro: str = "") -> PlayerState:
         path = str(path or "")
         if not path or not os.path.isfile(path):
             raise PlayerError(tr("Файл не найден"))
-        self.launch()
+        if not after_outro:
+            self.launch()
         with self._lock:
             ipc = self._require_ipc()
             try:
+                if after_outro:
+                    current = self._query_state(ipc)
+                    if (current["path"] != after_outro or current["idle"]
+                            or not 0 < current["outro_end"] <= current["position"]):
+                        raise PlayerError(tr("Файл в плеере уже сменился"))
                 self.commands.end_boost(ipc)
                 ipc.command(["loadfile", path, "replace"], timeout=8.0)
                 duration = self._wait_for_file(ipc, path)
@@ -337,6 +343,9 @@ class PlayerManager:
                         self.commands.check_path(ipc, path)
                         ipc.command(["seek", f"{target:.3f}", "absolute+exact"], timeout=5.0)
                 ipc.command(["set_property", "pause", not autoplay], timeout=3.0)
+                if after_outro:
+                    self.commands.check_path(ipc, path)
+                    ipc.command(["script-message", "better-mpv-outro-complete", after_outro, path])
                 time.sleep(0.08)
                 return self._refresh_now(ipc)
             except IpcError as exc:

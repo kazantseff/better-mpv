@@ -27,15 +27,17 @@ A Windows library and player for [mpv](https://mpv.io/). Organize movies, TV sho
 | Leave fullscreen or picture-in-picture | Esc |
 | Go back or forward | Rear or front mouse side button |
 
-Use the captions button to change audio and subtitles. Leaving **Now Playing** opens picture-in-picture. Return to **Now Playing** to restore the video or close the floating window to stop playback.
+Use the captions button to change audio and subtitles. Leaving **Now Playing** opens picture-in-picture. Click **×** in the top-right corner of the video to stop playback and stay on your current tab. The expand button on the playback bar returns to **Now Playing**.
 
-With Intro Skip installed, skip buttons appear when timestamps are available. **Next episode** appears after the outro. Autoplay waits until the file ends.
+**Shaders** and **Playback speed** stay with the video as you scroll **Now Playing**. Move the pointer outside the panel to scroll the page. Inside **Choose episode**, the wheel scrolls only the list, even at the first and last episodes.
 
-### Picture
+With Intro Skip installed, skip buttons appear when timestamps are available. After you watch or skip a detected outro, use **Next episode** on the video or playback bar. The previous episode counts as watched once the next file opens. Skipped credits add no viewing time. Autoplay waits until the file ends.
+
+### Shaders
 
 Open the sliders beside playback speed with mpv’s `gpu-next` or `gpu` output. Try **Soft** for jagged edges, **Sharp** for blurry lines or **Debanding** for stripes in gradients. **Upscale** activates above 1.3× the source size in both dimensions. **Original** removes BetterMPV’s shader and keeps your own.
 
-BetterMPV saves picture settings per anime title. For other videos, changes apply only to the current file. For missing shaders, rerun `setup.bat --ci` while online. See [shader sources and licenses](../app/shaders/README.md). To test rendering with ffmpeg on PATH, run `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe`.
+BetterMPV saves shader and debanding settings per anime title. For other videos, changes apply only to the current file. For missing shaders, rerun `setup.bat --ci` while online. See [shader sources and licenses](../app/shaders/README.md). To test rendering with ffmpeg on PATH, run `.venv\Scripts\python.exe app\tests\real_picture.py path\to\mpv.exe`.
 
 ## Library
 

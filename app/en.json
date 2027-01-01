@@ -1,5 +1,5 @@
 {
-  "Изображение": "Picture",
+  "Шейдеры": "Shaders",
   "Дебандинг · плавные переходы цвета": "Debanding · smooth color gradients",
   "Дебандинг недоступен": "Debanding is unavailable",
   "Оригинал": "Original",
@@ -90,6 +90,7 @@
   "Скорость воспроизведения": "Playback speed",
   "Введите скорость от 0,5 до 3": "Enter a speed from 0.5 to 3",
   "Картинка в картинке": "Picture in picture",
+  "Закрыть окно и остановить воспроизведение": "Close window and stop playback",
   "Вернуться в плеер": "Return to player",
   "Применить скорость": "Apply speed",
   "Держите пробел или кнопку мыши для ускорения": "Hold Space or the mouse button to fast-forward",
@@ -644,6 +645,7 @@
   "Превью": "Preview",
   "Фрагмент": "Segment",
   "Не удалось сохранить изменения: {}": "Couldn’t save changes: {}",
+  "Не удалось сохранить прогресс": "Couldn’t save progress",
   "Выбор дорожек сброшен для следующих серий": "Track preferences reset for upcoming episodes",
   "Отмечено как просмотренное": "Marked as watched",
   "Прогресс сброшен": "Progress reset",
