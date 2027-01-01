@@ -2340,6 +2340,40 @@ class WindowTests(unittest.TestCase):
         self.messages[:] = [msg for msg in self.messages if msg not in (
             "This plugin does not support setParent!", "This plugin does not support setting window masks")]
 
+    def test_episode_picker_keeps_wheel_input_at_both_ends(self):
+        for number in range(2, 32):
+            Path(self.first).with_name(f"S01E{number:02} " + "Длинное название серии " * 3 + ".mkv").touch()
+        self.app.components.scans.reload(True, True)
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        QTest.qWait(60)
+        scroll = self.find("objectName", "player-scroll")
+        self.click(self.find("objectName", "quick-episodes"))
+        episodes = self.find("objectName", "quick-episode-list")
+        inside = episodes.mapToScene(episodes.boundingRect().center()).toPoint()
+        outside = scroll.mapToScene(QPointF(40, scroll.height() / 2)).toPoint()
+
+        def wheel(point, delta):
+            QTest.wheelEvent(self.window, point, QPoint(0, delta))
+            self.wait_for(lambda: not scroll.property("scrolling") and not episodes.property("moving"))
+
+        wheel(inside, -120)
+        self.assertGreater(episodes.property("contentY"), 0)
+        self.assertEqual(scroll.property("contentY"), 0)
+        bottom = episodes.property("contentHeight") - episodes.height()
+        episodes.setProperty("contentY", bottom)
+        wheel(inside, -120)
+        self.assertEqual(scroll.property("contentY"), 0)
+        wheel(outside, -120)
+        page_offset = scroll.property("contentY")
+        self.assertGreater(page_offset, 0)
+        self.assertEqual(episodes.property("contentY"), bottom)
+        episodes.setProperty("contentY", 0)
+        wheel(inside, 120)
+        wheel(episodes.mapToScene(QPointF(40, -20)).toPoint(), 120)
+        self.assertEqual(scroll.property("contentY"), page_offset)
+        self.assertEqual(self.window.property("tool"), "episodes")
+
     def test_player_wheel_reverses_immediately_and_stops_at_bounds(self):
         self.raw.update(embedded=True)
         self.app.navigate("player")

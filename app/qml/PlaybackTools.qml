@@ -16,7 +16,11 @@ Rectangle {
     color: T.panel
     border.color: T.line
     radius: T.radiusLg
-    MouseArea { anchors.fill: parent }
+    MouseArea {
+        anchors.fill: parent
+        // Catch wheel events the list declines at its ends or over the panel margins.
+        onWheel: function(wheel) { wheel.accepted = sheet.mode === 'episodes' }
+    }
     function apply(value) {
         if (value >= 0.5 && value <= 3) {
             app.setSpeed(value)
@@ -179,6 +183,7 @@ Rectangle {
         }
         ListView {
             id: episodes
+            objectName: 'quick-episode-list'
             visible: sheet.mode === 'episodes'
             Layout.fillWidth: true
             Layout.fillHeight: true
