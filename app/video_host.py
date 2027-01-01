@@ -8,6 +8,23 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, QRectF, Qt,
 from PySide6.QtGui import QGuiApplication, QRegion, QWheelEvent, QWindow
 from PySide6.QtQuick import QQuickWindow
 
+def set_sheet_layer(sheet: QWindow, enabled: bool) -> None:
+    # Windows otherwise copies pixels from the viewport's cutout into the newly
+    # exposed video during a scroll. Keep a fully opaque backing layer while masked.
+    if QGuiApplication.platformName() != "windows":
+        return
+    user = ctypes.windll.user32
+    hwnd = wintypes.HWND(int(sheet.winId()))
+    GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80000, 2
+    style = user.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    if enabled:
+        user.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED)
+        if not user.SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA):
+            user.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+    else:
+        user.SetWindowLongW(hwnd, GWL_EXSTYLE, style & ~WS_EX_LAYERED)
+    sheet.requestUpdate()
+
 def surface_rect(bounds: QRectF) -> QRect:
     # Rounding both edges outwards makes a fractional scroll offset resize mpv by one pixel.
     return QRect(bounds.topLeft().toPoint(), bounds.size().toSize())
@@ -111,14 +128,16 @@ class VideoHost(QObject):
             viewport.setWidth(self.sheet.width())
             if self.viewport.geometry() != viewport:
                 self.viewport.setGeometry(viewport)
-            # Cut the stationary picker out of the viewport once. The sheet and mpv
-            # can then move together without changing the video mask on every frame.
+            # Reveal playback tools without moving mpv to a different window.
             mask = QRegion()
             if overlay:
                 bounds = overlay.mapRectToScene(overlay.boundingRect()).toAlignedRect()
                 mask = QRegion(viewport).subtracted(QRegion(bounds)).translated(-viewport.topLeft())
                 overlay = None
-            if self.viewport.mask() != mask:
+            previous_mask = self.viewport.mask()
+            if previous_mask.isEmpty() != mask.isEmpty():
+                set_sheet_layer(self.sheet, not mask.isEmpty())
+            if previous_mask != mask:
                 self.viewport.setMask(mask)
             if not self.viewport.isVisible():
                 self.viewport.show()

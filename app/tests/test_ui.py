@@ -2340,28 +2340,31 @@ class WindowTests(unittest.TestCase):
         self.messages[:] = [msg for msg in self.messages if msg not in (
             "This plugin does not support setParent!", "This plugin does not support setting window masks")]
 
-    def test_episode_picker_stays_fixed_over_native_player_scroll(self):
-        from unittest.mock import patch
+    def test_playback_tools_stay_fixed_over_native_player_scroll(self):
+        from unittest.mock import call, patch
 
         from video_host import VideoHost
 
         with patch("ctypes.windll", create=True):
             video = VideoHost(self.window)
-        self.raw.update(embedded=True)
+        self.raw.update(embedded=True, pictureSupported=True)
         self.app.navigate("player")
         self.wait_for(lambda: video.surface.isVisible() and video.surface.parent() == video.sheet)
         scroll = self.find("objectName", "player-scroll")
-        button = next(i for i in walk(video.sheet.contentItem()) if i.objectName() == "quick-episodes")
-        QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier,
-                         button.mapToScene(button.boundingRect().center()).toPoint())
-        QTest.qWait(60)
-        self.assertTrue(self.window.property("nativePage"))
-        picker = self.window.property("videoOverlay")
-        for width, height in ((1020, 700), (1400, 900)):
-            self.window.resize(width, height)
+
+        def check_panel(name):
+            button = next(i for i in walk(video.sheet.contentItem()) if i.objectName() == name)
+            QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier,
+                             button.mapToScene(button.boundingRect().center()).toPoint())
             QTest.qWait(60)
+            panel = self.window.property("videoOverlay")
+            bounds = panel.mapRectToScene(panel.boundingRect())
+            QTest.wheelEvent(self.window, bounds.center().toPoint(), QPoint(0, -120))
+            self.wait_for(lambda: not scroll.property("scrolling"))
+            self.assertEqual(scroll.property("contentY"), 0)
+            self.assertTrue(self.window.property("nativePage"))
             picture = video.surface.geometry()
-            inside = picker.mapToScene(picker.boundingRect().center()).toPoint() - video.viewport.position()
+            inside = bounds.center().toPoint() - video.viewport.position()
             outside = QPoint(50, inside.y())
             mask = video.viewport.mask()
             self.assertFalse(mask.contains(inside))
@@ -2373,9 +2376,18 @@ class WindowTests(unittest.TestCase):
                 self.assertIs(video.surface.parent(), video.sheet)
                 self.assertEqual(video.surface.geometry(), picture)
                 self.assertEqual(video.viewport.mask(), mask)
-                self.assertEqual(self.window.property("tool"), "episodes")
-        QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier, outside)
-        self.wait_for(lambda: not self.window.property("tool") and video.viewport.mask().isEmpty())
+                self.assertIs(self.window.property("videoOverlay"), panel)
+                self.assertEqual(panel.mapRectToScene(panel.boundingRect()), bounds)
+            QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier, outside)
+            self.wait_for(lambda: not self.window.property("tool") and video.viewport.mask().isEmpty())
+
+        for width, height in ((1020, 700), (1400, 900)):
+            self.window.resize(width, height)
+            QTest.qWait(60)
+            for name in ("video-picture", "video-speed", "quick-episodes"):
+                with self.subTest(width=width, panel=name), patch("video_host.set_sheet_layer") as layer:
+                    check_panel(name)
+                    self.assertEqual(layer.call_args_list, [call(video.sheet, True), call(video.sheet, False)])
         self.assertFalse(self.commands)
         self.messages[:] = [msg for msg in self.messages if msg not in (
             "This plugin does not support setParent!", "This plugin does not support setting window masks")]

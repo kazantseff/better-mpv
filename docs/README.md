@@ -29,7 +29,7 @@ A Windows library and player for [mpv](https://mpv.io/). Organize movies, TV sho
 
 Use the captions button to change audio and subtitles. Leaving **Now Playing** opens picture-in-picture. Return to **Now Playing** to restore the video or close the floating window to stop playback.
 
-With **Choose episode** open, the wheel scrolls only the episode list while the pointer is over the picker, even at the first and last episodes. Move the pointer outside the picker to scroll **Now Playing** while the picker stays in place.
+**Choose episode**, **Shaders** and **Playback speed** stay in place while you scroll **Now Playing**. Move the pointer outside the panel to scroll the page. Inside **Choose episode**, the wheel scrolls only the list, even at the first and last episodes.
 
 With Intro Skip installed, skip buttons appear when timestamps are available. **Next episode** appears after the outro. Autoplay waits until the file ends.
 

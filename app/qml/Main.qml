@@ -90,8 +90,7 @@ ApplicationWindow {
     // The entire page moves in one native window, including mpv's child HWND.
     property bool nativeScroll: false
     readonly property QtObject playerSheet: sheet
-    readonly property bool nativePage: nativeScroll && live && !inStage && (!tool || tool === 'episodes')
-                                       && !!videoTarget && !app.countdown.seconds
+    readonly property bool nativePage: nativeScroll && live && !inStage && !!videoTarget && !app.countdown.seconds
     Window {
         id: sheet
         transientParent: null
@@ -106,7 +105,7 @@ ApplicationWindow {
         width: playerPage.item?.pageWidth ?? 0
         height: Math.max(playerPage.height, playerPage.item?.contentHeight ?? 0)
         HistoryButtons {}
-        // The native page receives clicks outside the picker before the main window does.
+        // The native page receives clicks outside playback tools before the main window does.
         MouseArea {
             anchors.fill: parent
             z: 710

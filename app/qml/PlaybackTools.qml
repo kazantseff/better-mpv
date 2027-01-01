@@ -18,8 +18,8 @@ Rectangle {
     radius: T.radiusLg
     MouseArea {
         anchors.fill: parent
-        // Catch wheel events the list declines at its ends or over the panel margins.
-        onWheel: function(wheel) { wheel.accepted = sheet.mode === 'episodes' }
+        // Keep unused wheel events, including those at the episode list ends, off the page.
+        onWheel: function(wheel) { wheel.accepted = true }
     }
     function apply(value) {
         if (value >= 0.5 && value <= 3) {
