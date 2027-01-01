@@ -3548,6 +3548,29 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.app.page, "player")
         self.assertFalse(self.commands)
 
+    def test_queued_video_sync_cannot_reopen_windows_after_close(self):
+        from unittest.mock import patch
+
+        from PySide6.QtCore import QMetaObject
+
+        from video_host import VideoHost
+
+        with patch("ctypes.windll", create=True):
+            video = VideoHost(self.window)
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        self.wait_for(lambda: video.surface.isVisible() and video.surface.parent() == video.sheet)
+        self.window.setCinema(True)
+        self.wait_for(lambda: video.surface.parent() == self.window)
+        self.window.setCinema(False)
+        # A final rendered frame can queue sync just before the user closes the window.
+        QMetaObject.invokeMethod(video, "sync", Qt.QueuedConnection)
+        self.assertTrue(self.window.close())
+        self.qt.sendPostedEvents(video, QEvent.MetaCall)
+        self.assertFalse(any(w.isVisible() for w in (self.window, video.viewport, video.sheet, video.surface)))
+        self.messages[:] = [msg for msg in self.messages if msg not in (
+            "This plugin does not support setParent!", "This plugin does not support setting window masks")]
+
     def test_hidden_pip_does_not_veto_main_window_shutdown(self):
         self.raw.update(embedded=True)
         self.app.navigate("player")
@@ -3721,6 +3744,31 @@ class WindowTests(unittest.TestCase):
         self.raw.update(idle=False, path=self.second)
         self.app._on_play_finished(True, "")
         self.assertTrue(self.window.property("cinema"))
+
+    def test_fullscreen_idle_hides_cursor_with_controls_and_motion_restores_both(self):
+        from unittest.mock import patch
+
+        from video_host import VideoHost
+
+        with patch("ctypes.windll", create=True):
+            video = VideoHost(self.window)
+        self.raw.update(embedded=True)
+        self.app.navigate("player")
+        self.wait_for(lambda: video.surface.isVisible())
+        self.window.setCinema(True)
+        self.wait_for(lambda: video.surface.parent() == self.window)
+        point = video.surface.geometry().center()
+        QTest.mouseMove(self.window, point)
+        self.assertEqual(self.window.cursor().shape(), Qt.PointingHandCursor)
+        self.assertTrue(video._hide.isActive())
+        video._hide.start(30)
+        self.wait_for(lambda: not self.window.property("controlsShown"))
+        self.assertEqual(self.window.cursor().shape(), Qt.BlankCursor)
+        QTest.mouseMove(self.window, point + QPoint(1, 0))
+        self.assertTrue(self.window.property("controlsShown"))
+        self.assertEqual(self.window.cursor().shape(), Qt.PointingHandCursor)
+        self.messages[:] = [msg for msg in self.messages if msg not in (
+            "This plugin does not support setParent!", "This plugin does not support setting window masks")]
 
     def test_embedded_fullscreen_and_return(self):
         self.raw["embedded"] = True

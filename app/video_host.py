@@ -91,6 +91,10 @@ class VideoHost(QObject):
         # Runs on the GUI thread after layout/scroll updates. Never call mpv
         # synchronously here: its child window needs this thread to pump events.
         win = self.window
+        # A queued frame can arrive after close has destroyed the native windows.
+        # Showing the sheet then recreates windows during Qt teardown.
+        if not win.isVisible():
+            return
         if win.property("cinema") and win.property("controlsShown") and not win.property("tracksOpen"):
             if not self._hide.isActive():
                 self._hide.start()

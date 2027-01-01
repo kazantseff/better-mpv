@@ -264,12 +264,11 @@ ApplicationWindow {
         Shortcut { sequence: 'Up'; enabled: arrows.enabled; onActivated: app.adjustVolume(5) }
         Shortcut { sequence: 'Down'; enabled: arrows.enabled; onActivated: app.adjustVolume(-5) }
     }
-    component HistoryButtons: MouseArea {
-        anchors.fill: parent
-        z: 850
+    // Observe side buttons without overriding the cursor of the item underneath.
+    component HistoryButtons: TapHandler {
         enabled: !app.playerBusy && !win.tool && !win.tracksOpen
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
-        onClicked: function(mouse) { app.visitHistory(mouse.button === Qt.ForwardButton) }
+        onTapped: function(point, button) { app.visitHistory(button === Qt.ForwardButton) }
     }
     HistoryButtons {}
     function openLibraryFolders() { folders.open() }
