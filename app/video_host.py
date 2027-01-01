@@ -85,6 +85,12 @@ class VideoHost(QObject):
         if source == self.sheet and event.type() == QEvent.Type.MouseButtonPress:
             # A click in the child cannot clear search focus in the main window by itself.
             self.window.property("videoClip").forceActiveFocus()
+        if event.type() == QEvent.Type.Wheel:
+            overlay = self.window.property("videoOverlay")
+            if overlay and overlay.window() == self.sheet:
+                point = self.sheet.mapFromGlobal(event.globalPosition())
+                if overlay.contains(overlay.mapFromScene(point)):
+                    return True
         if source == self.sheet and event.type() == QEvent.Type.Wheel:
             # The main Flickable owns both wheel momentum and the scroll bar.
             point = self.window.mapFromGlobal(event.globalPosition())
@@ -128,9 +134,10 @@ class VideoHost(QObject):
             viewport.setWidth(self.sheet.width())
             if self.viewport.geometry() != viewport:
                 self.viewport.setGeometry(viewport)
-            # Reveal playback tools without moving mpv to a different window.
+            # Only window-level tools need a viewport cutout. Menus on the
+            # scrolling sheet share mpv's coordinates and use the surface mask.
             mask = QRegion()
-            if overlay:
+            if overlay and overlay.window() != self.sheet:
                 bounds = overlay.mapRectToScene(overlay.boundingRect()).toAlignedRect()
                 mask = QRegion(viewport).subtracted(QRegion(bounds)).translated(-viewport.topLeft())
                 overlay = None

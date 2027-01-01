@@ -206,7 +206,10 @@ ApplicationWindow {
         setMini(false)
     }
     onTracksOpenChanged: if (tracksOpen) tool = ''
-    onToolChanged: if (tool) tracksOpen = false
+    onToolChanged: if (tool) {
+        tracksOpen = false
+        tools.openingOffset = Math.round(playerPage.item?.contentY ?? 0)
+    }
     Connections {
         target: app
         function onPageChanged() { win.tool = '' }
@@ -424,12 +427,23 @@ ApplicationWindow {
     }
     PlaybackTools {
         id: tools
+        // Keep the compact menus beside the video as the settings scroll into view.
+        // The tall episode list needs the full window and scrolls independently.
+        readonly property bool onCard: (pictureMode || speedMode) && win.live && !win.inStage && !!win.videoTarget
+        property real openingOffset: 0
+        parent: onCard && win.nativePage ? sheet.contentItem : win.contentItem
         z: 720
         visible: !!win.tool
         anchors.right: parent.right
-        anchors.rightMargin: 24
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: win.cinema ? bottomBar.height + 8 : Math.max(20, (win.height - height) / 2)
+        anchors.rightMargin: !onCard ? 24 : win.nativePage ? 20 : win.width - playerPage.x - playerPage.item.pageWidth + 20
+        y: {
+            if (win.cinema) return win.height - bottomBar.height - 8 - height
+            if (!onCard) return Math.round((win.height - height) / 2)
+            const origin = win.nativePage ? 0 : playerPage.y - Math.round(playerPage.item.contentY)
+            const video = win.videoTarget
+            const bottom = video.mapToItem(parent, 0, video.height).y
+            return Math.round(Math.max(origin + openingOffset + 8, bottom - height))
+        }
         mode: win.tool
         onDismiss: win.tool = ''
     }

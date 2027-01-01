@@ -224,6 +224,7 @@ RowLayout {
     TransportButton {
         objectName: 'video-picture'
         visible: !bar.mini && !!bar.panel.pictureSupported
+        ToolTip.visible: hovered && !bar.host.tool
         glyph: 'tune'
         hint: T.t('Шейдеры')
         ink: bar.panel.shader !== 'off' || bar.panel.deband ? T.accent : T.ink

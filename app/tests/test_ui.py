@@ -2340,7 +2340,7 @@ class WindowTests(unittest.TestCase):
         self.messages[:] = [msg for msg in self.messages if msg not in (
             "This plugin does not support setParent!", "This plugin does not support setting window masks")]
 
-    def test_playback_tools_stay_fixed_over_native_player_scroll(self):
+    def test_native_player_menus_follow_controls_and_episode_picker_scrolls_independently(self):
         from unittest.mock import call, patch
 
         from video_host import VideoHost
@@ -2359,16 +2359,24 @@ class WindowTests(unittest.TestCase):
             QTest.qWait(60)
             panel = self.window.property("videoOverlay")
             bounds = panel.mapRectToScene(panel.boundingRect())
-            QTest.wheelEvent(self.window, bounds.center().toPoint(), QPoint(0, -120))
+            on_card = name != "quick-episodes"
+            self.assertIs(panel.window(), video.sheet if on_card else self.window)
+            QTest.wheelEvent(panel.window(), bounds.center().toPoint(), QPoint(0, -120))
             self.wait_for(lambda: not scroll.property("scrolling"))
             self.assertEqual(scroll.property("contentY"), 0)
             self.assertTrue(self.window.property("nativePage"))
             picture = video.surface.geometry()
-            inside = bounds.center().toPoint() - video.viewport.position()
-            outside = QPoint(50, inside.y())
+            outside = QPoint(50, 180)
             mask = video.viewport.mask()
-            self.assertFalse(mask.contains(inside))
-            self.assertTrue(mask.contains(outside))
+            if on_card:
+                self.assertTrue(mask.isEmpty())
+                overlap = bounds.toRect().intersected(picture)
+                self.assertFalse(overlap.isEmpty())
+                self.assertFalse(video.surface.mask().contains(overlap.center() - picture.topLeft()))
+                self.assertTrue(video.surface.mask().contains(QPoint(10, 10)))
+            else:
+                self.assertFalse(mask.contains(bounds.center().toPoint() - video.viewport.position()))
+                self.assertTrue(mask.contains(outside))
             for delta in (-120, 120):
                 QTest.wheelEvent(video.sheet, outside - video.sheet.position(), QPoint(0, delta))
                 self.wait_for(lambda: not scroll.property("scrolling"))
@@ -2378,6 +2386,9 @@ class WindowTests(unittest.TestCase):
                 self.assertEqual(video.viewport.mask(), mask)
                 self.assertIs(self.window.property("videoOverlay"), panel)
                 self.assertEqual(panel.mapRectToScene(panel.boundingRect()), bounds)
+                if on_card:
+                    self.assertEqual(panel.mapToGlobal(QPointF()).y() - button.mapToGlobal(QPointF()).y(),
+                                     bounds.top() - button.mapToScene(QPointF()).y())
             QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier, outside)
             self.wait_for(lambda: not self.window.property("tool") and video.viewport.mask().isEmpty())
 
@@ -2387,7 +2398,22 @@ class WindowTests(unittest.TestCase):
             for name in ("video-picture", "video-speed", "quick-episodes"):
                 with self.subTest(width=width, panel=name), patch("video_host.set_sheet_layer") as layer:
                     check_panel(name)
-                    self.assertEqual(layer.call_args_list, [call(video.sheet, True), call(video.sheet, False)])
+                    expected = [call(video.sheet, True), call(video.sheet, False)] if name == "quick-episodes" else []
+                    self.assertEqual(layer.call_args_list, expected)
+            # Opening the menu after scrolling must still expose the close button and all options.
+            scroll.setProperty("contentY", scroll.property("contentHeight") - scroll.height())
+            QTest.qWait(50)
+            self.window.setProperty("tool", "picture")
+            QTest.qWait(50)
+            panel = self.window.property("videoOverlay")
+            visible_bounds = panel.mapRectToScene(panel.boundingRect()).translated(video.sheet.position())
+            self.assertGreaterEqual(visible_bounds.top(), 0)
+            self.assertLessEqual(visible_bounds.bottom(), video.viewport.height())
+            close = next(i for i in walk(video.sheet.contentItem()) if i.objectName() == "close-playback-tools")
+            QTest.mouseClick(video.sheet, Qt.LeftButton, Qt.NoModifier,
+                             close.mapToScene(close.boundingRect().center()).toPoint())
+            self.wait_for(lambda: not self.window.property("tool") and video.surface.mask().isEmpty())
+            scroll.setProperty("contentY", 0)
         self.assertFalse(self.commands)
         self.messages[:] = [msg for msg in self.messages if msg not in (
             "This plugin does not support setParent!", "This plugin does not support setting window masks")]
