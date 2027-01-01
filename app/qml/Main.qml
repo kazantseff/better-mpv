@@ -69,7 +69,7 @@ ApplicationWindow {
     property bool restoreMaximized: false
     property bool controlsShown: true
     property bool tracksOpen: false
-    readonly property Item videoOverlay: tool ? tools : tracksOpen && cinema ? trackPicker : null
+    readonly property Item videoOverlay: floating ? pipClose : tool ? tools : tracksOpen && cinema ? trackPicker : null
     readonly property Item videoSkip: playerPage.item?.videoSkip ?? null
     readonly property Item videoBoost: boost.visible ? boost : null
     SpeedBadge { id: boost; parent: win.videoTarget }
@@ -163,6 +163,22 @@ ApplicationWindow {
             width: parent.width
             height: pipBar.y
             enabled: pip.spaceEnabled
+        }
+        IconButton {
+            id: pipClose
+            objectName: 'close-floating-player'
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 12
+            width: 32
+            height: width
+            rounding: width / 2
+            // Keep the button aligned with the native video cutout while pressed.
+            scale: 1
+            enabled: pip.spaceEnabled
+            glyph: 'close'
+            hint: T.t('Закрыть окно и остановить воспроизведение')
+            onClicked: pip.close()
         }
         StageBar { id: pipBar; enabled: pip.spaceEnabled }
     }

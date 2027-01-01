@@ -27,7 +27,7 @@ A Windows library and player for [mpv](https://mpv.io/). Organize movies, TV sho
 | Leave fullscreen or picture-in-picture | Esc |
 | Go back or forward | Rear or front mouse side button |
 
-Use the captions button to change audio and subtitles. Leaving **Now Playing** opens picture-in-picture. Return to **Now Playing** to restore the video or close the floating window to stop playback.
+Use the captions button to change audio and subtitles. Leaving **Now Playing** opens picture-in-picture. Click **×** in the top-right corner of the video to stop playback and stay on your current tab. The expand button on the playback bar returns to **Now Playing**.
 
 **Shaders** and **Playback speed** stay with the video as you scroll **Now Playing**. Move the pointer outside the panel to scroll the page. Inside **Choose episode**, the wheel scrolls only the list, even at the first and last episodes.
 

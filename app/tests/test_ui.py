@@ -3795,6 +3795,39 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.commands, [("keypress", {"key": "LEFT"}), ("keypress", {"key": "RIGHT"}),
                                          ("volume_by", {"delta": 5}), ("volume_by", {"delta": -5})])
 
+    def test_close_floating_player_stops_playback_without_leaving_tab(self):
+        pip = self.window.property("floatingPlayer")
+        stops = []
+
+        def stop():
+            stops.append(self.app.page)
+            self.raw.update(default_state())
+
+        self.app.player_manager.quit = stop
+        for page, size in (("anime", (340, 220)), ("movie", (480, 315))):
+            self.raw.update(embedded=True, running=True, connected=True, idle=False, path=self.first, duration=7200)
+            self.app.navigate("player")
+            self.app.components.now_playing.sync()
+            QTest.qWait(60)
+            self.assertFalse(any(i.objectName() == "close-floating-player" for i in walk(self.window.contentItem())))
+            self.click(self.find("section", page))
+            pip.resize(*size)
+            QTest.qWait(60)
+            close = next(i for i in walk(pip.contentItem()) if i.objectName() == "close-floating-player")
+            self.assertIs(self.window.property("videoOverlay"), close)
+            target = self.window.property("videoTarget")
+            video = target.mapRectToScene(target.boundingRect())
+            bounds = close.mapRectToScene(close.boundingRect())
+            self.assertTrue(video.contains(bounds))
+            self.assertLess(bounds.top() - video.top(), bounds.height())
+            self.assertLess(video.right() - bounds.right(), bounds.width())
+            QTest.mouseClick(pip, Qt.LeftButton, Qt.NoModifier, bounds.center().toPoint())
+            self.wait_for(lambda: not self.app.playerBusy and not pip.isVisible())
+            self.assertTrue(self.window.isVisible())
+            self.assertEqual(self.app.page, page)
+            self.assertIsNone(self.window.property("videoTarget"))
+        self.assertEqual(stops, ["anime", "movie"])
+
     def test_browsing_moves_playback_to_pip_and_back(self):
         pip = self.window.property("floatingPlayer")
         self.assertFalse(pip.isVisible())  # External playback stays in its own window.
