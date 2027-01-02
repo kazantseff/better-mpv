@@ -2,6 +2,7 @@
 
 import difflib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -82,8 +83,8 @@ class SeasonRequest:
 @dataclass
 class PendingSeasons:
     title: str
+    show: Mapping[str, Any]
     seasons: set[int] = field(default_factory=set)
-    episodes: dict[int, list[int]] = field(default_factory=dict)
 
 class EpisodeDetails(TypedDict, total=False):
     title: str
