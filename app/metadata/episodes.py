@@ -316,25 +316,29 @@ class EpisodeQueue:
         if not self.source.omdb_key() and not self.source.token():
             return False
         tmdb_id = self.episodes.tmdb_id_for(key, show)
-        local_map = self._local_episode_map(show)
         title = self.episodes.show_title_for_ratings(key, show)
         with self.cache.lock:
-            if tmdb_id <= 0:
-                pending = self._rating_pending.setdefault(key, PendingSeasons(title))
+            # A manual match can supply an ID before the provider's season count arrives.
+            if tmdb_id <= 0 or (key not in self.cache.data["shows"] and len(show.get("seasons") or []) > 1):
+                pending = self._rating_pending.setdefault(key, PendingSeasons(title, show))
                 pending.seasons.update(seasons_list)
                 pending.title = pending.title or title
-                episodes = pending.episodes
-                for season in seasons_list:
-                    if local_map.get(season):
-                        episodes[season] = list(local_map[season])
-                return False
-            return self._queue_ratings_locked(key, tmdb_id, seasons_list, local_map, title, priority=priority,
-                                              force=force)
+                pending.show = show
+                if tmdb_id <= 0:
+                    return False
+            return self._queue_ratings_locked(key, tmdb_id, seasons_list, show, title, priority=priority, force=force)
 
-    def _queue_ratings_locked(self, key: str, tmdb_id: int, seasons: list[int], local_map: dict[int, list[int]],
-                              title: str, *, priority: bool = False, force: bool = False) -> bool:
+    def _queue_ratings_locked(self, key: str, tmdb_id: int, seasons: list[int], show: Mapping[str, Any], title: str, *,
+                              priority: bool = False, force: bool = False) -> bool:
         now = time.time()
         queued = False
+        offsets = self.episodes.split_offsets_locked(key, show)
+        if offsets:
+            # Share one provider season, including still coverage, even when only one tab was opened.
+            seasons = list(dict.fromkeys(1 if season in offsets else season for season in seasons))
+            local_map = {1: list(range(1, len(show["episodes"]) + 1))}
+        else:
+            local_map = self._local_episode_map(show)
         for season in seasons:
             local = tuple(local_map.get(season, ()))
             if not force:
@@ -363,7 +367,7 @@ class EpisodeQueue:
             pending = self._rating_pending.pop(key, None)
             if pending and pending.seasons:
                 title = pending.title or self.episodes.show_title_for_ratings(key)
-                self._queue_ratings_locked(key, resolved, sorted(pending.seasons), pending.episodes, title)
+                self._queue_ratings_locked(key, resolved, sorted(pending.seasons), pending.show, title)
 
     def _rating_worker_main(self) -> None:
         while True:

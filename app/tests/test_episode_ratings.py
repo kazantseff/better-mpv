@@ -254,6 +254,103 @@ class EpisodeRatingsMetadataTests(unittest.TestCase):
         self.assertEqual(self.meta.episode_rating(show, 2, 1), {"rating": 9.1, "votes": 0, "source": "IMDb"})
         self.assertEqual(count, len(calls))
 
+    def test_split_release_reuses_absolute_cache_and_fetches_missing_stills(self):
+        from library.scanner import scan_library
+
+        self.meta._omdb_key = lambda: ""
+        folder = self.root / "Anime" / "Signal"
+        folder.mkdir(parents=True)
+        for name in ("S01E01", "S01E02", "Signal 2 - 01 [1080p]", "Signal 2 - 02 [1080p]"):
+            (folder / (name + ".mkv")).touch()
+        show = scan_library([str(folder.parent)])["shows"][0]
+        self.meta.cache.data["shows"]["signal"].update(seasons=1, episodes=4, status="Ended")
+        rows = [dict(episode_number=i, name=f"Part {i}", vote_average=7 + i / 10, vote_count=5,
+                     still_path=f"/part{i}.jpg") for i in range(1, 5)]
+
+        def download(url, path):
+            path.write_bytes(url.rsplit("/", 1)[1].encode())
+            return True
+
+        with patch("tmdb.http_json", return_value={"episodes": rows}) as fetch, patch(
+                "tmdb._download_file", side_effect=download) as image:
+            # The old scan checked only the first local season, but cached all provider titles.
+            first = dict(show, episodes=show["episodes"][:2])
+            self.assertTrue(self.meta.request_episode_ratings(first, [1]))
+            self.wait_idle()
+            self.assertEqual(self.meta.episode_title(show, 2, 1), "Part 3")
+            self.assertIsNone(self.meta.still_file(show, 2, 1))
+            self.assertTrue(self.meta.request_episode_ratings(show, [2, 1]))
+            self.wait_idle()
+            self.assertFalse(self.meta.request_episode_ratings(show, [2]))
+            self.assertEqual(fetch.call_count, 2)
+            self.assertTrue(all("/season/1?" in call.args[0] for call in fetch.call_args_list))
+            self.assertEqual(image.call_count, 4)
+
+        offline = MetadataService(self.settings)
+        offline.allow_downloads(False)
+        view = vm.build_show_view(show, offline)
+        first, second = [season["episodes"] for season in view["seasons"]]
+        self.assertEqual(first[-1]["episodeTitle"], "Part 2")
+        self.assertEqual([(ep["label"], ep["episodeTitle"], ep["ratingText"]) for ep in second],
+                         [("S02E01", "Part 3", "7.3"), ("S02E02", "Part 4", "7.4")])
+        self.assertEqual(offline.still_file(show, 2, 1).read_bytes(), b"part3.jpg")
+        self.assertTrue(second[1]["stillUrl"].endswith("_1_4.jpg"))
+        ep, following = show["episodes"][2:]
+        index = {normalize_key(ep["path"]): dict(show=show, episode=ep, next=following)}
+        raw = dict(default_state(), running=True, connected=True, idle=False, path=ep["path"])
+        panel = vm.build_player_view(raw, index, offline)
+        self.assertEqual(panel["current"]["subtitle"], "S02E01 · Part 3")
+        self.assertEqual(panel["current"]["stillUrl"], second[0]["stillUrl"])
+        self.assertEqual(panel["nextLabel"], "S02E02 · Part 4")
+
+    def test_split_release_waiting_for_title_uses_all_local_seasons(self):
+        self.meta._omdb_key = lambda: ""
+        show = dict(folder="Tower", kind="anime", episodes=[
+            dict(season=s, episode=i) for s, i in [(1, 1), (2, 1), (2, 2), (3, 1)]])
+        self.assertFalse(self.meta.request_episode_ratings(show, [3]))
+        details = dict(tmdb_id=123, seasons=1, episodes=4, title="Tower")
+        rows = [dict(episode_number=i, name=f"Part {i}") for i in range(1, 5)]
+        with patch.object(self.meta, "_fetch_metadata", return_value=details), patch(
+                "tmdb.http_json", return_value={"episodes": rows}) as fetch:
+            self.meta.ensure_show(show)
+            self.wait_idle()
+            self.assertIn("/season/1?", fetch.call_args.args[0])
+            self.assertEqual(self.meta.episode_title(show, 3, 1), "Part 4")
+            self.assertFalse(self.meta.episode_title(show, 2, 3))
+            self.assertFalse(self.meta.request_episode_ratings(show, [1, 2, 3]))
+
+    def test_explicit_match_rechecks_split_when_series_details_arrive(self):
+        self.meta._omdb_key = lambda: ""
+        show = dict(folder="Tower", kind="anime", tmdb_ref="tv:123", seasons=[dict(season=1), dict(season=2)],
+                    episodes=[dict(season=s, episode=1) for s in (1, 2)])
+        details = dict(tmdb_id=123, seasons=1, episodes=2, title="Tower")
+        rows = [dict(episode_number=i, name=f"Part {i}") for i in (1, 2)]
+        with patch.object(self.meta, "_fetch_metadata", return_value=details), patch(
+                "tmdb.http_json", side_effect=[ProviderError("HTTP 404"), {"episodes": rows}]) as fetch:
+            self.assertTrue(self.meta.request_episode_ratings(show, [2]))
+            self.wait_idle()
+            self.meta.ensure_show(show)
+            self.wait_idle()
+            self.assertIn("/season/1?", fetch.call_args.args[0])
+            self.assertEqual(self.meta.episode_title(show, 2, 1), "Part 2")
+            self.meta.set_language("en")
+            self.assertEqual(self.meta.episode_title(show, 2, 1), "Part 2")
+
+    def test_ambiguous_or_separate_seasons_keep_direct_numbering(self):
+        self.meta.cache.data["episode_ratings"]["signal"] = {"seasons": {
+            "1": {"episodes": {"2": {"title": "Absolute"}}},
+            "2": {"episodes": {"1": {"title": "Direct"}}},
+        }}
+        for seasons, total, numbers in [
+            (2, 2, [(1, 1), (2, 1)]), (1, 3, [(1, 1), (2, 1)]),
+            (1, 2, [(1, 2), (2, 1)]), (1, 3, [(1, 1), (2, 1), (2, 1)]),
+            (1, 2, [(2, 1), (2, 2)]), (1, 3, [(1, 1), (2, 1), (4, 1)]),
+        ]:
+            with self.subTest(numbers=numbers, seasons=seasons, total=total):
+                self.meta.cache.data["shows"]["signal"].update(seasons=seasons, episodes=total)
+                show = dict(self.show, kind="anime", episodes=[dict(season=s, episode=i) for s, i in numbers])
+                self.assertEqual(self.meta.episode_title(show, 2, 1), "Direct")
+
     def test_pending_season_waits_for_show_tmdb_id(self):
         show = {"folder": "New Show", "episodes": [{"season": 1, "episode": 1}]}
         calls = []

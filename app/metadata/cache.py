@@ -268,9 +268,39 @@ class MetadataCache:
                         files += 1
         return {"metadata_entries": count, "image_files": files, "image_bytes": size}
 
+def _split_offsets(rows: list[Any]) -> dict[int, int]:
+    """Only join complete, consecutive local seasons in the scanner's playback order."""
+    offsets: dict[int, int] = {}
+    season = 0
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or type(row.get("season")) is not int or type(row.get("episode")) is not int:
+            return {}
+        if row.get("season") == season + 1:
+            season += 1
+            offsets[season] = index
+        if not season or row.get("season") != season or row.get("episode") != index - offsets[season] + 1:
+            return {}
+    return offsets if season > 1 else {}
+
 class EpisodeCache:
     def __init__(self, cache: MetadataCache):
         self.cache = cache
+        self._split_rows: list[Any] | None = None
+        self._offsets: dict[int, int] = {}
+
+    def split_offsets_locked(self, key: str, show: Mapping[str, Any]) -> dict[int, int]:
+        # A release can split a single TMDB season across several local tabs.
+        details = self.cache.data["shows"].get(key) or self.cache.other_language_entry(key)
+        if not isinstance(details, dict) or type(details.get("seasons")) is not int or details["seasons"] != 1:
+            return {}
+        rows = show.get("episodes")
+        if not isinstance(rows, list) or type(details.get("episodes")) is not int or len(rows) != details["episodes"]:
+            return {}
+        # Catalog revisions replace the episode list. Validate once for all fields in a card.
+        if self._split_rows is not rows:
+            self._split_rows = rows
+            self._offsets = _split_offsets(rows)
+        return self._offsets
 
     def rating_entry_locked(self, key: str) -> dict[str, Any] | None:
         ratings = self.cache.data.get("episode_ratings")
@@ -320,6 +350,13 @@ class EpisodeCache:
         if not key or season_number < 0 or episode_number <= 0:
             return {}
         with self.cache.lock:
+            if season_number > 1:
+                offsets = self.split_offsets_locked(key, show)
+                if season_number in offsets:
+                    absolute = offsets[season_number] + episode_number
+                    if absolute > offsets.get(season_number + 1, len(show["episodes"])):
+                        return {}
+                    season_number, episode_number = 1, absolute
             item = self.rating_season_locked(key, season_number) or self.rating_season_locked(
                 self.cache.other_language_key(key), season_number)
             episodes = item.get("episodes") if item else None
